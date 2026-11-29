@@ -17,7 +17,7 @@ use crate::sink::{MemorySink, Sink};
 
 use super::multipart::{self, ContentTypeError};
 use super::options::{Cli, ConvertArgs, ServerArgs};
-use super::upload::Upload;
+use super::upload::{Upload, UploadError};
 use super::ConvertError;
 
 /// Options allowed in the query string.
@@ -520,12 +520,22 @@ fn read_upload(
     ctx: &ServerContext,
 ) -> Result<Upload, (u16, String)> {
     let body = read_body(request, ctx)?;
-    Upload::from_body(&body, boundary).map_err(|e| (400, e))
+    Upload::from_body(&body, boundary).map_err(|e| match e {
+        UploadError::Request(message) => (400, message),
+        UploadError::Server(message) => upload_server_error(message),
+    })
 }
 
 fn open_index(upload: &Upload) -> Result<std::fs::File, (u16, String)> {
     std::fs::File::open(&upload.index)
-        .map_err(|e| (500, format!("cannot open the uploaded index.html: {e}")))
+        .map_err(|e| upload_server_error(format!("cannot open the uploaded index.html: {e}")))
+}
+
+/// A `500` for an upload the server could not handle. It is the operator who has to act on it,
+/// so the reason goes to standard error too.
+fn upload_server_error(message: String) -> (u16, String) {
+    eprintln!("error: 500 {message}");
+    (500, message)
 }
 
 /// The options of an upload request: the query, then the option parts of the form.

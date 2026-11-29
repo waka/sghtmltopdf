@@ -3245,12 +3245,13 @@ msgid "アップロードを受け付けるサーバの運用"
 msgstr "Operating a server that accepts uploads"
 
 #: src/usage/server.md:127
-msgid "ファイルはOSの一時ディレクトリ(Linuxでは`TMPDIR`、未指定なら`/tmp`)に置きます。ルートファイルシステムが読み取り専用のコンテナでは、書き込める`/tmp`か`TMPDIR`が必要です。無いと、アップロードはすべて`400`になります"
+msgid "ファイルはOSの一時ディレクトリ(Linuxでは`TMPDIR`、未指定なら`/tmp`)に置きます。ルートファイルシステムが読み取り専用のコンテナでは、書き込める`/tmp`か`TMPDIR`が必要です。書き込めない場合(容量不足を含む)、アップロードは`500`になり、理由を標準エラーに出力します"
 msgstr ""
 "The files go to the operating system's temporary directory (on Linux, "
 "`TMPDIR`, or `/tmp` when unset). A container with a read-only root file "
-"system needs a writable `/tmp` or `TMPDIR`. Without one, every upload is a "
-"`400`"
+"system needs a writable `/tmp` or `TMPDIR`. When it cannot be written (no "
+"space left included), an upload is a `500` and the reason goes to standard "
+"error"
 
 #: src/usage/server.md:128
 msgid "一時ディレクトリには、最大で「ワーカー数 × `--max-body-size`」分のファイルが同時に置かれます。`/tmp`がtmpfsの場合は、その分のメモリを使います"
@@ -3334,9 +3335,9 @@ msgstr "A multipart type other than `multipart/form-data`"
 msgid "500"
 msgstr "500"
 
-#: src/usage/server.md:89
-msgid "レンダリング失敗"
-msgstr "Rendering failed"
+#: src/usage/server.md:141
+msgid "レンダリング失敗、アップロードしたファイルを保存できない"
+msgstr "Rendering failed, or the uploaded files could not be stored"
 
 #: src/usage/server.md:90
 msgid "503"

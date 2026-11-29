@@ -44,11 +44,26 @@ const MAX_PARTS: usize = 1024;
 /// The longest file name, in bytes, that every common file system accepts.
 const MAX_FILE_NAME_LEN: usize = 255;
 
+/// Why a request could not be turned into an [`Upload`].
+#[derive(Debug)]
+pub enum UploadError {
+    /// The request is at fault (`400`).
+    Request(String),
+    /// The server could not store the files (`500`).
+    Server(String),
+}
+
+/// The files of a form, checked: their names and their bytes.
+type Files<'a> = Vec<(String, &'a [u8])>;
+
+/// The option parts of a form.
+type Fields = Vec<(String, Option<String>)>;
+
 /// A directory created for one request and removed, with everything in it, when dropped.
 struct UploadDir(PathBuf);
 
 impl UploadDir {
-    fn create() -> Result<Self, String> {
+    fn create() -> std::io::Result<Self> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let unique = format!(
             "sghtmltopdf-upload-{}-{}-{}",
@@ -70,9 +85,7 @@ impl UploadDir {
         let builder = std::fs::DirBuilder::new();
         // `create` (not `create_all`) fails when the path already exists, so a directory
         // somebody else made, or a link they planted, is never reused.
-        builder
-            .create(&path)
-            .map_err(|e| format!("cannot create a directory for the upload: {e}"))?;
+        builder.create(&path)?;
         Ok(Self(path))
     }
 }
@@ -100,55 +113,15 @@ pub struct Upload {
 
 impl Upload {
     /// Parse `body` (delimited by `boundary`) and write its files out.
-    ///
-    /// An error is a message for a `400` response.
-    pub fn from_body(body: &[u8], boundary: &str) -> Result<Self, String> {
-        let parts = multipart::parse(body, boundary, MAX_PARTS)?;
-
+    pub fn from_body(body: &[u8], boundary: &str) -> Result<Self, UploadError> {
         // Check everything before anything is written.
-        let mut names: Vec<String> = Vec::new();
-        let mut files: Vec<(String, &[u8])> = Vec::new();
-        let mut fields = Vec::new();
-        for part in &parts {
-            match &part.file_name {
-                Some(raw) => {
-                    if part.name != FILE_FIELD {
-                        return Err(format!(
-                            "the file {raw:?} is in a part named {:?}; send files in parts named {FILE_FIELD:?}",
-                            part.name
-                        ));
-                    }
-                    let name = file_name(raw)?;
-                    // File systems may ignore case, so two names that differ only in case
-                    // would be one file there.
-                    let folded = name.to_lowercase();
-                    if names.contains(&folded) {
-                        return Err(format!("the file {name:?} is sent more than once"));
-                    }
-                    names.push(folded);
-                    files.push((name, part.data));
-                }
-                None => {
-                    let value = String::from_utf8(part.data.to_vec())
-                        .map_err(|_| format!("the value of {:?} is not valid UTF-8", part.name))?;
-                    fields.push((part.name.clone(), Some(value)));
-                }
-            }
-        }
-        let document = files
-            .iter()
-            .find(|(name, _)| name == INDEX_FILE)
-            .ok_or_else(|| {
-                format!("send the HTML as a file named {INDEX_FILE} in a part named {FILE_FIELD}")
-            })?;
-        if document.1.is_empty() {
-            return Err(format!("{INDEX_FILE} is empty"));
-        }
+        let (files, fields) = read_form(body, boundary).map_err(UploadError::Request)?;
 
-        let dir = UploadDir::create()?;
+        let dir = UploadDir::create().map_err(|e| {
+            UploadError::Server(format!("cannot create a directory for the upload: {e}"))
+        })?;
         for (name, data) in &files {
-            write_new_file(&dir.0.join(name), data)
-                .map_err(|e| format!("cannot store the file {name:?}: {e}"))?;
+            write_new_file(&dir.0.join(name), data).map_err(|e| write_error(name, e))?;
         }
         let path_of = |wanted: &str| {
             files
@@ -171,6 +144,64 @@ impl Upload {
     /// request may read.
     pub fn dir(&self) -> &Path {
         &self.dir.0
+    }
+}
+
+/// Split a body into its files and options. Every error here is the request's fault.
+fn read_form<'a>(body: &'a [u8], boundary: &str) -> Result<(Files<'a>, Fields), String> {
+    let parts = multipart::parse(body, boundary, MAX_PARTS)?;
+
+    let mut names: Vec<String> = Vec::new();
+    let mut files = Files::new();
+    let mut fields = Fields::new();
+    for part in &parts {
+        match &part.file_name {
+            Some(raw) => {
+                if part.name != FILE_FIELD {
+                    return Err(format!(
+                        "the file {raw:?} is in a part named {:?}; send files in parts named {FILE_FIELD:?}",
+                        part.name
+                    ));
+                }
+                let name = file_name(raw)?;
+                // File systems may ignore case, so two names that differ only in case
+                // would be one file there.
+                let folded = name.to_lowercase();
+                if names.contains(&folded) {
+                    return Err(format!("the file {name:?} is sent more than once"));
+                }
+                names.push(folded);
+                files.push((name, part.data));
+            }
+            None => {
+                let value = String::from_utf8(part.data.to_vec())
+                    .map_err(|_| format!("the value of {:?} is not valid UTF-8", part.name))?;
+                fields.push((part.name.clone(), Some(value)));
+            }
+        }
+    }
+    let document = files
+        .iter()
+        .find(|(name, _)| name == INDEX_FILE)
+        .ok_or_else(|| {
+            format!("send the HTML as a file named {INDEX_FILE} in a part named {FILE_FIELD}")
+        })?;
+    if document.1.is_empty() {
+        return Err(format!("{INDEX_FILE} is empty"));
+    }
+    Ok((files, fields))
+}
+
+/// Whose fault it is that a file could not be written. A name the file system cannot take,
+/// or takes to be the same as another one of the request, is the request's; anything else (no
+/// space, no permission, ...) is the server's.
+fn write_error(name: &str, error: std::io::Error) -> UploadError {
+    use std::io::ErrorKind;
+
+    let message = format!("cannot store the uploaded file {name:?}: {error}");
+    match error.kind() {
+        ErrorKind::AlreadyExists | ErrorKind::InvalidFilename => UploadError::Request(message),
+        _ => UploadError::Server(message),
     }
 }
 
@@ -247,9 +278,53 @@ mod tests {
         (body, "B")
     }
 
+    /// Every refusal made by these tests is a fault of the request, never of the server.
     fn upload(parts: &[(&str, Option<&str>, &str)]) -> Result<Upload, String> {
         let (body, boundary) = form(parts);
-        Upload::from_body(&body, boundary)
+        Upload::from_body(&body, boundary).map_err(|e| match e {
+            UploadError::Request(message) => message,
+            UploadError::Server(message) => panic!("reported as a server error: {message}"),
+        })
+    }
+
+    #[test]
+    fn a_write_that_fails_because_of_the_name_is_the_requests_fault() {
+        let upload = upload(&[("files", Some("index.html"), "x")]).unwrap();
+
+        // Two names the file system treats as one: the second write finds the first.
+        let taken = write_new_file(&upload.index, b"y").unwrap_err();
+        // A name longer than the file system takes.
+        let long = "a".repeat(4096);
+        let too_long = write_new_file(&upload.dir().join(&long), b"y").unwrap_err();
+
+        for error in [taken, too_long] {
+            let described = format!("{error:?}");
+            assert!(
+                matches!(write_error("name", error), UploadError::Request(_)),
+                "{described}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_write_that_fails_for_any_other_reason_is_the_servers_fault() {
+        use std::io::{Error, ErrorKind};
+
+        let upload = upload(&[("files", Some("index.html"), "x")]).unwrap();
+        let no_directory = write_new_file(&upload.dir().join("gone").join("a"), b"y").unwrap_err();
+
+        for error in [
+            no_directory,
+            Error::from(ErrorKind::StorageFull),
+            Error::from(ErrorKind::PermissionDenied),
+            Error::from(ErrorKind::ReadOnlyFilesystem),
+        ] {
+            let described = format!("{error:?}");
+            assert!(
+                matches!(write_error("name", error), UploadError::Server(_)),
+                "{described}"
+            );
+        }
     }
 
     #[test]

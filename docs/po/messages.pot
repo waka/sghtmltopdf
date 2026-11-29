@@ -2545,7 +2545,7 @@ msgstr ""
 
 #: src/usage/server.md:127
 msgid ""
-"ファイルはOSの一時ディレクトリ(Linuxでは`TMPDIR`、未指定なら`/tmp`)に置きます。ルートファイルシステムが読み取り専用のコンテナでは、書き込める`/tmp`か`TMPDIR`が必要です。無いと、アップロードはすべて`400`になります"
+"ファイルはOSの一時ディレクトリ(Linuxでは`TMPDIR`、未指定なら`/tmp`)に置きます。ルートファイルシステムが読み取り専用のコンテナでは、書き込める`/tmp`か`TMPDIR`が必要です。書き込めない場合(容量不足を含む)、アップロードは`500`になり、理由を標準エラーに出力します"
 msgstr ""
 
 #: src/usage/server.md:128
@@ -2624,8 +2624,8 @@ msgstr ""
 msgid "500"
 msgstr ""
 
-#: src/usage/server.md:89
-msgid "レンダリング失敗"
+#: src/usage/server.md:141
+msgid "レンダリング失敗、アップロードしたファイルを保存できない"
 msgstr ""
 
 #: src/usage/server.md:90

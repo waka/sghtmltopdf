@@ -19,13 +19,36 @@ struct TestServer {
 
 impl TestServer {
     fn start(extra_args: &[&str]) -> Self {
-        let mut child = Command::new(BIN)
+        Self::spawn(Self::command(extra_args))
+    }
+
+    /// A server whose temporary directory does not exist, so that it cannot store an
+    /// upload. Its standard error is kept for [`TestServer::stop_and_read_stderr`].
+    fn start_without_temp_dir() -> Self {
+        let missing = std::env::temp_dir()
+            .join(format!("sghtmltopdf-no-such-dir-{}", std::process::id()))
+            .join("missing");
+        let mut command = Self::command(&[]);
+        // Unix reads TMPDIR; Windows reads TMP, then TEMP.
+        for name in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(name, &missing);
+        }
+        command.stderr(Stdio::piped());
+        Self::spawn(command)
+    }
+
+    fn command(extra_args: &[&str]) -> Command {
+        let mut command = Command::new(BIN);
+        command
             .arg("server")
             .args(["--listen", "127.0.0.1:0", "--font", FONT_PATH])
             .args(extra_args)
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("failed to start the server");
+            .stdout(Stdio::piped());
+        command
+    }
+
+    fn spawn(mut command: Command) -> Self {
+        let mut child = command.spawn().expect("failed to start the server");
 
         let stdout = child.stdout.take().expect("stdout should be piped");
         let mut reader = BufReader::new(stdout);
@@ -44,6 +67,16 @@ impl TestServer {
 
     fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.addr)
+    }
+
+    /// Stop the server and return what it wrote to a piped standard error.
+    fn stop_and_read_stderr(mut self) -> String {
+        let mut stderr = self.child.stderr.take().expect("stderr should be piped");
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let mut log = String::new();
+        std::io::Read::read_to_string(&mut stderr, &mut log).expect("stderr should be UTF-8");
+        log
     }
 }
 
@@ -718,6 +751,36 @@ fn a_bad_upload_is_a_client_error() {
             .send("x"),
     );
     assert_eq!(status, 400);
+}
+
+#[test]
+fn an_upload_the_server_cannot_store_is_a_server_error_and_is_logged() {
+    // The decision on #171: failing to store an upload is the server's fault, so it is a
+    // 500 (not a 503, which would invite a retry) and the reason goes to standard error.
+    let server = TestServer::start_without_temp_dir();
+    let parts = [file("index.html", "<p>x</p>")];
+
+    assert_eq!(status_of(post_form(&server, "/pdf", &parts)), 500);
+    assert_eq!(status_of(post_form(&server, "/pdf?stream=1", &parts)), 500);
+
+    // A fault in the request is still the client's: nothing has to be stored to see it.
+    assert_eq!(
+        status_of(post_form(&server, "/pdf", &[file("other.html", "x")])),
+        400
+    );
+    // A raw body needs no temporary directory.
+    assert_eq!(status_of(ureq::post(server.url("/pdf")).send(HTML)), 200);
+
+    let log = server.stop_and_read_stderr();
+    let logged = log
+        .lines()
+        .filter(|line| line.contains("500") && line.contains("upload"))
+        .count();
+    assert_eq!(logged, 2, "one line for each failed upload: {log:?}");
+    assert!(
+        !log.contains("other.html") && !log.contains("index.html in a part"),
+        "client errors are not logged as server errors: {log:?}"
+    );
 }
 
 #[test]
