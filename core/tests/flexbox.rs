@@ -255,6 +255,39 @@ fn a_flex_item_with_padding_grows_to_fit_its_wrapped_text() {
     assert!(plain.layout.border_box().height > 20.0);
 }
 
+/// A flex item establishes its own formatting context, so the margins of its first and last
+/// children stay inside it (CSS2.1 section 8.3.1), in both directions.
+#[test]
+fn a_flex_item_keeps_its_childs_margins_inside() {
+    for container in ["display: flex", "display: flex; flex-direction: column"] {
+        let (dom, laid) = layout(
+            r#"<div class="c"><div class="item"><h4>a</h4></div></div><p>after</p>"#,
+            &format!(
+                "body {{ margin: 0; }} .c {{ {container}; }} \
+                 h4 {{ height: 20px; margin: 10px 0; }} p {{ margin: 0; }}"
+            ),
+        );
+        let mut divs = Vec::new();
+        find_all_tags(&dom, dom.document(), "div", &mut divs);
+        let item = find_laid_out(&laid, divs[1]).unwrap();
+        let mut h4s = Vec::new();
+        find_all_tags(&dom, dom.document(), "h4", &mut h4s);
+        let h4 = find_laid_out(&laid, h4s[0]).unwrap();
+        let mut ps = Vec::new();
+        find_all_tags(&dom, dom.document(), "p", &mut ps);
+        let after = find_laid_out(&laid, ps[0]).unwrap();
+
+        assert_eq!(item.layout.margin.top, 0.0, "{container}");
+        assert_eq!(item.layout.content.height, 40.0, "{container}");
+        assert_eq!(
+            h4.layout.content.y,
+            item.layout.content.y + 10.0,
+            "{container}"
+        );
+        assert_eq!(after.layout.content.y, 40.0, "{container}");
+    }
+}
+
 #[test]
 fn a_nested_flex_container_lays_out_inside_a_flex_item() {
     let (dom, laid) = layout(

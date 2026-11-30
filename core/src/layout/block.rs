@@ -10,7 +10,7 @@ use crate::pdf::PreparedImage;
 use crate::style::{
     BorderCollapse, BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, Clear,
     ComputedStyle, Display, Float, Length, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    Position,
+    Overflow, Position,
 };
 
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
@@ -423,6 +423,7 @@ pub(super) fn layout_box(
         containing_width,
         None,
         None,
+        false,
         float_ctx,
         x,
         y,
@@ -433,6 +434,10 @@ pub(super) fn layout_box(
 /// Used when the content-box width is to be given directly, without going through the
 /// normal `width` resolution (auto and margin calculation), as for a table cell
 /// (specific to [`super::table`]).
+///
+/// Every box laid out this way (a table cell, an `inline-block`, an absolutely positioned
+/// box, and a flex or grid item while it is measured) establishes its own formatting
+/// context, so its children's margins do not collapse through it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout_box_with_forced_width(
     b: &LayoutBox,
@@ -452,6 +457,7 @@ pub(super) fn layout_box_with_forced_width(
         containing_width,
         Some(forced_content_width),
         None,
+        true,
         float_ctx,
         x,
         y,
@@ -484,6 +490,7 @@ pub(super) fn layout_box_with_forced_size(
         containing_width,
         Some(forced_content_width),
         Some(forced_content_height),
+        true,
         float_ctx,
         x,
         y,
@@ -793,6 +800,7 @@ fn layout_box_impl(
     containing_width: f32,
     forced_content_width: Option<f32>,
     forced_content_height: Option<f32>,
+    own_formatting_context: bool,
     float_ctx: &mut FloatContext,
     x: f32,
     y: f32,
@@ -1042,17 +1050,26 @@ fn layout_box_impl(
     // Parent/child and empty-block margin collapsing. `layout.margin` becomes the effective
     // (collapsed) value, and `content.y`/`content_height` are adjusted to match. Parent/child
     // collapsing applies only to `height: auto` blocks (a known simplification).
-    let height_is_auto =
-        forced_content_height.is_none() && matches!(style.height, LengthPercentageOrAuto::Auto);
-    apply_margin_collapse(
-        &mut content,
-        &mut content_height,
-        &mut margin,
-        &mut content_y,
-        &border,
-        &padding,
-        height_is_auto,
-    );
+    //
+    // A box that establishes its own formatting context keeps its children's margins inside
+    // it, and its own top and bottom margins do not collapse together either (CSS2.1 section
+    // 8.3.1). For a flex or grid item this also keeps the height measured for taffy equal to
+    // the one the item is finally laid out at: the final pass forces the height, which turns
+    // parent/child collapsing off, so a margin lifted out while measuring would be lost and
+    // the content would overflow onto whatever follows.
+    if !own_formatting_context && !establishes_formatting_context(&style) {
+        let height_is_auto =
+            forced_content_height.is_none() && matches!(style.height, LengthPercentageOrAuto::Auto);
+        apply_margin_collapse(
+            &mut content,
+            &mut content_height,
+            &mut margin,
+            &mut content_y,
+            &border,
+            &padding,
+            height_is_auto,
+        );
+    }
 
     let marker = b.marker.as_deref().and_then(|text| {
         layout_list_marker(text, &style, fonts, content_x, content_y).map(Box::new)
@@ -1683,6 +1700,20 @@ fn constrain_replaced_size(
 fn intrinsic_ratio(image: &ImageBoxContent) -> Option<f32> {
     let prepared = image.image.as_ref()?;
     (prepared.height > 0.0).then(|| prepared.width / prepared.height)
+}
+
+/// Whether a box with `style` establishes a new block formatting context by its own style
+/// (CSS2.1 section 9.4.1). Flex and grid items do too, but that follows from their parent,
+/// so their callers say so through `layout_box_impl`'s `own_formatting_context`. The root
+/// element is left out: its margins are 0 by default, and it is laid out as an ordinary block.
+fn establishes_formatting_context(style: &ComputedStyle) -> bool {
+    style.float != Float::None
+        || style.position.is_out_of_flow()
+        || style.overflow != Overflow::Visible
+        || matches!(
+            style.display,
+            Display::InlineBlock | Display::TableCell | Display::TableCaption
+        )
 }
 
 /// Apply parent/child and empty-block margin collapsing.
