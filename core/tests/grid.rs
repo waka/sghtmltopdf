@@ -396,33 +396,25 @@ fn grid_renders_a_valid_pdf_end_to_end() {
 /// box, and the box after the grid starts below that rather than over the child.
 #[test]
 fn a_grid_item_keeps_its_childs_margins_inside() {
-    for container in ["display: grid"] {
-        let (dom, laid) = layout(
-            r#"<div class="c"><div class="item"><h4>a</h4></div></div><p>after</p>"#,
-            &format!(
-                "body {{ margin: 0; }} .c {{ {container}; }} \
-                 h4 {{ height: 20px; margin: 10px 0; }} p {{ margin: 0; }}"
-            ),
-        );
-        let mut divs = Vec::new();
-        find_all_tags(&dom, dom.document(), "div", &mut divs);
-        let item = find_laid_out(&laid, divs[1]).unwrap();
-        let mut h4s = Vec::new();
-        find_all_tags(&dom, dom.document(), "h4", &mut h4s);
-        let h4 = find_laid_out(&laid, h4s[0]).unwrap();
-        let mut ps = Vec::new();
-        find_all_tags(&dom, dom.document(), "p", &mut ps);
-        let after = find_laid_out(&laid, ps[0]).unwrap();
+    let (dom, laid) = layout(
+        r#"<div class="c"><div class="item"><h4>a</h4></div></div><p>after</p>"#,
+        "body { margin: 0; } .c { display: grid; } \
+         h4 { height: 20px; margin: 10px 0; } p { margin: 0; }",
+    );
+    let mut divs = Vec::new();
+    find_all_tags(&dom, dom.document(), "div", &mut divs);
+    let item = find_laid_out(&laid, divs[1]).unwrap();
+    let mut h4s = Vec::new();
+    find_all_tags(&dom, dom.document(), "h4", &mut h4s);
+    let h4 = find_laid_out(&laid, h4s[0]).unwrap();
+    let mut ps = Vec::new();
+    find_all_tags(&dom, dom.document(), "p", &mut ps);
+    let after = find_laid_out(&laid, ps[0]).unwrap();
 
-        assert_eq!(item.layout.margin.top, 0.0, "{container}");
-        assert_eq!(item.layout.content.height, 40.0, "{container}");
-        assert_eq!(
-            h4.layout.content.y,
-            item.layout.content.y + 10.0,
-            "{container}"
-        );
-        assert_eq!(after.layout.content.y, 40.0, "{container}");
-    }
+    assert_eq!(item.layout.margin.top, 0.0);
+    assert_eq!(item.layout.content.height, 40.0);
+    assert_eq!(h4.layout.content.y, item.layout.content.y + 10.0);
+    assert_eq!(after.layout.content.y, 40.0);
 }
 
 /// The inner grid container is block-level, so by default it fills the outer track's width.
