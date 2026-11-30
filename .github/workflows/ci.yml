@@ -38,17 +38,25 @@ jobs:
           cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path xtask/Cargo.toml
 
-  # The oldest toolchain the published crate claims to build with (`rust-version` in
-  # core/Cargo.toml; keep the two in step). Only the lib and the bin count: the tests and
-  # benches are not published, and their dev-dependencies may need a newer toolchain.
-  msrv:
+  rust:
+    name: rust ${{ matrix.rust }}${{ matrix.rust == matrix.RUST_MINIMAL_VERSION && ' (MSRV)' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        RUST_MINIMAL_VERSION: [&msrv "1.89"]
+        rust: [*msrv, "1.96", "1.100.0", "stable"]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
       - uses: Swatinem/rust-cache@v2
-      - name: cargo check (MSRV)
+      - name: cargo check${{ matrix.rust == matrix.RUST_MINIMAL_VERSION && ' (MSRV)' || '' }}
         run: cargo check -p sghtmltopdf --all-features --lib --bins --locked
+      - name: cargo test
+        if: matrix.rust != matrix.RUST_MINIMAL_VERSION
+        run: cargo test --workspace --locked
 
   # Check dependency crates against advisories (RustSec)
   audit:
