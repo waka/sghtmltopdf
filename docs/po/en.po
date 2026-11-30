@@ -1106,11 +1106,11 @@ msgstr "The default working directory"
 
 #: src/getting-started/docker.md:116
 msgid ""
-"ベースは`debian:bookworm-slim`で、追加のシステムパッケージはありません(TLSの"
+"ベースは`debian:trixie-slim`で、追加のシステムパッケージはありません(TLSの"
 "ルート証明書は実行ファイルに埋め込まれているため`ca-certificates`も不要で"
 "す)。"
 msgstr ""
-"The base is `debian:bookworm-slim` with no extra system packages. Even `ca-"
+"The base is `debian:trixie-slim` with no extra system packages. Even `ca-"
 "certificates` is unnecessary, because the TLS root certificates are embedded "
 "in the binary."
 

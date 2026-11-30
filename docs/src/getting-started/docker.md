@@ -113,4 +113,4 @@ docker run --rm -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
 |`/usr/share/doc/sghtmltopdf/fonts/OFL-*.txt`|フォントのライセンス|
 |`/work`|既定の作業ディレクトリ|
 
-ベースは`debian:bookworm-slim`で、追加のシステムパッケージはありません(TLSのルート証明書は実行ファイルに埋め込まれているため`ca-certificates`も不要です)。
+ベースは`debian:trixie-slim`で、追加のシステムパッケージはありません(TLSのルート証明書は実行ファイルに埋め込まれているため`ca-certificates`も不要です)。
