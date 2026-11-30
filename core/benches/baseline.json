@@ -145,13 +145,13 @@
     },
     {
       "name": "engine/batch/real_invoice",
-      "seconds": 0.016517417,
-      "peak_rss_bytes": 33554432,
-      "alloc_count": 291269,
-      "alloc_bytes": 62023691,
-      "peak_live_bytes": 25505844,
+      "seconds": 0.041136,
+      "peak_rss_bytes": 33439744,
+      "alloc_count": 186134,
+      "alloc_bytes": 52827852,
+      "peak_live_bytes": 25110339,
       "pages": 4,
-      "pdf_bytes": 58843
+      "pdf_bytes": 58847
     },
     {
       "name": "engine/batch/real_report",
@@ -285,13 +285,13 @@
     },
     {
       "name": "engine/streaming/real_invoice",
-      "seconds": 0.014803625,
-      "peak_rss_bytes": 32931840,
-      "alloc_count": 227560,
-      "alloc_bytes": 59285197,
-      "peak_live_bytes": 25287384,
+      "seconds": 0.031081417,
+      "peak_rss_bytes": 32702464,
+      "alloc_count": 149718,
+      "alloc_bytes": 50362424,
+      "peak_live_bytes": 25347153,
       "pages": 4,
-      "pdf_bytes": 58843
+      "pdf_bytes": 58847
     },
     {
       "name": "engine/streaming/real_report",
@@ -515,13 +515,13 @@
     },
     {
       "name": "cli/invoice",
-      "seconds": 0.020022584,
-      "peak_rss_bytes": 34816000,
+      "seconds": 0.058900875,
+      "peak_rss_bytes": 34996224,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 4,
-      "pdf_bytes": 58843
+      "pdf_bytes": 58847
     },
     {
       "name": "scale/universal_custom_properties/batch/1000",
