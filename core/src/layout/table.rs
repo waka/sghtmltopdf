@@ -582,6 +582,10 @@ fn compute_fixed_column_widths(
 ///
 /// A column with a `<col>` hint (`column_hints`) is fixed at that width, and the remaining
 /// width is distributed over the unhinted columns in proportion to their natural widths.
+///
+/// Otherwise a `width` on a cell is honoured as in CSS Tables 3 section 3.9.3 (see
+/// [`distribute_with_cell_widths`]): a length makes the column's natural width that length,
+/// and a percentage asks for that share of the table.
 fn compute_column_widths(
     grid: &[Vec<GridCell<'_>>],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
@@ -624,7 +628,190 @@ fn compute_column_widths(
         );
     }
 
-    fit_columns(&natural, min_content, containing_width)
+    let specified = column_specified_widths(grid, styles, column_count);
+    if specified.iter().all(|s| *s == SpecifiedWidth::Auto) {
+        return fit_columns(&natural, min_content, containing_width);
+    }
+
+    let min_content = min_content();
+    // A cell with a length `width` contributes that width (never less than its min-content
+    // width) to its column's natural width in place of its content's natural width, so a long
+    // text in a `width: 100px` cell wraps there instead of widening the column.
+    clear_word_width_cache();
+    let natural = column_widths_by(grid, column_count, |cell| {
+        match cell_length_width(cell, styles) {
+            Some(width) => width.max(min_cell_width(cell, styles, fonts)),
+            None => natural_cell_width(cell, styles, fonts),
+        }
+    });
+    clear_word_width_cache();
+    let natural: Vec<f32> = natural
+        .iter()
+        .zip(&min_content)
+        .map(|(natural, min)| natural.max(*min))
+        .collect();
+    distribute_with_cell_widths(&min_content, &natural, &specified, containing_width)
+}
+
+/// How a column's width is specified by the `width` of its single-column cells.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SpecifiedWidth {
+    Auto,
+    /// A length on at least one cell.
+    Length,
+    /// A percentage of the table on at least one cell (the largest wins, and a percentage
+    /// wins over a length), as a ratio.
+    Percentage(f32),
+}
+
+fn column_specified_widths(
+    grid: &[Vec<GridCell<'_>>],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    column_count: usize,
+) -> Vec<SpecifiedWidth> {
+    let mut specified = vec![SpecifiedWidth::Auto; column_count];
+    for gc in grid.iter().flatten() {
+        if gc.col_end - gc.col_start != 1 {
+            continue;
+        }
+        let style = box_style(&gc.cell.content, styles);
+        let cell = match style.width {
+            LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Percentage(p))
+                if p > 0.0 =>
+            {
+                SpecifiedWidth::Percentage(p)
+            }
+            LengthPercentageOrAuto::LengthPercentage(lp) if definite_px(lp).is_some() => {
+                SpecifiedWidth::Length
+            }
+            _ => continue,
+        };
+        let column = &mut specified[gc.col_start];
+        *column = match (*column, cell) {
+            (SpecifiedWidth::Percentage(a), SpecifiedWidth::Percentage(b)) => {
+                SpecifiedWidth::Percentage(a.max(b))
+            }
+            (SpecifiedWidth::Percentage(a), _) => SpecifiedWidth::Percentage(a),
+            (_, cell) => cell,
+        };
+    }
+    // The percentages may not add up to more than the whole table: the columns after the
+    // first that crosses 100% get what is left (CSS Tables 3 section 3.9.2).
+    let mut left = 1.0f32;
+    for column in &mut specified {
+        if let SpecifiedWidth::Percentage(p) = column {
+            *p = p.min(left);
+            left -= *p;
+        }
+    }
+    specified
+}
+
+/// The border-box width a cell's length `width` asks for: `None` for `auto`, a percentage or a
+/// `calc()` with a percentage in it. The basis for a percentage padding is unknown here, so it
+/// resolves against 0, as in [`natural_cell_width`].
+fn cell_length_width(cell: &TableCell, styles: &HashMap<NodeId, Rc<ComputedStyle>>) -> Option<f32> {
+    let style = box_style(&cell.content, styles);
+    let LengthPercentageOrAuto::LengthPercentage(lp) = style.width else {
+        return None;
+    };
+    let width = definite_px(lp)?;
+    let padding = resolve_padding(&style, 0.0);
+    let border = resolve_border(&style);
+    let pb_x = padding.left + padding.right + border.left + border.right;
+    Some(to_content_box_width(&style, pb_x, width) + pb_x)
+}
+
+/// Distribute `target` over columns some of whose cells have a `width`, following CSS Tables 3
+/// section 3.9.3. Four guesses are built, each at least as wide as the one before:
+///
+/// 1. every column at its min-content width,
+/// 2. a percentage column at its share of `target` (never below min-content),
+/// 3. a length column at its natural width as well,
+/// 4. every other column at its natural width as well.
+///
+/// A `target` between two guesses is reached by moving every column the same fraction of the
+/// way from the narrower guess to the wider one. Below the first guess the columns stay at
+/// min-content and the table overflows (as in [`fit_columns`]). Above the last, the extra goes
+/// to the columns with no `width` in proportion to their natural widths, or failing those to
+/// the length columns, or failing those to the percentage columns in proportion to their
+/// percentages.
+fn distribute_with_cell_widths(
+    min_content: &[f32],
+    natural: &[f32],
+    specified: &[SpecifiedWidth],
+    target: f32,
+) -> Vec<f32> {
+    let percent_width = |i: usize| match specified[i] {
+        SpecifiedWidth::Percentage(p) => Some((p * target).max(min_content[i])),
+        _ => None,
+    };
+    let percentage_guess: Vec<f32> = (0..natural.len())
+        .map(|i| percent_width(i).unwrap_or(min_content[i]))
+        .collect();
+    let length_guess: Vec<f32> = (0..natural.len())
+        .map(|i| match specified[i] {
+            SpecifiedWidth::Length => natural[i],
+            _ => percentage_guess[i],
+        })
+        .collect();
+    let natural_guess: Vec<f32> = (0..natural.len())
+        .map(|i| percent_width(i).unwrap_or(natural[i]))
+        .collect();
+
+    let guesses = [
+        min_content,
+        &percentage_guess,
+        &length_guess,
+        &natural_guess,
+    ];
+    let sum = |guess: &[f32]| guess.iter().sum::<f32>();
+    if target <= sum(min_content) {
+        return min_content.to_vec();
+    }
+    for pair in guesses.windows(2) {
+        let (narrow, wide) = (pair[0], pair[1]);
+        let (narrow_sum, wide_sum) = (sum(narrow), sum(wide));
+        if target <= wide_sum {
+            let t = (target - narrow_sum) / (wide_sum - narrow_sum);
+            return narrow
+                .iter()
+                .zip(wide)
+                .map(|(n, w)| n + (w - n) * t)
+                .collect();
+        }
+    }
+
+    let extra = target - sum(&natural_guess);
+    let auto: Vec<usize> = (0..natural.len())
+        .filter(|&i| specified[i] == SpecifiedWidth::Auto)
+        .collect();
+    let length: Vec<usize> = (0..natural.len())
+        .filter(|&i| specified[i] == SpecifiedWidth::Length)
+        .collect();
+    let (receivers, weight): (Vec<usize>, Box<dyn Fn(usize) -> f32>) = if !auto.is_empty() {
+        (auto, Box::new(|i| natural_guess[i]))
+    } else if !length.is_empty() {
+        (length, Box::new(|i| natural_guess[i]))
+    } else {
+        (
+            (0..natural.len()).collect(),
+            Box::new(|i| match specified[i] {
+                SpecifiedWidth::Percentage(p) => p,
+                _ => 0.0,
+            }),
+        )
+    };
+    let total: f32 = receivers.iter().map(|&i| weight(i)).sum();
+    let mut widths = natural_guess.clone();
+    for &i in &receivers {
+        widths[i] += if total > 0.0 {
+            extra * weight(i) / total
+        } else {
+            extra / receivers.len() as f32
+        };
+    }
+    widths
 }
 
 /// Per-column maximum of `cell_width` over the cells, colspan handled as for column widths
