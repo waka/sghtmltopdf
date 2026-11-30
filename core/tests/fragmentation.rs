@@ -277,6 +277,11 @@ fn text_lines_on_page(page: &sghtmltopdf::layout::Page) -> Vec<(String, f32)> {
                     walk(item, out);
                 }
             }
+            LaidOutContent::Table(table) => {
+                for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                    walk(cell, out);
+                }
+            }
             LaidOutContent::Inline(lines) => {
                 for line in lines {
                     let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
@@ -354,6 +359,74 @@ fn a_hoisted_top_margin_is_counted_once_whatever_the_nesting_depth() {
     assert!(
         (first.1 - 40.0).abs() < 0.01,
         "the first paragraph sits below the 40px that was hoisted out: {first:?}"
+    );
+}
+
+/// The lines on page 2 of a document that starts with a block filling all but 10px of the
+/// first page, followed by `rest`.
+fn second_page_lines(rest: &str, css: &str) -> Vec<(String, f32)> {
+    let fill = PageSettings::default().content_height() - 10.0;
+    let pages = paginate(
+        &format!(r#"<div class="fill"></div>{rest}"#),
+        &format!("* {{ margin: 0; padding: 0 }} .fill {{ height: {fill}px }} {css}"),
+    );
+    assert!(
+        pages.len() >= 2,
+        "the document should run onto a second page"
+    );
+    text_lines_on_page(&pages[1])
+}
+
+#[test]
+fn a_top_margin_at_the_top_of_a_page_after_an_unforced_break_is_truncated() {
+    // Margins adjoining an unforced break are truncated (CSS Fragmentation 3 section 5.2), as
+    // in Chrome: the block that does not fit starts at the very top of the next page.
+    let lines = second_page_lines("<p>after</p>", "p { margin-top: 24px }");
+    assert_eq!(lines[0], ("after".to_string(), 0.0));
+
+    // Every margin meeting the break goes, the ones hoisted out of first children too.
+    let lines = second_page_lines(
+        r#"<div class="outer"><div class="inner"><p>after</p></div></div>"#,
+        ".outer { margin-top: 24px } .inner { margin-top: 12px } p { margin-top: 30px }",
+    );
+    assert_eq!(lines[0], ("after".to_string(), 0.0));
+
+    // A table, which goes to the next page through its own path, loses it as well.
+    let lines = second_page_lines(
+        "<table><tr><td>after</td></tr></table>",
+        "table { margin-top: 24px; border-collapse: collapse }",
+    );
+    assert_eq!(lines[0], ("after".to_string(), 0.0));
+}
+
+#[test]
+fn only_the_margin_meeting_the_break_is_truncated() {
+    // The border and padding stay, and a child margin inside them no longer meets the
+    // break. The container's top border does not fit on the first page, so the container
+    // starts on the second one rather than leaving its border behind.
+    let lines = second_page_lines(
+        r#"<div class="box"><p>after</p></div>"#,
+        ".box { margin-top: 24px; border-top: 2px solid; padding-top: 6px } p { margin-top: 10px }",
+    );
+    assert_eq!(lines[0], ("after".to_string(), 18.0));
+
+    // A later sibling keeps its margin.
+    let lines = second_page_lines(
+        r#"<p class="a">first</p><p class="b">after</p>"#,
+        ".a { margin-top: 24px; height: 20px } .b { margin-top: 10px }",
+    );
+    assert_eq!(lines[1], ("after".to_string(), 30.0));
+}
+
+#[test]
+fn a_top_margin_after_a_forced_break_is_kept() {
+    let pages = paginate(
+        r#"<p>first</p><p class="next">after</p>"#,
+        "* { margin: 0; padding: 0 } .next { break-before: page; margin-top: 24px }",
+    );
+    assert_eq!(
+        text_lines_on_page(&pages[1])[0],
+        ("after".to_string(), 24.0)
     );
 }
 
