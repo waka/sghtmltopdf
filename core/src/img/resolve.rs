@@ -537,19 +537,25 @@ mod tests {
         );
     }
 
-    /// A reference that starts with `/` is offered as a filesystem path too,
-    /// for the caller to fall back to. The two cannot be told apart by looking
-    /// at the string, so both readings are handed back.
+    /// A filesystem absolute path is offered as such too, for the caller to
+    /// fall back to. On Unix it cannot be told apart from a site-root reference
+    /// by looking at the string, so both readings are handed back. On Windows
+    /// an absolute path needs a drive, so the test names one there.
     #[test]
     fn an_absolute_reference_carries_a_second_candidate() {
-        let resolved = resolve_local_asset_path(Path::new("/var/www/app"), "/home/me/logo.png");
+        let raw = if cfg!(windows) {
+            "C:/home/me/logo.png"
+        } else {
+            "/home/me/logo.png"
+        };
+        let resolved = resolve_local_asset_path(Path::new("/var/www/app"), raw);
 
         assert_eq!(
             resolved.path,
             PathBuf::from("/var/www/app/home/me/logo.png"),
             "the site-root reading stays the first candidate"
         );
-        assert_eq!(resolved.absolute, Some(PathBuf::from("/home/me/logo.png")));
+        assert_eq!(resolved.absolute, Some(PathBuf::from(raw)));
         assert!(
             !resolved.escapes_base_dir,
             "the first candidate is inside base_dir, whatever the second one is"
