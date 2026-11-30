@@ -5751,12 +5751,13 @@ msgid "`word-break`"
 msgstr "`word-break`"
 
 #: src/supports/properties.md:101
-msgid ""
-"`normal`(CJK文字が隣接する境界のみ改行可)/`break-all`/`keep-all`。非推奨値"
-"`break-word`は非対応"
+msgid "`normal`(CJK文字が隣接する境界と、ハイフン・ダッシュの後ろで改行可。ハイフンの後ろはChromeと同じく、閉じ括弧・句読点の前と、マイナス記号と読める位置(`-5`・`$-1`)では改行しない)/`break-all`/`keep-all`(ハイフン・ダッシュの後ろでは改行可)。非推奨値`break-word`は非対応"
 msgstr ""
-"`normal`, which allows a break only where CJK characters meet, plus `break-"
-"all` and `keep-all`. The deprecated `break-word` is not supported"
+"`normal`, which allows a break where CJK characters meet and after a hyphen "
+"or a dash (after a hyphen not before closing punctuation, a full stop or a "
+"comma, nor where it reads as a minus sign, as in `-5` or `$-1`, as in "
+"Chrome), plus `break-all` and `keep-all` (which still allows a break after a "
+"hyphen or a dash). The deprecated `break-word` is not supported"
 
 #: src/supports/properties.md:102
 msgid "`overflow-wrap` / `word-wrap`"
