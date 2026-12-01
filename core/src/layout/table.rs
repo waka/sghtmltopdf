@@ -3,9 +3,13 @@
 //! A simplified version of the automatic table layout in CSS2.1 section 17.5.2. Each cell's
 //! "natural width" is measured (in practice, the width of its text laid out on one line with
 //! no wrapping); the maximum natural width per column is taken; and the columns are scaled
-//! proportionally to fit the containing width (scaling up when the containing width is
-//! larger, so the table always fills it, matching the ordinary CSS behaviour of a
-//! `width: auto` table filling its containing block).
+//! proportionally to fit the width the table box was given (scaling up when that is larger).
+//!
+//! That width is decided by the caller (`resolve_box_geometry` in `block.rs`): a table with
+//! a `width` is given that width, while a `width: auto` table shrinks to its content up to the
+//! containing block (CSS2.1 17.5.2.2, see [`table_content_width`]). Only `table-layout: fixed`
+//! and a percentage `<col>` width (see [`fills_containing_block`]) with `width: auto` still fill
+//! the containing block.
 //!
 //! - `rowspan="0"` (HTML5's "extend to the end of the section" special value) is not supported and is treated as 1
 //! - `border-collapse: collapse` only unifies how the borders are drawn; the layout
@@ -21,8 +25,9 @@ use std::rc::Rc;
 use crate::fonts::FontCollection;
 use crate::html::NodeId;
 use crate::style::{
-    CaptionSide, ComputedStyle, FlexDirection, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    RepeatCount, TableLayout, TrackComponent, TrackList, VerticalAlign,
+    BorderCollapse, CaptionSide, ComputedStyle, FlexDirection, LengthPercentage,
+    LengthPercentageOrAuto, MaxSize, RepeatCount, TableLayout, TrackComponent, TrackList,
+    VerticalAlign,
 };
 
 use super::block::resolve_lpa_or_zero;
@@ -914,7 +919,8 @@ fn declared_column_count(list: &TrackList) -> usize {
 /// * grid: rows are cut at the number of tracks `grid-template-columns` declares, and the
 ///   maximum row sum is taken. `repeat(auto-fill|auto-fit, ...)` counts as one repetition, per the CSS spec.
 ///   Explicit placement (`grid-column`) and items spanning several tracks are not considered
-/// * table: the maximum per row of the sum of the cell widths (`border-spacing` excluded)
+/// * table: the sum of the column widths plus `border-spacing`, at least the caption's
+///   minimum width (see [`table_content_width`])
 ///
 /// The result is memoised on [`LayoutBox::natural_width`]. The same subtree is re-measured
 /// from every ancestor level, and again from the throwaway layouts for each candidate width,
@@ -1050,20 +1056,74 @@ fn compute_content_width(
                 })
                 .fold(0.0f32, f32::max)
         }
-        BoxContent::Table(table) => table
-            .rows
-            .iter()
-            .map(|row| {
-                row.cells
-                    .iter()
-                    .map(|cell| cell_content_width(cell, styles, fonts, basis))
-                    .sum::<f32>()
-            })
-            .fold(0.0f32, f32::max),
+        BoxContent::Table(table) => table_content_width(b, table, styles, fonts, basis),
         BoxContent::Image(image_content) => {
             replaced_natural_content_width(&box_style(b, styles), image_content)
         }
     }
+}
+
+/// Whether a `width: auto` table still fills its containing block instead of shrinking to its
+/// content (see `resolve_box_geometry` in `block.rs`). That is the case when a `<col>` has a
+/// percentage width: it is a share of the table's own width, which is not known while the
+/// width is being found from the content, so the table keeps the width it had before the
+/// shrink-to-fit was added.
+pub(super) fn fills_containing_block(table: &TableBox) -> bool {
+    table
+        .column_widths
+        .iter()
+        .flatten()
+        .any(|lp| definite_px(*lp).is_none())
+}
+
+/// A table's intrinsic content width (CSS2.1 17.5.2.2): the columns' widths plus the
+/// `border-spacing` around and between them, but at least the caption's minimum width (CAPMIN).
+///
+/// The columns are measured as `layout_table` sizes them, one width per column (the widest
+/// cell in it, colspan handled as in `column_widths_by`), not per row: the widest row alone
+/// would be too narrow whenever the wide cells sit in different columns on different rows. At
+/// max-content a `<col>` width in px fixes its column, as it does in the layout. At
+/// min-content it does not: the layout scales hinted columns down when they do not fit, so
+/// the hint is no floor. (A percentage `<col>` width cannot be resolved here; see
+/// [`fills_containing_block`].)
+fn table_content_width(
+    b: &LayoutBox,
+    table: &TableBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    basis: Basis,
+) -> f32 {
+    let (grid, column_count) = build_table_grid(&table.rows);
+    let columns = if column_count == 0 {
+        0.0
+    } else {
+        let style = box_style(b, styles);
+        // `border-spacing` does not apply under `border-collapse: collapse`.
+        let h_spacing = if style.border_collapse == BorderCollapse::Collapse {
+            0.0
+        } else {
+            style.border_spacing_horizontal.0
+        };
+        let widths = column_widths_by(&grid, column_count, |cell| {
+            cell_content_width(cell, styles, fonts, basis)
+        });
+        let sum: f32 = widths
+            .iter()
+            .enumerate()
+            .map(|(i, content)| {
+                let hint = table.column_widths.get(i).copied().flatten();
+                match basis {
+                    Basis::Max => hint.and_then(definite_px).unwrap_or(*content),
+                    Basis::Min => *content,
+                }
+            })
+            .sum();
+        sum + h_spacing * (column_count + 1) as f32
+    };
+    let caption = table.caption.as_deref().map_or(0.0, |caption| {
+        outer_content_width(caption, styles, fonts, Basis::Min)
+    });
+    columns.max(caption)
 }
 
 /// A block-level replaced element's (`<img>`) content-box contribution to an intrinsic size.
@@ -1240,27 +1300,253 @@ mod tests {
         }
     }
 
+    /// The width of `text` laid out on one line, measured independently of the table code as
+    /// the shrink-to-fit width of a float (CSS2.1 10.3.5), in the test font.
+    fn text_width(text: &str) -> f32 {
+        let src = format!("<div style=\"float: left\">{text}</div>");
+        let dom = html::parse(src.as_bytes());
+        let ua = user_agent_stylesheet();
+        let styles = compute_styles(&dom, &ua, &parse_stylesheet("body { margin: 0; }"));
+        let tree = build_box_tree(&dom, &styles);
+        let laid = layout_document(&tree, &styles, &test_fonts(), 10_000.0);
+        let div = find(&dom, dom.document(), "div").expect("div not found");
+        find_laid_out(&laid, div)
+            .expect("div box not found")
+            .layout
+            .border_box()
+            .width
+    }
+
+    /// CSS2.1 17.5.2.2: for `width: auto`, "if either CAPMIN or the maximum width required by
+    /// the columns plus cell spacing or borders (MAX) is less than that of the containing
+    /// block, use max(MAX, CAPMIN)". Here MAX is the two cells' text plus their padding and
+    /// borders (`border-spacing: 0`), far below the 700px containing block.
     #[test]
-    fn table_stretches_to_fill_the_containing_width() {
-        // Cancel out body's default margin (from the UA stylesheet) so the containing width
-        // reaches the table unchanged.
+    fn auto_width_table_shrinks_to_its_content() {
         let table = layout_table_html(
-            "<table><tr><td>a</td><td>bb</td></tr></table>",
-            "body { margin: 0; }",
+            "<table><tr><td>Total:</td><td>10.00</td></tr></table>",
+            "body { margin: 0; } table { border-spacing: 0; } \
+             td { border: 1px solid black; padding: 4px; }",
             700.0,
         );
-        let super::super::block::LaidOutContent::Table(laid_table) = &table.content else {
-            panic!("expected a laid-out table");
-        };
-        let total_width: f32 = laid_table.rows[0]
+        let expected = text_width("Total:") + text_width("10.00") + 2.0 * (4.0 + 4.0 + 1.0 + 1.0);
+        let width = table.layout.border_box().width;
+        assert!(
+            (width - expected).abs() < 0.5,
+            "an auto-width table should be as wide as its content ({expected}), got {width}"
+        );
+        let cells = cell_widths(&table, 0);
+        assert!(
+            (cells.iter().sum::<f32>() - expected).abs() < 0.5,
+            "the columns should fill the shrunk table exactly: {cells:?}"
+        );
+    }
+
+    /// CSS2.1 17.6.1: in the separate borders model, `border-spacing` goes between the
+    /// columns and between the outer columns and the table's edge, and is part of MAX.
+    #[test]
+    fn auto_width_table_includes_border_spacing() {
+        let table = layout_table_html(
+            "<table><tr><td>Total:</td><td>10.00</td></tr></table>",
+            "body { margin: 0; } table { border-spacing: 10px; } td { padding: 0; }",
+            700.0,
+        );
+        let expected = text_width("Total:") + text_width("10.00") + 3.0 * 10.0;
+        let width = table.layout.border_box().width;
+        assert!(
+            (width - expected).abs() < 0.5,
+            "an auto-width table should include its border-spacing ({expected}), got {width}"
+        );
+    }
+
+    /// CSS2.1 10.3.3 with the used width found from the content: an auto `margin-left` takes
+    /// all the free space, so the shrunk table sits against the right edge (the issue's case 2).
+    #[test]
+    fn auto_width_table_with_margin_left_auto_moves_to_the_right() {
+        let table = layout_table_html(
+            r#"<table style="margin-left: auto"><tr><td>Total:</td><td>10.00</td></tr></table>"#,
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 4px; }",
+            700.0,
+        );
+        let bb = table.layout.border_box();
+        let expected = text_width("Total:") + text_width("10.00") + 2.0 * 8.0;
+        assert!(
+            (bb.width - expected).abs() < 0.5,
+            "the table should be {expected} wide, got {}",
+            bb.width
+        );
+        assert!(
+            (bb.x + bb.width - 700.0).abs() < 0.5,
+            "the table should end at the right edge of the containing block, got x={} width={}",
+            bb.x,
+            bb.width
+        );
+    }
+
+    /// A px `<col>` width fixes its column, so an auto-width table is that width plus the
+    /// other columns' content, not just its content.
+    #[test]
+    fn auto_width_table_counts_a_px_col_width_as_its_column() {
+        let table = layout_table_html(
+            r#"<table><colgroup><col style="width: 100px"><col></colgroup>
+               <tr><td>a</td><td>10.00</td></tr></table>"#,
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
+            700.0,
+        );
+        let expected = 100.0 + text_width("10.00");
+        let width = table.layout.border_box().width;
+        assert!(
+            (width - expected).abs() < 0.5,
+            "the table should be {expected} wide, got {width}"
+        );
+    }
+
+    /// A percentage `<col>` width is a share of the table's width, which cannot be found
+    /// from the content, so such a table keeps filling the containing block.
+    #[test]
+    fn auto_width_table_with_a_percentage_col_fills_the_containing_block() {
+        let table = layout_table_html(
+            r#"<table><colgroup><col style="width: 20%"><col></colgroup>
+               <tr><td>a</td><td>b</td></tr></table>"#,
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
+            500.0,
+        );
+        assert!((table.layout.border_box().width - 500.0).abs() < 0.5);
+    }
+
+    /// `table-layout: fixed` needs a `width` (CSS2.1 17.5.2.1); without one it keeps filling
+    /// the containing block.
+    #[test]
+    fn auto_width_fixed_layout_table_still_fills_the_containing_block() {
+        let table = layout_table_html(
+            "<table><tr><td>a</td><td>b</td></tr></table>",
+            "body { margin: 0; } table { table-layout: fixed; border-spacing: 0; } td { padding: 0; }",
+            500.0,
+        );
+        assert!((table.layout.border_box().width - 500.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn auto_width_table_with_auto_side_margins_is_centered() {
+        let table = layout_table_html(
+            r#"<table style="margin: 0 auto"><tr><td>Total:</td><td>10.00</td></tr></table>"#,
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 4px; }",
+            700.0,
+        );
+        let bb = table.layout.border_box();
+        let expected_x = (700.0 - bb.width) / 2.0;
+        assert!(
+            bb.width < 200.0,
+            "the table should have shrunk: {}",
+            bb.width
+        );
+        assert!(
+            (bb.x - expected_x).abs() < 0.5,
+            "the table should be centered (x={expected_x}), got x={}",
+            bb.x
+        );
+    }
+
+    /// The issue's case 3, which already matched Chrome: an explicit `width` is untouched.
+    #[test]
+    fn explicit_width_table_keeps_its_width() {
+        let table = layout_table_html(
+            r#"<table style="width: 150px; margin-left: auto"><tr><td>Total:</td><td>10.00</td></tr></table>"#,
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 4px; }",
+            700.0,
+        );
+        let bb = table.layout.border_box();
+        assert!((bb.width - 150.0).abs() < 0.5, "got {}", bb.width);
+        assert!((bb.x - 550.0).abs() < 0.5, "got x={}", bb.x);
+    }
+
+    /// The shrink never goes beyond the containing block: content wider than it still fills
+    /// it and wraps (the "less than that of the containing block" half of 17.5.2.2).
+    #[test]
+    fn auto_width_table_with_wide_content_fills_the_containing_block() {
+        let long = "word ".repeat(80);
+        let table = layout_table_html(
+            &format!("<table><tr><td>{long}</td></tr></table>"),
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
+            700.0,
+        );
+        let width = table.layout.border_box().width;
+        assert!(
+            (width - 700.0).abs() < 0.5,
+            "content wider than the containing block should fill it, got {width}"
+        );
+    }
+
+    /// MAX is the sum of the per-column maxima, not the widest single row: with the wide
+    /// cells in different columns on different rows, the table must be wide enough for both
+    /// without wrapping either.
+    #[test]
+    fn auto_width_table_is_as_wide_as_the_sum_of_the_column_maxima() {
+        let table = layout_table_html(
+            "<table><tr><td>first row wide</td><td>x</td></tr>\
+             <tr><td>y</td><td>second row wide</td></tr></table>",
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
+            700.0,
+        );
+        let expected = text_width("first row wide") + text_width("second row wide");
+        let width = table.layout.border_box().width;
+        assert!(
+            (width - expected).abs() < 0.5,
+            "the table should be the sum of the column maxima ({expected}), got {width}"
+        );
+        for row in 0..2 {
+            for cell in row_cells(&table, row) {
+                let super::super::block::LaidOutContent::Inline(lines) = &cell.content else {
+                    panic!("expected inline content");
+                };
+                assert_eq!(lines.len(), 1, "no cell should have wrapped");
+            }
+        }
+    }
+
+    /// CSS2.1 17.5.2.2: the table is at least CAPMIN wide, the caption's minimum width.
+    #[test]
+    fn auto_width_table_is_at_least_as_wide_as_its_caption() {
+        let table = layout_table_html(
+            "<table><caption>Unbreakable</caption><tr><td>a</td></tr></table>",
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
+            700.0,
+        );
+        let expected = text_width("Unbreakable");
+        let width = table.layout.border_box().width;
+        assert!(
+            (width - expected).abs() < 0.5,
+            "the table should be as wide as its caption ({expected}), got {width}"
+        );
+    }
+
+    /// A table nested in a cell shrinks to its own content, and the outer column is sized to
+    /// fit it without wrapping its text (so the inner measure must include its border-spacing).
+    #[test]
+    fn nested_auto_width_table_fits_its_content_without_wrapping() {
+        let table = layout_table_html(
+            "<table><tr><td><table><tr><td>Total:</td><td>10.00</td></tr></table></td></tr></table>",
+            "body { margin: 0; } table { border-spacing: 5px; } td { padding: 0; }",
+            700.0,
+        );
+        let inner = find_nested_table(&row_cells(&table, 0)[0]).expect("nested table not found");
+        let inner_width: f32 = inner.rows[0]
             .cells
             .iter()
             .map(|c| c.layout.border_box().width)
-            .sum();
+            .sum::<f32>()
+            + 3.0 * 5.0;
+        let expected = text_width("Total:") + text_width("10.00") + 3.0 * 5.0;
         assert!(
-            (total_width - 700.0).abs() < 0.5,
-            "table should stretch to fill the containing width, got {total_width}"
+            (inner_width - expected).abs() < 0.5,
+            "the nested table should be {expected} wide, got {inner_width}"
         );
+        for cell in &inner.rows[0].cells {
+            let super::super::block::LaidOutContent::Inline(lines) = &cell.content else {
+                panic!("expected inline content");
+            };
+            assert_eq!(lines.len(), 1, "no inner cell should have wrapped");
+        }
     }
 
     #[test]
@@ -1417,11 +1703,12 @@ mod tests {
 
     #[test]
     fn border_spacing_adds_horizontal_gaps_between_and_around_columns() {
-        // Containing width 700px, horizontal border-spacing 20px, 2 columns (equal content).
+        // Table width 700px (100% of the containing block), horizontal border-spacing 20px,
+        // 2 columns (equal content).
         // Width available to the columns = 700 - 20*3 (column count + 1 gaps) = 640 -> 320px each.
         let table = layout_table_html(
             "<table><tr><td>identical</td><td>identical</td></tr></table>",
-            "body { margin: 0; } table { border-spacing: 20px 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 20px 0; }",
             700.0,
         );
         let widths = cell_widths(&table, 0);
@@ -1821,7 +2108,7 @@ mod tests {
                  <colgroup><col style="width: 100px;"><col></colgroup>
                  <tr><td>a</td><td>bbbbbbbbbbbbbbbb</td></tr>
                </table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
@@ -1851,7 +2138,7 @@ mod tests {
                  <colgroup><col span="2" style="width: 50px;"><col></colgroup>
                  <tr><td>a</td><td>b</td><td>c</td></tr>
                </table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
@@ -1867,7 +2154,7 @@ mod tests {
                  <colgroup span="2" style="width: 60px;"></colgroup>
                  <tr><td>a</td><td>b</td><td>c</td></tr>
                </table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
@@ -1883,7 +2170,7 @@ mod tests {
                  <colgroup><col style="width: 100px;"><col><col></colgroup>
                  <tr><td>a</td><td>short</td><td>a much much much longer cell</td></tr>
                </table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
@@ -1932,10 +2219,11 @@ mod tests {
 
     #[test]
     fn a_table_without_colgroup_keeps_the_previous_behaviour() {
-        // Regression check: with no hints at all, every column is scaled proportionally as before.
+        // Regression check: with no hints at all, every column is scaled proportionally as before
+        // (to the table's `width: 100%` here).
         let table = layout_table_html(
             r#"<table><tr><td>a</td><td>a much much much longer cell</td></tr></table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
