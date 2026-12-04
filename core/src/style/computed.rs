@@ -28,7 +28,7 @@ use super::values::{
     CornerRadius, Display, EmphasisPosition, EmphasisStyle, EmptyCells, FlexBasis, FlexDirection,
     FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow, GridLine, Hyphens,
     JustifyContent, Length, LengthPercentage, LengthPercentageOrAuto, ListStylePosition,
-    ListStyleType, MaxSize, ObjectFit, Overflow, OverflowWrap, Position, QuotePair,
+    ListStyleType, MarginBreak, MaxSize, ObjectFit, Overflow, OverflowWrap, Position, QuotePair,
     SpecifiedCornerRadius, SpecifiedLength, SpecifiedLengthPercentage,
     SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedTrackSize,
     TableLayout, TextAlign, TextDecorationLine, TextOverflow, TextTransform, TrackList, TrackSize,
@@ -153,6 +153,8 @@ pub struct ComputedStyle {
     pub break_before: BreakBetween,
     pub break_after: BreakBetween,
     pub break_inside: BreakInside,
+    /// Not inherited; initial value `auto`.
+    pub margin_break: MarginBreak,
     /// Minimum number of lines that may be left at the end of a page. Not inherited; initial value 2 (per the spec).
     pub orphans: u32,
     /// Minimum number of lines that may be carried to the start of a page. Not inherited; initial value 2 (per the spec).
@@ -458,6 +460,7 @@ impl Default for ComputedStyle {
             break_before: BreakBetween::Auto,
             break_after: BreakBetween::Auto,
             break_inside: BreakInside::Auto,
+            margin_break: MarginBreak::Auto,
             orphans: 2,
             widows: 2,
             bookmark_level: None,
@@ -989,6 +992,7 @@ fn compute_element_style(
     let mut break_before = None;
     let mut break_after = None;
     let mut break_inside = None;
+    let mut margin_break = None;
     let mut orphans = None;
     let mut widows = None;
     let mut bookmark_level = None;
@@ -1201,6 +1205,7 @@ fn compute_element_style(
                 PropertyDeclaration::BreakBefore(v) => break_before = sel(reset, *v),
                 PropertyDeclaration::BreakAfter(v) => break_after = sel(reset, *v),
                 PropertyDeclaration::BreakInside(v) => break_inside = sel(reset, *v),
+                PropertyDeclaration::MarginBreak(v) => margin_break = sel(reset, *v),
                 PropertyDeclaration::Orphans(v) => orphans = sel(reset, *v),
                 PropertyDeclaration::Widows(v) => widows = sel(reset, *v),
                 PropertyDeclaration::BookmarkLevel(v) => bookmark_level = sel(reset, *v),
@@ -1694,6 +1699,7 @@ fn compute_element_style(
         break_before: break_before.unwrap_or(initial.break_before),
         break_after: break_after.unwrap_or(initial.break_after),
         break_inside: break_inside.unwrap_or(initial.break_inside),
+        margin_break: margin_break.unwrap_or(initial.margin_break),
         orphans: orphans.unwrap_or(initial.orphans),
         widows: widows.unwrap_or(initial.widows),
         bookmark_level: bookmark_level.unwrap_or(initial.bookmark_level),

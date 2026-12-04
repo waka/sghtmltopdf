@@ -10,10 +10,10 @@ use super::values::{
     BookmarkLabelPart, BookmarkState, BorderCollapse, BorderStyle, BoxSizing, BreakBetween,
     BreakInside, CaptionSide, Clear, Color, ContentPart, Display, EmphasisPosition, EmphasisShape,
     EmphasisStyle, EmptyCells, FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea,
-    GridAutoFlow, GridLine, Hyphens, JustifyContent, ListStylePosition, ListStyleType, ObjectFit,
-    Overflow, OverflowWrap, Position, QuotePair, RepeatCount, SpecifiedBackgroundPosition,
-    SpecifiedBackgroundSize, SpecifiedBoxShadow, SpecifiedCalc, SpecifiedCornerRadius,
-    SpecifiedFlexBasis, SpecifiedLength, SpecifiedLengthPercentage,
+    GridAutoFlow, GridLine, Hyphens, JustifyContent, ListStylePosition, ListStyleType, MarginBreak,
+    ObjectFit, Overflow, OverflowWrap, Position, QuotePair, RepeatCount,
+    SpecifiedBackgroundPosition, SpecifiedBackgroundSize, SpecifiedBoxShadow, SpecifiedCalc,
+    SpecifiedCornerRadius, SpecifiedFlexBasis, SpecifiedLength, SpecifiedLengthPercentage,
     SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedSpacing,
     SpecifiedTextShadow, SpecifiedTrackBreadth, SpecifiedTrackComponent, SpecifiedTrackList,
     SpecifiedTrackSize, SpecifiedTransformFunction, SpecifiedVerticalAlign, TableLayout, TextAlign,
@@ -80,6 +80,7 @@ pub enum PropertyDeclaration {
     BreakBefore(BreakBetween),
     BreakAfter(BreakBetween),
     BreakInside(BreakInside),
+    MarginBreak(MarginBreak),
     Orphans(u32),
     Widows(u32),
     /// `bookmark-level`. `None` means `none` (no outline entry).
@@ -296,6 +297,7 @@ pub fn parse_declaration<'i>(
         "break-inside" | "page-break-inside" => {
             Ok(vec![D::BreakInside(parse_break_inside(input)?)])
         },
+        "margin-break" => Ok(vec![D::MarginBreak(parse_margin_break(input)?)]),
         "orphans" => Ok(vec![D::Orphans(parse_positive_integer(input)?)]),
         "widows" => Ok(vec![D::Widows(parse_positive_integer(input)?)]),
         "bookmark-level" => Ok(vec![D::BookmarkLevel(parse_bookmark_level(input)?)]),
@@ -1216,6 +1218,16 @@ fn parse_break_inside<'i>(input: &mut Parser<'i, '_>) -> Result<BreakInside, Par
     Ok(match_ignore_ascii_case! { &ident,
         "auto" => BreakInside::Auto,
         "avoid" | "avoid-page" | "avoid-column" => BreakInside::Avoid,
+        _ => return Err(input.new_custom_error(())),
+    })
+}
+
+/// Values of `margin-break`.
+fn parse_margin_break<'i>(input: &mut Parser<'i, '_>) -> Result<MarginBreak, ParseError<'i, ()>> {
+    let ident = input.expect_ident()?.clone();
+    Ok(match_ignore_ascii_case! { &ident,
+        "auto" => MarginBreak::Auto,
+        "keep" => MarginBreak::Keep,
         _ => return Err(input.new_custom_error(())),
     })
 }

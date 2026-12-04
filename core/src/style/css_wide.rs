@@ -169,6 +169,7 @@ pub(super) fn copy_computed(
         D::BreakBefore(_) => dst.break_before = src.break_before,
         D::BreakAfter(_) => dst.break_after = src.break_after,
         D::BreakInside(_) => dst.break_inside = src.break_inside,
+        D::MarginBreak(_) => dst.margin_break = src.margin_break,
         D::Orphans(_) => dst.orphans = src.orphans,
         D::Widows(_) => dst.widows = src.widows,
         D::BookmarkLevel(_) => dst.bookmark_level = src.bookmark_level,

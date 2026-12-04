@@ -45,8 +45,8 @@ pub use values::{
     ContentPart, CornerRadius, Display, EmphasisPosition, EmphasisShape, EmphasisStyle, EmptyCells,
     FlexBasis, FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow,
     GridLine, Hyphens, JustifyContent, Length, LengthPercentage, LengthPercentageOrAuto,
-    ListStylePosition, ListStyleType, MaxSize, ObjectFit, Overflow, OverflowWrap, Position,
-    QuotePair, RepeatCount, TableLayout, TextAlign, TextOverflow, TextTransform, TrackBreadth,
-    TrackComponent, TrackList, TrackSize, TransformFunction, VerticalAlign, Visibility, WhiteSpace,
-    WordBreak, ZIndex,
+    ListStylePosition, ListStyleType, MarginBreak, MaxSize, ObjectFit, Overflow, OverflowWrap,
+    Position, QuotePair, RepeatCount, TableLayout, TextAlign, TextOverflow, TextTransform,
+    TrackBreadth, TrackComponent, TrackList, TrackSize, TransformFunction, VerticalAlign,
+    Visibility, WhiteSpace, WordBreak, ZIndex,
 };

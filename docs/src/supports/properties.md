@@ -178,6 +178,7 @@
 | - | - | - |
 | `break-before` / `break-after` | ⚠️ | `auto`/`avoid`(`avoid-page`/`avoid-column`も同義)/`always`(`page`も同義)。`left`/`right`/`recto`/`verso`(見開き制御)、多段組み関連の値は非対応 |
 | `break-inside` | ⚠️ | `auto`/`avoid`(`avoid-page`/`avoid-column`も同義) |
+| `margin-break` | ⚠️ | `auto`/`keep`。`discard`は非対応。丸ごと次のページへ送られるブロックの`margin-top`だけが対象 |
 | `page-break-before` / `page-break-after` / `page-break-inside` | ✅ | 上記`break-*`のエイリアス(wkhtmltopdf/wicked_pdf資産からの移行用) |
 | `orphans` / `widows` | ✅ | 1以上の整数。初期値2 |
 | `page`(名前付きページ) | ❌ | `@page intro`のような名前付きページ自体が非対応 |

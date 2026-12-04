@@ -25,6 +25,24 @@ wkhtmltopdfやwicked_pdf向けに書いた資産をそのまま持ち込めま�
 
 `left`/`right`/`recto`/`verso`(見開き制御)と多段組み関連の値は非対応です。
 
+### 改ページ位置のマージン
+
+ページに収まらず次のページへ送られたブロックは、先頭の`margin-top`を切り捨ててページの上端から始まります(CSS Fragmentationの「Adjoining Margins at Breaks」。ブラウザやwkhtmltopdfと同じ挙動です)。
+`break-before: page`などの明示的な改ページのあとは、マージンはそのまま残ります。
+
+```css
+.card { margin-top: 24px; break-inside: avoid; }
+.card.pinned { margin-break: keep; }  /* 切り捨てずマージンを残す */
+* { margin-break: keep; }             /* 文書全体で切り捨てない */
+```
+
+| プロパティ | 受け付ける値 |
+|---|---|
+| `margin-break` | `auto`(初期値。改ページに接するマージンを切り捨てる) / `keep`(切り捨てない) |
+
+切り捨てるのは、`break-inside: avoid`などで丸ごと次のページへ送られるブロック自身のマージンです。
+分割されたブロックの先頭へ入れ子から持ち上がったマージンと、表の行・グリッドの行は対象外です。`discard`は非対応です。
+
 ### CSSを書かずに指定する
 
 HTML属性でも書けます。

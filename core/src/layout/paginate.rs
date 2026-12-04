@@ -35,7 +35,7 @@ use std::rc::Rc;
 
 use crate::fonts::FontCollection;
 use crate::html::{Dom, NodeId};
-use crate::style::{BreakBetween, BreakInside, ComputedStyle};
+use crate::style::{BreakBetween, BreakInside, ComputedStyle, MarginBreak};
 
 use crate::pdf::ImageAssetCache;
 
@@ -528,7 +528,7 @@ fn place_box(
         && !has_forced_break_inside
     {
         new_page(state, cursor);
-        place_leaf(b, state, cursor);
+        place_leaf_at_page_top(b, state, cursor);
         return;
     }
 
@@ -637,6 +637,8 @@ fn place_box(
     // page (on a blank page it is placed where it is).
     if *cursor > 0.0 {
         new_page(state, cursor);
+        place_leaf_at_page_top(b, state, cursor);
+        return;
     }
     place_leaf(b, state, cursor);
 }
@@ -1333,6 +1335,21 @@ fn place_leaf(b: &mut LaidOutBox, state: &mut PaginationState<'_>, cursor: &mut 
 
     *cursor += height;
     state.active_mut().boxes.push(translated);
+}
+
+/// [`place_leaf`] for a box that starts a page because it did not fit on the previous one. The
+/// margin adjoining that unforced break is truncated (CSS Fragmentation, "Adjoining Margins at
+/// Breaks") unless the box says `margin-break: keep`.
+fn place_leaf_at_page_top(b: &mut LaidOutBox, state: &mut PaginationState<'_>, cursor: &mut f32) {
+    if b.fragmentation.margin_break == MarginBreak::Keep || b.layout.margin.top <= 0.0 {
+        place_leaf(b, state, cursor);
+        return;
+    }
+    let truncated = b.layout.margin.top;
+    // `place_leaf` puts the margin box at the cursor; starting the cursor above the page by the
+    // margin lands the border box on the top edge and leaves the cursor at its bottom.
+    *cursor = -truncated;
+    place_leaf(b, state, cursor);
 }
 
 fn new_page(state: &mut PaginationState<'_>, cursor: &mut f32) {

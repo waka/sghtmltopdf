@@ -113,6 +113,17 @@ pub enum BreakInside {
     Avoid,
 }
 
+/// Values of `margin-break` (CSS Fragmentation Level 4): what happens to a margin that
+/// adjoins a fragmentation break.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MarginBreak {
+    /// Truncate the margin that adjoins an unforced break.
+    #[default]
+    Auto,
+    /// Never truncate.
+    Keep,
+}
+
 /// `float` (CSS2.1 9.5.1). The logical `inline-start`/`inline-end` values are outside
 /// CSS2.1's scope and are not supported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

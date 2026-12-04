@@ -9,8 +9,8 @@ use crate::html::NodeId;
 use crate::pdf::PreparedImage;
 use crate::style::{
     BorderCollapse, BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, Clear,
-    ComputedStyle, Display, Float, Length, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    Position,
+    ComputedStyle, Display, Float, Length, LengthPercentage, LengthPercentageOrAuto, MarginBreak,
+    MaxSize, Position,
 };
 
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
@@ -60,6 +60,7 @@ pub struct FragmentationHints {
     pub break_before: BreakBetween,
     pub break_after: BreakBetween,
     pub break_inside: BreakInside,
+    pub margin_break: MarginBreak,
     pub orphans: u32,
     pub widows: u32,
     /// Whether the element has a `bookmark-level`. Pagination then keeps a fragment of the
@@ -74,6 +75,7 @@ impl From<&ComputedStyle> for FragmentationHints {
             break_before: style.break_before,
             break_after: style.break_after,
             break_inside: style.break_inside,
+            margin_break: style.margin_break,
             orphans: style.orphans,
             widows: style.widows,
             bookmarked: style.bookmark_level.is_some(),
