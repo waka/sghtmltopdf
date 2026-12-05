@@ -10,7 +10,7 @@ use crate::pdf::PreparedImage;
 use crate::style::{
     BorderCollapse, BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, Clear,
     ComputedStyle, Display, Float, Length, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    Overflow, Position,
+    Overflow, Position, TableLayout,
 };
 
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
@@ -22,7 +22,7 @@ use super::inline::{
     apply_text_overflow, clear_word_width_cache, finish_line, layout_inline_content, shape_run,
     LineBox,
 };
-use super::table::layout_table;
+use super::table::{fills_containing_block, layout_table};
 
 /// The fixed gap (px) between a marker (`list-style-position: outside`) and the content edge.
 const LIST_MARKER_GAP: f32 = 8.0;
@@ -774,6 +774,28 @@ fn resolve_box_geometry(
                 resolve_lpa_or_zero(style.margin_left, containing_width),
                 resolve_lpa_or_zero(style.margin_right, containing_width),
             )
+        }
+        // A `width: auto` table does not fill the containing block: it is as wide as its
+        // columns need, up to the containing block (CSS2.1 17.5.2.2, "use max(MAX, CAPMIN)"
+        // when that is less). The result is then handled as an explicitly given width, so an
+        // auto margin takes the free space (`margin-left: auto` right-aligns the table,
+        // `margin: 0 auto` centres it). `table-layout: fixed` is left alone: it needs a
+        // `width` to be fixed (17.5.2.1), and without one keeps filling the containing block.
+        None if matches!(&b.content, BoxContent::Table(table) if !fills_containing_block(table))
+            && style.table_layout != TableLayout::Fixed
+            && matches!(style.width, LengthPercentageOrAuto::Auto) =>
+        {
+            let padding_lr = padding.left + padding.right;
+            let border_lr = border.left + border.right;
+            let available = (containing_width
+                - resolve_lpa_or_zero(style.margin_left, containing_width)
+                - resolve_lpa_or_zero(style.margin_right, containing_width)
+                - padding_lr
+                - border_lr)
+                .max(0.0);
+            let width = shrink_to_fit_content_width(b, styles, fonts, &style, available);
+            let width = clamp_used_width(&style, containing_width, padding_lr, border_lr, width);
+            solve_horizontal(&style, containing_width, padding_lr, border_lr, Some(width))
         }
         None => resolve_width_and_horizontal_margins(
             &style,
