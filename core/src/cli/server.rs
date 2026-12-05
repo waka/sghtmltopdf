@@ -158,11 +158,9 @@ pub fn run(args: &ServerArgs) -> Result<(), ConvertError> {
                 break; // the sending side closed: shut down
             };
             if queued_at.elapsed() > timeout {
-                let _ = respond_text(
-                    request,
-                    504,
-                    "waited in the queue for longer than --timeout",
-                );
+                let message = "waited in the queue for longer than --timeout";
+                log_failure(504, message);
+                let _ = respond_text(request, 504, message);
                 continue;
             }
             // Whatever time is left becomes the rendering deadline
@@ -228,6 +226,7 @@ fn handle_request(mut request: Request, ctx: &ServerContext, deadline: Instant) 
                 let _ = request.respond(response);
             }
             Err((status, message)) => {
+                log_failure(status, &message);
                 let _ = respond_text(request, status, &message);
             }
         },
@@ -277,6 +276,7 @@ fn respond_chunked(
     let (args, job) = match prepare_stream(&mut request, query, ctx, deadline) {
         Ok(prepared) => prepared,
         Err((status, message)) => {
+            log_failure(status, &message);
             let _ = respond_text(request, status, &message);
             return Ok(());
         }
@@ -286,7 +286,9 @@ fn respond_chunked(
     let (pipe_reader, pipe_writer) = match std::io::pipe() {
         Ok(pair) => pair,
         Err(e) => {
-            let _ = respond_text(request, 500, &format!("failed to create a pipe: {e}"));
+            let message = format!("failed to create a pipe: {e}");
+            log_failure(500, &message);
+            let _ = respond_text(request, 500, &message);
             return Ok(());
         }
     };
@@ -314,17 +316,18 @@ fn respond_chunked(
             };
             if let Err(e) = result {
                 // The headers have already been sent, so all we can do here is log.
-                eprintln!("error: the streamed response failed part-way through: {e}");
+                eprintln!(
+                    "error: the streamed response failed part-way through: {}",
+                    one_line(&e.to_string())
+                );
             }
             // The uploaded files go away here, once nothing reads them any more.
             drop(job);
         });
     if let Err(e) = spawned {
-        let _ = respond_text(
-            request,
-            500,
-            &format!("failed to create the rendering thread: {e}"),
-        );
+        let message = format!("failed to create the rendering thread: {e}");
+        log_failure(500, &message);
+        let _ = respond_text(request, 500, &message);
         return Ok(());
     }
 
@@ -531,11 +534,31 @@ fn open_index(upload: &Upload) -> Result<std::fs::File, (u16, String)> {
         .map_err(|e| upload_server_error(format!("cannot open the uploaded index.html: {e}")))
 }
 
-/// A `500` for an upload the server could not handle. It is the operator who has to act on it,
-/// so the reason goes to standard error too.
 fn upload_server_error(message: String) -> (u16, String) {
-    eprintln!("error: 500 {message}");
     (500, message)
+}
+
+/// Write `error: <status> <message>` to standard error for the server's own failures (5xx).
+///
+/// A 4xx is the client's doing and would let any client fill the log. A 503 for a full queue
+/// is not logged either: one line per refused request would flood the log when the server is
+/// busiest.
+fn log_failure(status: u16, message: &str) {
+    if status >= 500 {
+        eprintln!("error: {status} {}", one_line(message));
+    }
+}
+
+/// The message on a single line. It can carry text from the request, so control characters
+/// become spaces and a request cannot forge a log line.
+fn one_line(message: &str) -> String {
+    message
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The options of an upload request: the query, then the option parts of the form.
@@ -766,6 +789,16 @@ mod tests {
             allow: Vec::new(),
             allow_remote_assets: false,
         }
+    }
+
+    #[test]
+    fn a_logged_message_is_one_line_whatever_the_request_put_in_it() {
+        assert_eq!(
+            one_line("a\nerror: 500 forged\r\n\tb\u{1b}[31m  c\u{7}"),
+            "a error: 500 forged b [31m c"
+        );
+        assert_eq!(one_line("日本語\u{3000}の名前"), "日本語 の名前");
+        assert_eq!(one_line(""), "");
     }
 
     #[test]
