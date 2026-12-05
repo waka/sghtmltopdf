@@ -151,7 +151,7 @@
       "alloc_bytes": 52827776,
       "peak_live_bytes": 25110319,
       "pages": 4,
-      "pdf_bytes": 58833
+      "pdf_bytes": 58837
     },
     {
       "name": "engine/batch/real_report",
@@ -291,7 +291,7 @@
       "alloc_bytes": 50362348,
       "peak_live_bytes": 25347133,
       "pages": 4,
-      "pdf_bytes": 58833
+      "pdf_bytes": 58837
     },
     {
       "name": "engine/streaming/real_report",
@@ -521,7 +521,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 4,
-      "pdf_bytes": 58833
+      "pdf_bytes": 58837
     },
     {
       "name": "scale/universal_custom_properties/batch/1000",

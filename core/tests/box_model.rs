@@ -241,6 +241,43 @@ fn an_empty_block_does_not_double_its_margins() {
 }
 
 #[test]
+fn a_box_that_establishes_a_formatting_context_keeps_its_childs_margins_inside() {
+    // Its background covers the child's margins, as in a browser.
+    for style in ["overflow: hidden", "float: left; width: 100px"] {
+        let (dom, laid) = layout(
+            r#"<div class="c"><h4>a</h4></div>"#,
+            &format!(
+                "body {{ margin: 0; }} .c {{ {style}; margin: 0; }} \
+                 h4 {{ height: 20px; margin: 10px 0; }}"
+            ),
+        );
+        let mut divs = Vec::new();
+        find_all_tags(&dom, dom.document(), "div", &mut divs);
+        let c = find_laid_out(&laid, divs[0]).unwrap();
+        assert_eq!(c.layout.margin.top, 0.0, "{style}");
+        assert_eq!(c.layout.margin.bottom, 0.0, "{style}");
+        assert_eq!(c.layout.content.height, 40.0, "{style}");
+    }
+}
+
+#[test]
+fn an_empty_box_that_establishes_a_formatting_context_keeps_both_margins() {
+    // Only a box that does not establish a new formatting context has its own top and bottom
+    // margins collapse together (CSS2.1 section 8.3.1).
+    let (dom, laid) = layout(
+        r#"<p class="a">above</p><div class="empty"></div><p class="b">below</p>"#,
+        "body { margin: 0; } p { margin: 0; } .empty { overflow: hidden; margin: 25px 0; }",
+    );
+    let mut ps = Vec::new();
+    find_all_tags(&dom, dom.document(), "p", &mut ps);
+    let above = find_laid_out(&laid, ps[0]).unwrap();
+    let below = find_laid_out(&laid, ps[1]).unwrap();
+
+    let gap = below.layout.content.y - (above.layout.content.y + above.layout.content.height);
+    assert!((gap - 50.0).abs() < 0.5, "got {gap}");
+}
+
+#[test]
 fn a_document_using_margin_collapse_renders_a_valid_pdf() {
     let (_, bytes) = build_pdf(
         r#"<div class="card"><h2>Title</h2><p>body</p></div>"#,
