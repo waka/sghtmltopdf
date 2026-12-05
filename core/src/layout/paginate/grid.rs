@@ -1,7 +1,10 @@
 //! Splitting a grid container across pages by row band.
 use super::super::block::{shift_box_y, FragmentationHints, LaidOutBox, LaidOutContent};
 use super::super::grid::{LaidOutGrid, LaidOutGridRow};
-use super::{current_page_has_content, fragment_layout, new_page, PaginationState, SplitContainer};
+use super::{
+    current_page_has_content, fragment_layout, new_page, truncated_top_margin, PaginationState,
+    SplitContainer,
+};
 
 /// Place a grid container across pages by row band. The same "assemble a fragment and settle
 /// it" structure as `place_table`, with the row band as the unit.
@@ -44,7 +47,8 @@ pub(super) fn place_grid(
                 // Still the first fragment: its top margin, border and padding were reserved
                 // on the page just left, so reserve them again on this one.
                 if is_first_fragment {
-                    *cursor += top_extra;
+                    *cursor += top_extra
+                        - truncated_top_margin(state, *cursor, container.layout.margin.top);
                 }
                 fragment_top = *cursor;
                 shift = row.top - *cursor;
