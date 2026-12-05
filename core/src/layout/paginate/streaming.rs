@@ -2,7 +2,7 @@
 //! added one at a time, and overlays their positioned boxes onto the pages they belong to.
 use super::super::block::{shift_box_x, shift_box_y, LaidOutBox, PositionedBox, PositionedKind};
 use super::{
-    current_page_has_content, find_ancestor_padding_box_origin, margin_box_top, new_page,
+    current_page_has_content, find_ancestor_padding_box_origin, force_page, margin_box_top,
     place_box, Page, PaginationBuffer, PaginationState,
 };
 use crate::style::BreakBetween;
@@ -73,7 +73,7 @@ impl StreamingPaginator {
             // With nothing placed on the current page, breaking would only add an empty page,
             // so nothing is done (a `break-before` on the first element, say).
             if break_before && current_page_has_content(&state) {
-                new_page(&mut state, &mut self.cursor);
+                force_page(&mut state, &mut self.cursor);
                 self.shift_reference = top - self.cursor;
             }
             // Map the absolute coordinates straight into the page, as `place_split` does.

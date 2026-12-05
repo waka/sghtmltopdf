@@ -22,12 +22,13 @@ use crate::html::{
 };
 use crate::img::{DocumentImageCache, ImageFetcher};
 use crate::layout::{
-    build_box_for_element, build_box_for_inline_run, collapse_adjacent_margins,
-    collect_completed_subtree_roots, has_visible_decoration, layout_document_from_with_absolutes,
-    layout_out_of_flow_root, resolve_background_images, resolve_border, resolve_images,
-    resolve_lpa_or_zero, resolve_padding, resolve_width_and_horizontal_margins,
-    shift_box_y_in_place, top_level_kind, LaidOutBox, LayoutBox, PageSettings, PositionedBox,
-    PositionedKind, PositionedLeftovers, StreamingPaginator, TopLevelKind,
+    build_box_for_element, build_box_for_inline_run, build_box_for_table_run,
+    collapse_adjacent_margins, collect_completed_subtree_roots, has_visible_decoration,
+    layout_document_from_with_absolutes, layout_out_of_flow_root, resolve_background_images,
+    resolve_border, resolve_images, resolve_lpa_or_zero, resolve_padding,
+    resolve_width_and_horizontal_margins, shift_box_y_in_place, top_level_kind, LaidOutBox,
+    LayoutBox, PageSettings, PositionedBox, PositionedKind, PositionedLeftovers,
+    StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
     anchor_destination_name, ImageAssetCache, LinkSettings, PageRole, PreparedImage,
@@ -39,6 +40,9 @@ use crate::style::{
     needs_preceding_siblings, root_custom_properties, streaming_unsafe_selectors,
     user_agent_stylesheet, ComputedStyle, Float, LengthPercentageOrAuto, Stylesheet,
 };
+
+/// Builds the one box of a run of top-level nodes.
+type BuildRunBox = fn(&Dom, &HashMap<NodeId, Rc<ComputedStyle>>, &[NodeId]) -> Option<LayoutBox>;
 
 /// The state needed to process top-level elements under `Mode::Streaming`, settled once when
 /// `<head>` closes (that is, when `<body>` is detected).
@@ -82,8 +86,12 @@ pub(super) struct StreamingState<S: Sink> {
     /// The inline-level top-level elements (text included) since the last block. Batch wraps
     /// such a run in one anonymous block, so it is laid out when the run ends.
     inline_run: Vec<NodeId>,
-    /// The nodes of the inline runs already laid out, with the absolute index of the page each
-    /// ends on: their styles are freed once that page is written.
+    /// The top-level table boxes (`table-cell` and the like) since the last other box,
+    /// which share one anonymous table. While it is not empty, `inline_run` holds only the
+    /// whitespace met after them.
+    table_run: Vec<NodeId>,
+    /// The nodes of the inline and table runs already laid out, with the absolute index of the
+    /// page each ends on: their styles are freed once that page is written.
     finished_runs: Vec<(usize, Vec<NodeId>)>,
     /// The page geometry (used to compute the overlay areas).
     page_settings: PageSettings,
@@ -486,6 +494,7 @@ impl<S: Sink> Engine<S> {
             body_collapsible_margin_top,
             pinned: HashSet::new(),
             inline_run: Vec::new(),
+            table_run: Vec::new(),
             finished_runs: Vec::new(),
             page_settings,
             overlay_cache: OverlayCache::default(),
@@ -507,7 +516,7 @@ impl<S: Sink> Engine<S> {
 
     /// Take one settled top-level element (a child directly under `<body>`, text included)
     /// through style computation. A block goes on through [`Self::place_item`]; inline-level
-    /// content is held until its run ends ([`Self::flush_inline_run`]).
+    /// content and table boxes are held until their run ends ([`Self::flush_runs`]).
     pub(super) fn process_top_level_element(
         &mut self,
         node: NodeId,
@@ -585,12 +594,36 @@ impl<S: Sink> Engine<S> {
             // Batch wraps the whole run of inline content in one anonymous block, so the node
             // is held until the run ends.
             TopLevelKind::Inline => {
+                self.flush_table_run()?;
+                self.streaming
+                    .as_mut()
+                    .expect("the streaming state was used above")
+                    .inline_run
+                    .push(node);
+                return Ok(());
+            }
+            // Whitespace does not end a run of table boxes: it generates nothing between two.
+            TopLevelKind::Whitespace => {
                 state.inline_run.push(node);
+                return Ok(());
+            }
+            // Batch wraps a run of table boxes in one anonymous table.
+            TopLevelKind::TablePart => {
+                if state.table_run.is_empty() {
+                    self.flush_inline_run()?;
+                } else {
+                    state.table_run.append(&mut state.inline_run);
+                }
+                self.streaming
+                    .as_mut()
+                    .expect("the streaming state was used above")
+                    .table_run
+                    .push(node);
                 return Ok(());
             }
             TopLevelKind::Block => {}
         }
-        self.flush_inline_run()?;
+        self.flush_runs()?;
 
         let state = self
             .streaming
@@ -618,20 +651,49 @@ impl<S: Sink> Engine<S> {
         self.place_item(item_box, vec![node])
     }
 
-    /// Lay out the run of inline-level top-level elements held so far, as one anonymous
-    /// block, and write the pages it settles.
+    /// Lay out whatever runs are held. A run of table boxes comes before the whitespace held
+    /// after it.
+    fn flush_runs(&mut self) -> Result<(), EngineError<S::Error>> {
+        self.flush_table_run()?;
+        self.flush_inline_run()
+    }
+
+    /// Lay out the run of top-level table boxes held so far, in its anonymous table.
+    fn flush_table_run(&mut self) -> Result<(), EngineError<S::Error>> {
+        let state = self
+            .streaming
+            .as_mut()
+            .expect("flush_table_run is only called after the streaming state is initialised");
+        let nodes = std::mem::take(&mut state.table_run);
+        self.place_run(nodes, build_box_for_table_run)
+    }
+
+    /// Lay out the run of inline-level top-level elements held so far, as one anonymous block.
     fn flush_inline_run(&mut self) -> Result<(), EngineError<S::Error>> {
         let state = self
             .streaming
             .as_mut()
             .expect("flush_inline_run is only called after the streaming state is initialised");
-        if state.inline_run.is_empty() {
+        let nodes = std::mem::take(&mut state.inline_run);
+        self.place_run(nodes, build_box_for_inline_run)
+    }
+
+    /// Build the one box of the run made of `nodes` and write the pages it settles.
+    fn place_run(
+        &mut self,
+        nodes: Vec<NodeId>,
+        build: BuildRunBox,
+    ) -> Result<(), EngineError<S::Error>> {
+        if nodes.is_empty() {
             return Ok(());
         }
-        let nodes = std::mem::take(&mut state.inline_run);
+        let state = self
+            .streaming
+            .as_mut()
+            .expect("a run is only held after the streaming state is initialised");
         let item_box = {
             let dom = self.parser.dom();
-            let mut item_box = build_box_for_inline_run(&dom, &state.styles, &nodes);
+            let mut item_box = build(&dom, &state.styles, &nodes);
             if let (Some(item_box), true) = (&mut item_box, self.options.content.load_images) {
                 resolve_images(item_box, &dom, &state.styles, &state.image_cache);
             }
@@ -654,7 +716,7 @@ impl<S: Sink> Engine<S> {
         self.place_item(item_box, nodes)
     }
 
-    /// Take one top-level box (an element's, or the anonymous one of an inline run made of
+    /// Take one top-level box (an element's, or the anonymous one of a run made of
     /// `nodes`) through layout, pagination, PDF writing and DOM release.
     fn place_item(
         &mut self,
@@ -866,7 +928,7 @@ impl<S: Sink> Engine<S> {
             self.process_top_level_element(node)?;
         }
         if self.streaming.is_some() {
-            self.flush_inline_run()?;
+            self.flush_runs()?;
         }
 
         match self.streaming {

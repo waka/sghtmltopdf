@@ -308,3 +308,53 @@ fn pseudo_element_boxes_are_drawn_where_batch_draws_them() {
         "F on every page, A and B on the first: {batch:?}"
     );
 }
+
+// ---- Table boxes without a table (#178) ----
+
+/// Streaming takes the children of `<body>` one at a time, yet consecutive table boxes
+/// there share one anonymous table.
+#[test]
+fn table_boxes_directly_under_body_are_drawn_where_batch_draws_them() {
+    let cell = |text: &str| format!(r#"<p style="display: table-cell">{text}</p>"#);
+    let caption = |text: &str| format!(r#"<div style="display: table-caption">{text}</div>"#);
+    let row = |text: &str| {
+        let cell = cell(text);
+        format!(r#"<div style="display: table-row">{cell}</div>"#)
+    };
+    let (a, b) = (cell("alpha"), cell("beta"));
+    let many_rows: String = (0..120).map(|i| row(&format!("row {i}"))).collect();
+    // Each case with the number of text objects it draws.
+    let cases = [
+        (format!("<body>{a}{b}<p>after</p></body>"), 3),
+        (
+            format!("<body>\n{a}\n<!-- c -->\n<span style=\"display:none\">x</span>\n{b}\n</body>"),
+            2,
+        ),
+        (format!("<body>before {a} {b} tail</body>"), 4),
+        (
+            format!("<body><span>one</span>\n{a}\n<span>two</span></body>"),
+            3,
+        ),
+        (format!("<body>{a}<div>block</div>{b}</body>"), 3),
+        (
+            format!(
+                "<body>{}{}<p>after</p></body>",
+                caption("first"),
+                caption("second")
+            ),
+            3,
+        ),
+        (
+            format!("<body><p>head</p>{many_rows}<p>after</p></body>"),
+            122,
+        ),
+    ];
+    for (html, count) in cases {
+        let batch = assert_streaming_matches_batch(&html);
+        assert_eq!(
+            batch.iter().map(Vec::len).sum::<usize>(),
+            count,
+            "{html}: {batch:?}"
+        );
+    }
+}

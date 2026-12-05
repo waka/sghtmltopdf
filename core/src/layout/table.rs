@@ -1608,7 +1608,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "",
+            "td { padding: 0; }",
             700.0,
         );
         let super::super::block::LaidOutContent::Table(laid_table) = &table.content else {
@@ -1732,7 +1732,7 @@ mod tests {
                 <tr><td style="height: 30px;">a</td></tr>
                 <tr><td style="height: 30px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } table { border-spacing: 0 15px; }",
+            "body { margin: 0; } table { border-spacing: 0 15px; } td { padding: 0; }",
             700.0,
         );
         let tops = row_tops(&table);
@@ -1841,7 +1841,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: top; }",
+            "body { margin: 0; } td { vertical-align: top; padding: 0; }",
             700.0,
         );
         for cell in row_cells(&table, 0) {
@@ -1859,7 +1859,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: bottom; }",
+            "body { margin: 0; } td { vertical-align: bottom; padding: 0; }",
             700.0,
         );
         let cells = row_cells(&table, 0);
@@ -1881,7 +1881,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: middle; }",
+            "body { margin: 0; } td { vertical-align: middle; padding: 0; }",
             700.0,
         );
         let cells = row_cells(&table, 0);
@@ -1938,7 +1938,7 @@ mod tests {
                     <td style="height: 10px;"><table><tr><td>nested</td></tr></table></td>
                 </tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: baseline; }",
+            "body { margin: 0; } td { vertical-align: baseline; padding: 0; }",
             700.0,
         );
         let cells = row_cells(&table, 0);
@@ -2052,7 +2052,7 @@ mod tests {
                 <tr><td rowspan="2" style="height: 80px;">tall</td><td style="height: 10px;">a</td></tr>
                 <tr><td style="height: 10px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; }",
+            "body { margin: 0; } td { padding: 0; }",
             700.0,
         );
         let row0 = row_cells(&table, 0);

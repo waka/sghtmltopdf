@@ -103,6 +103,11 @@ struct PaginationBuffer {
     /// flow last moved onto it. A page created fresh holds none; a page a float filled first
     /// holds the float's boxes, which a container entering it must not count as its own.
     flow_entry: Vec<usize>,
+    /// Whether the flow reached the current page through an unforced break (overflow, or a
+    /// break moved by `break-*: avoid`) rather than a `break-before`/`break-after: always`
+    /// or the start of the document. Until something is placed on the page, a top margin
+    /// meeting its top edge is truncated (see [`truncated_top_margin`]).
+    unforced_page_start: bool,
 }
 
 impl PaginationBuffer {
@@ -113,6 +118,7 @@ impl PaginationBuffer {
             active_min_page: Vec::new(),
             active: 0,
             flow_entry: vec![0],
+            unforced_page_start: false,
         }
     }
 }
@@ -577,7 +583,8 @@ fn place_box(
             // margin, border and padding `place_split` adds (`container_top_extra`) are
             // reflected in the simulation's initial cursor too, the break points diverge from
             // the real placement.
-            let initial_cursor = *cursor + container.top_extra();
+            let initial_cursor = *cursor + container.top_extra()
+                - truncated_top_margin(state, *cursor, container.layout.margin.top);
             let forced_breaks =
                 compute_orphans_widows_breaks(lines, orphans, widows, page_height, initial_cursor);
             place_split(
@@ -918,7 +925,13 @@ fn place_split<T>(
     item_extent: impl Fn(&T) -> (f32, f32),
     place_one: impl Fn(&mut T, f32, &mut PaginationState<'_>, &mut f32),
 ) {
-    let top_extra = container.top_extra();
+    // When not even the container's own top margin, border and padding fit in what is left
+    // of the page, it starts on the next one rather than leaving its top border there alone.
+    if *cursor + container.top_extra() >= page_height && current_page_has_content(state) {
+        new_page(state, cursor);
+    }
+    let top_extra =
+        container.top_extra() - truncated_top_margin(state, *cursor, container.layout.margin.top);
 
     // Reserve room for the container's own top margin, border and padding
     // before the first fragment (no adjustment is made for the extreme case
@@ -983,8 +996,13 @@ fn place_split<T>(
     let force_new_page = |state: &mut PaginationState<'_>,
                           cursor: &mut f32,
                           current_page: &mut usize,
-                          segments: &mut Vec<Segment>| {
-        new_page(state, cursor);
+                          segments: &mut Vec<Segment>,
+                          forced: bool| {
+        if forced {
+            force_page(state, cursor);
+        } else {
+            new_page(state, cursor);
+        }
         *current_page = state.current_index();
         if needs_fragments {
             segments.push(Segment {
@@ -1008,7 +1026,7 @@ fn place_split<T>(
         // case where `cursor` has only moved by an ancestor's margin), breaking
         // would only produce an empty page, so do nothing.
         if breaks_before && current_page_has_content(state) {
-            force_new_page(state, cursor, &mut current_page, &mut segments);
+            force_new_page(state, cursor, &mut current_page, &mut segments, true);
             forced_page_start = true;
         }
 
@@ -1045,7 +1063,7 @@ fn place_split<T>(
                     && keep_bottom - top <= page_height
                     && current_page_has_content(state)
                 {
-                    force_new_page(state, cursor, &mut current_page, &mut segments);
+                    force_new_page(state, cursor, &mut current_page, &mut segments, false);
                     shift_reference = top - *cursor;
                 }
             }
@@ -1077,7 +1095,7 @@ fn place_split<T>(
         // Break only when there is something left to place, so that no empty
         // page is created after the last item.
         if breaks_after && i + 1 < item_count {
-            force_new_page(state, cursor, &mut current_page, &mut segments);
+            force_new_page(state, cursor, &mut current_page, &mut segments, true);
             forced_page_start = true;
         }
     }
@@ -1316,8 +1334,9 @@ fn can_be_split(b: &LaidOutBox, page_height: f32) -> bool {
 /// document. After the take, `b` becomes an empty `Blocks` and the caller never reads its
 /// contents again (every path returns immediately afterwards).
 fn place_leaf(b: &mut LaidOutBox, state: &mut PaginationState<'_>, cursor: &mut f32) {
-    let shift = margin_box_top(b) - *cursor;
-    let height = b.layout.margin_box_height();
+    let truncated = truncated_top_margin(state, *cursor, b.layout.margin.top);
+    let shift = margin_box_top(b) + truncated - *cursor;
+    let height = b.layout.margin_box_height() - truncated;
 
     let mut translated = LaidOutBox {
         node: b.node,
@@ -1335,7 +1354,10 @@ fn place_leaf(b: &mut LaidOutBox, state: &mut PaginationState<'_>, cursor: &mut 
     state.active_mut().boxes.push(translated);
 }
 
+/// Start a new page at an unforced break: one taken because content did not fit, or moved by
+/// `break-*: avoid`. A forced break goes through [`force_page`] instead.
 fn new_page(state: &mut PaginationState<'_>, cursor: &mut f32) {
+    state.inner.unforced_page_start = true;
     state.advance_page();
     // When the call stack holds only containers with no decoration (which never call
     // `enter_split`/`exit_split`), no flush ever happens via `exit_split`, so the flush check
@@ -1344,6 +1366,30 @@ fn new_page(state: &mut PaginationState<'_>, cursor: &mut f32) {
 
     state.try_flush();
     *cursor = 0.0;
+}
+
+/// Start a new page at a forced break (`break-before`/`break-after: always`). The margin after
+/// it is kept, as CSS Fragmentation 3 section 5.2 says and Chrome does.
+fn force_page(state: &mut PaginationState<'_>, cursor: &mut f32) {
+    new_page(state, cursor);
+    state.inner.unforced_page_start = false;
+}
+
+/// How much of a top margin `margin_top`, about to be placed at `cursor`, is truncated: all of
+/// it when it would sit at the top of a page the flow reached through an unforced break with
+/// nothing placed on it yet, since margins adjoining an unforced break are truncated (CSS
+/// Fragmentation 3 section 5.2), and none otherwise. A margin at the top of the first page,
+/// or after a forced break, is kept.
+fn truncated_top_margin(state: &PaginationState<'_>, cursor: f32, margin_top: f32) -> f32 {
+    if state.inner.unforced_page_start
+        && cursor <= 0.0
+        && margin_top > 0.0
+        && !current_page_has_content(state)
+    {
+        margin_top
+    } else {
+        0.0
+    }
 }
 
 /// Whether even one box has actually been placed on the current page. `cursor` may already

@@ -98,7 +98,7 @@
 | `text-decoration` / `text-decoration-line` | ⚠️ | `none`/`underline`/`line-through`(併記可)。`overline`/`blink`は非対応。ショートハンドの`text-decoration-color`/`-style`/`-thickness`部分も非対応。祖先から子孫への伝播は「継承プロパティとして扱う」簡略実装 |
 | `text-shadow` | ⚠️ | `none \| <shadow>#`(`<offset-x> <offset-y> <blur>? <color>?`)。PDFにぼかしフィルタが無いため、blurはアルファを下げた多重描画による近似。継承プロパティ |
 | `text-overflow` | ⚠️ | `clip`/`ellipsis`。`overflow`が`visible`以外のときのみ有効。幅方向にはみ出した行のみが対象(ブロック全体のオーバーフローは扱わない)。`<string>`指定は非対応 |
-| `word-break` | ✅ | `normal`(CJK文字が隣接する境界のみ改行可)/`break-all`/`keep-all`。非推奨値`break-word`は非対応 |
+| `word-break` | ✅ | `normal`(CJK文字が隣接する境界と、ハイフン・ダッシュの後ろで改行可。ハイフンの後ろはChromeと同じく、閉じ括弧・句読点の前と、マイナス記号と読める位置(`-5`・`$-1`)では改行しない)/`break-all`/`keep-all`(ハイフン・ダッシュの後ろでは改行可)。非推奨値`break-word`は非対応 |
 | `overflow-wrap` / `word-wrap` | ⚠️ | `normal`/`break-word`/`anywhere`(`anywhere`は`break-word`と同一視)。改行機会は増やさず、行頭に置いても収まらない語だけを文字単位で割る |
 | `hyphens` | ⚠️ | `none`/`manual`/`auto`。soft hyphen(U+00AD)でのみ分割し、分割時に行末へハイフンを表示する。`auto`は辞書を持たないため`manual`と同じ挙動(自動ハイフネーションはしない) |
 | `text-emphasis` / `-style` / `-color` / `-position` | ⚠️ | `dot`/`circle`/`double-circle`/`triangle`/`sesame`(`filled`/`open`)と`<string>`。キーワードのマークはPDFのパスで描くためフォントの字形に依存しない(`<string>`はグリフ描画で、字形が無ければ描かれない)。`position`は`over`/`under`のみ(`right`/`left`は読み飛ばし)。マーク分だけ行の高さが広がる。句読点をスキップする`text-emphasis-skip`は非対応 |
@@ -141,9 +141,11 @@
 塗るのは各セルの範囲で、`border-spacing`の隙間にはテーブルの背景が見える。ページをまたぐ表では、各ページの断片がそのページの行だけを覆う。
 行グループの`background-image`と、`<colgroup>`/`<col>`の背景は描画しない。
 
-無名テーブルボックスの生成(CSS2.1 §17.2.1 規則2.1・2.2)に対応する。
+無名テーブルボックスの生成(CSS2.1 §17.2.1 規則2.1・2.2・3)に対応する。
 `display: table`の直下に置かれた`display: table-cell`は無名の行にまとめられ、行やセルにならない子は無名のセルでくるまれる。
 行を書かない`display: table` + `display: table-cell`の段組みがそのまま動く。
+表の外に置かれた`table-row`/`table-cell`/`table-caption`は、連続するものがまとめて無名の表にくるまれる。
+無名の表は他の表と同じく包含ブロックの幅いっぱいになり(ブラウザは内容に合わせて縮める)、`border-spacing`/`border-collapse`は親から継承せず初期値になる。
 
 セルの`min-width`/`max-width`は列幅アルゴリズムに反映される。
 `table-layout: auto`では列が最小内容幅(折り返せない最長の語など)を下回ることはなく、表を紙幅に収める縮小は各列の(自然幅 − 最小内容幅)の余りからだけ行う。最小内容幅の合計が紙幅を超えるときは、列が重ならずに表が紙幅からはみ出す。

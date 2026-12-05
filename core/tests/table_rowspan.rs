@@ -90,7 +90,7 @@ fn rowspan_cell_spans_two_rows_and_the_next_row_flows_around_it_end_to_end() {
         <tr><td rowspan="2" style="height: 80px;">tall</td><td style="height: 10px;">a</td></tr>
         <tr><td style="height: 10px;">b</td></tr>
     </table>"#;
-    let css = "body { margin: 0; }";
+    let css = "body { margin: 0; } td { padding: 0; }";
 
     let (dom, laid) = layout(html_src, css);
     let mut tds = Vec::new();

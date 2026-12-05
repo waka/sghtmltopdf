@@ -677,11 +677,20 @@ mod tests {
         let fetcher =
             ImageFetcher::new(dir.clone(), false).with_local_access(true, vec![PathBuf::from("/")]);
 
+        // On Windows an absolute path needs a drive.
+        let missing = if cfg!(windows) {
+            "C:/no/such/logo.png"
+        } else {
+            "/no/such/logo.png"
+        };
         let message = fetcher
-            .fetch(&ImgSrc::LocalPath("/no/such/logo.png".to_string()))
+            .fetch(&ImgSrc::LocalPath(missing.to_string()))
             .expect_err("a missing file is an error")
             .0;
-        assert!(message.contains("/no/such/logo.png"), "{message}");
+        assert!(
+            message.contains(&format!("absolute path {missing}")),
+            "{message}"
+        );
         assert!(message.contains("--base-url"), "{message}");
 
         std::fs::remove_dir_all(&dir).unwrap();

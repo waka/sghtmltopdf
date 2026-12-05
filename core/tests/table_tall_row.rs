@@ -562,7 +562,7 @@ fn an_explicit_cell_height_past_the_content_goes_on_to_another_page() {
     // cell's height carries the row there instead of running past the third page's foot.
     let pages = paginate_small_page(
         &tall_cell_beside_short_one(),
-        "td { vertical-align: top; background: #eee } td:last-child { height: 900px }",
+        "td { vertical-align: top; background: #eee; padding: 0 } td:last-child { height: 900px }",
     );
     assert_tall_cell_intact(&pages);
     assert!(boxes_sticking_out(&pages).is_empty());

@@ -42,6 +42,8 @@ tr {
 
 td, th {
   display: table-cell;
+  /* HTML Standard, Rendering, 15.3.8 Tables. `<table cellpadding>` and author CSS override it. */
+  padding: 1px;
 }
 
 caption {
@@ -329,7 +331,7 @@ pub fn user_agent_stylesheet() -> Stylesheet {
 mod tests {
     use super::*;
     use crate::html::{self, Dom, NodeData, NodeId};
-    use crate::style::values::{Display, FontStyle, FontWeight, TextAlign};
+    use crate::style::values::{Display, FontStyle, FontWeight, LengthPercentage, TextAlign};
     use crate::style::{compute_styles, parse_stylesheet, ComputedStyle};
 
     fn find(dom: &Dom, id: NodeId, tag: &str) -> Option<NodeId> {
@@ -529,6 +531,22 @@ mod tests {
         let style = style_of("<table><tr><th>x</th></tr></table>", "th");
         assert_eq!(style.font_weight, FontWeight::BOLD);
         assert_eq!(style.text_align, TextAlign::Center);
+    }
+
+    #[test]
+    fn table_cells_have_one_pixel_of_padding() {
+        // HTML Standard, Rendering, 15.3.8: `td, th { padding: 1px; }`.
+        for tag in ["td", "th"] {
+            let style = style_of(&format!("<table><tr><{tag}>x</{tag}></tr></table>"), tag);
+            for padding in [
+                style.padding_top,
+                style.padding_right,
+                style.padding_bottom,
+                style.padding_left,
+            ] {
+                assert_eq!(padding, LengthPercentage::Length(1.0), "{tag}");
+            }
+        }
     }
 
     #[test]
