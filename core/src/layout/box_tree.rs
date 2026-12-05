@@ -4,6 +4,8 @@
 //! container's children mix block-level with inline-level content and text, runs of
 //! consecutive inline-level content are wrapped in anonymous block boxes, following the CSS
 //! anonymous box generation rules (CSS2.1 9.2.1.1). An anonymous box has no corresponding DOM node, so its `node` is `None`.
+//! A `table-row`, `table-cell` or `table-caption` outside any table gets an anonymous table
+//! around it (CSS2.1 17.2.1).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -12,7 +14,7 @@ use std::rc::Rc;
 use crate::html::{Dom, NodeData, NodeId};
 use crate::pdf::{ImageAssetCache, PreparedImage};
 use crate::style::{
-    CaptionSide, ComputedStyle, Display, LengthPercentage, LengthPercentageOrAuto,
+    CaptionSide, ComputedStyle, Display, Float, LengthPercentage, LengthPercentageOrAuto,
     ListStylePosition, ListStyleType, Position, RgbaColor, WhiteSpace,
 };
 
@@ -381,6 +383,9 @@ enum ChildKind {
     None,
     Block,
     Inline,
+    /// A `table-row`, `table-cell` or `table-caption` outside a table. A run of them is
+    /// wrapped in an anonymous table ([`build_box_for_table_run`]).
+    TablePart,
     /// A whitespace-only text node. It only means something when sandwiched between inline
     /// content (where it collapses into an inter-word space). Between blocks, or before or
     /// after inline content, it is discarded (CSS2.1 9.2.2.1).
@@ -431,6 +436,12 @@ pub(crate) enum TopLevelKind {
     /// Joins the run of inline content around it, text and whitespace included
     /// ([`build_box_for_inline_run`]).
     Inline,
+    /// Whitespace-only text. It joins a run of inline content as [`Self::Inline`] does, but
+    /// between two [`Self::TablePart`]s it generates nothing.
+    Whitespace,
+    /// Joins the run of table boxes around it, which gets an anonymous table
+    /// ([`build_box_for_table_run`]).
+    TablePart,
 }
 
 pub(crate) fn top_level_kind(
@@ -441,7 +452,9 @@ pub(crate) fn top_level_kind(
     match child_kind(dom, styles, node) {
         ChildKind::None => TopLevelKind::None,
         ChildKind::Block => TopLevelKind::Block,
-        ChildKind::Inline | ChildKind::Whitespace => TopLevelKind::Inline,
+        ChildKind::Inline => TopLevelKind::Inline,
+        ChildKind::Whitespace => TopLevelKind::Whitespace,
+        ChildKind::TablePart => TopLevelKind::TablePart,
     }
 }
 
@@ -458,7 +471,7 @@ pub(crate) fn build_box_for_inline_run(
         match child_kind(dom, styles, node) {
             ChildKind::Inline => collect_spans(dom, styles, node, &mut spans),
             ChildKind::Whitespace => push_collapsible_whitespace(dom, styles, node, &mut spans),
-            ChildKind::Block | ChildKind::None => {}
+            ChildKind::Block | ChildKind::TablePart | ChildKind::None => {}
         }
     }
     let mut boxes = Vec::new();
@@ -506,7 +519,7 @@ fn build_element_box(
     let child_ids: Vec<NodeId> = box_children(dom, styles, node).collect();
     let has_block_child = child_ids
         .iter()
-        .any(|&c| child_kind(dom, styles, c) == ChildKind::Block);
+        .any(|&c| is_block_level(child_kind(dom, styles, c)));
 
     let content = if has_block_child {
         let list_item_start = read_list_item_start(dom, node);
@@ -534,7 +547,7 @@ fn build_element_box(
                 ChildKind::Whitespace => {
                     push_collapsible_whitespace(dom, styles, child, &mut spans)
                 }
-                ChildKind::Block | ChildKind::None => {}
+                ChildKind::Block | ChildKind::TablePart | ChildKind::None => {}
             }
         }
         apply_first_letter(node, style, &mut spans);
@@ -690,9 +703,19 @@ fn build_children_boxes(
     let mut pending_spans: Vec<InlineSpan> = Vec::new();
     let mut list_item_counter = list_item_start;
 
-    for &child in child_ids {
-        match child_kind(dom, styles, child) {
-            ChildKind::None => {}
+    let mut rest = child_ids;
+    while let Some((&child, after)) = rest.split_first() {
+        let kind = child_kind(dom, styles, child);
+        if kind == ChildKind::TablePart {
+            flush_pending_spans(&mut pending_spans, &mut result);
+            let (run, after_run) = rest.split_at(table_run_len(dom, styles, rest));
+            result.extend(build_box_for_table_run(dom, styles, run));
+            rest = after_run;
+            continue;
+        }
+        rest = after;
+        match kind {
+            ChildKind::None | ChildKind::TablePart => {}
             ChildKind::Block => {
                 flush_pending_spans(&mut pending_spans, &mut result);
                 if let Some(mut b) = build_box_for_element(dom, styles, child) {
@@ -709,6 +732,73 @@ fn build_children_boxes(
     flush_pending_spans(&mut pending_spans, &mut result);
 
     result
+}
+
+/// Whether a child of this kind makes its parent a block container of block-level boxes.
+fn is_block_level(kind: ChildKind) -> bool {
+    matches!(kind, ChildKind::Block | ChildKind::TablePart)
+}
+
+/// The length of the run of table boxes at the start of `child_ids`: up to the last
+/// [`ChildKind::TablePart`] before any other box. Whitespace and anything generating no box
+/// between two of them do not end the run (CSS2.1 17.2.1 rule 1).
+fn table_run_len(
+    dom: &Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    child_ids: &[NodeId],
+) -> usize {
+    let mut len = 0;
+    for (i, &child) in child_ids.iter().enumerate() {
+        match child_kind(dom, styles, child) {
+            ChildKind::TablePart => len = i + 1,
+            ChildKind::None | ChildKind::Whitespace => {}
+            ChildKind::Block | ChildKind::Inline => break,
+        }
+    }
+    len
+}
+
+/// Wrap a run of consecutive table boxes that have no table in an anonymous one (CSS2.1
+/// 17.2.1 rule 3). Cells with no row get an anonymous row, as they do inside a real table.
+/// `run` may include what lies between them (whitespace, comments), which generates no box.
+///
+/// A [`TableBox`] holds one caption, so each further caption starts another table rather
+/// than being lost, and the tables are stacked in an anonymous block.
+pub(crate) fn build_box_for_table_run(
+    dom: &Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    run: &[NodeId],
+) -> Option<LayoutBox> {
+    let mut groups: Vec<Vec<NodeId>> = vec![Vec::new()];
+    let mut has_caption = false;
+    for &node in run {
+        if child_kind(dom, styles, node) != ChildKind::TablePart {
+            continue;
+        }
+        if styles.get(&node).map(|s| s.display) == Some(Display::TableCaption) {
+            if has_caption {
+                groups.push(Vec::new());
+            }
+            has_caption = true;
+        }
+        if let Some(group) = groups.last_mut() {
+            group.push(node);
+        }
+    }
+
+    let mut tables: Vec<LayoutBox> = groups
+        .into_iter()
+        .filter(|group| !group.is_empty())
+        .map(|group| {
+            let table = build_table_box_from(dom, styles, group.into_iter(), Vec::new());
+            LayoutBox::anonymous(BoxContent::Table(table))
+        })
+        .collect();
+    if tables.len() > 1 {
+        Some(LayoutBox::anonymous(BoxContent::Blocks(tables)))
+    } else {
+        tables.pop()
+    }
 }
 
 /// Add a whitespace-only text node (`ChildKind::Whitespace`) to the span list.
@@ -852,9 +942,21 @@ fn build_table_box(
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     table_node: NodeId,
 ) -> TableBox {
+    let column_widths = collect_column_widths(dom, styles, table_node);
+    build_table_box_from(dom, styles, dom.children(table_node), column_widths)
+}
+
+/// Assemble a [`TableBox`] from a table's children, whether the table is an element or an
+/// anonymous one.
+fn build_table_box_from(
+    dom: &Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    children: impl Iterator<Item = NodeId>,
+    column_widths: Vec<Option<LengthPercentage>>,
+) -> TableBox {
     let mut rows = Vec::new();
     let mut caption_node = None;
-    collect_table_rows(dom, styles, table_node, &mut rows, &mut caption_node);
+    collect_table_rows(dom, styles, children, &mut rows, &mut caption_node);
 
     let caption_side = caption_node
         .and_then(|node| styles.get(&node))
@@ -868,7 +970,7 @@ fn build_table_box(
         caption,
         caption_side,
         rows,
-        column_widths: collect_column_widths(dom, styles, table_node),
+        column_widths,
     }
 }
 
@@ -1031,7 +1133,7 @@ fn build_inline_block_box(
     let child_ids: Vec<NodeId> = box_children(dom, styles, node).collect();
     let has_block_child = child_ids
         .iter()
-        .any(|&c| child_kind(dom, styles, c) == ChildKind::Block);
+        .any(|&c| is_block_level(child_kind(dom, styles, c)));
 
     let content = if has_block_child {
         BoxContent::Blocks(build_children_boxes(dom, styles, &child_ids, 1))
@@ -1045,7 +1147,7 @@ fn build_inline_block_box(
                 ChildKind::Whitespace => {
                     push_collapsible_whitespace(dom, styles, child, &mut spans)
                 }
-                ChildKind::Block | ChildKind::None => {}
+                ChildKind::Block | ChildKind::TablePart | ChildKind::None => {}
             }
         }
         apply_first_letter(node, style, &mut spans);
@@ -1081,6 +1183,10 @@ fn link_href(dom: &Dom, node: NodeId) -> Option<Rc<str>> {
 }
 
 fn element_local_name(dom: &Dom, node: NodeId) -> Option<String> {
+    // A `::before`/`::after` has no DOM node, so no name.
+    if node.pseudo_element_of().is_some() {
+        return None;
+    }
     match &dom.node(node).data {
         NodeData::Element { name, .. } => Some(name.local.to_string()),
         _ => None,
@@ -1139,7 +1245,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
     FlexBox { items }
 }
 
-/// Walk `node`'s children, collecting each `table-row` as a row and recording the first
+/// Walk a table's `children`, collecting each `table-row` as a row and recording the first
 /// `table-caption` found in `out_caption`. A transparent container such as
 /// `thead`/`tbody`/`tfoot` (an element that is neither `table-row`/`table-caption` nor
 /// `table`) is passed through and recursed into. A nested `table` is a separate table in
@@ -1147,14 +1253,14 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
 fn collect_table_rows(
     dom: &Dom,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
-    node: NodeId,
+    children: impl Iterator<Item = NodeId>,
     out: &mut Vec<TableRow>,
     out_caption: &mut Option<NodeId>,
 ) {
     collect_table_rows_in_section(
         dom,
         styles,
-        node,
+        children,
         TableSection::Body,
         None,
         out,
@@ -1190,7 +1296,10 @@ fn table_child_kind(
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     node: NodeId,
 ) -> TableChild {
-    if !matches!(dom.node(node).data, NodeData::Element { .. }) {
+    // A `::before`/`::after` has no DOM node of its own and is classified by `display` alone.
+    if node.pseudo_element_of().is_none()
+        && !matches!(dom.node(node).data, NodeData::Element { .. })
+    {
         // A text node counts as content (a whitespace-only one is discarded by
         // `flush_anonymous_row` if its whole run is whitespace). Comments and the like are ignored.
         return match dom.node(node).data {
@@ -1220,7 +1329,7 @@ fn table_child_kind(
 fn collect_table_rows_in_section(
     dom: &Dom,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
-    node: NodeId,
+    children: impl Iterator<Item = NodeId>,
     section: TableSection,
     group: Option<NodeId>,
     out: &mut Vec<TableRow>,
@@ -1229,7 +1338,7 @@ fn collect_table_rows_in_section(
     // The run of consecutive children that are not rows. On reaching a boundary they are gathered into an anonymous row.
     let mut pending: Vec<NodeId> = Vec::new();
 
-    for child in dom.children(node) {
+    for child in children {
         match table_child_kind(dom, styles, child) {
             TableChild::Row => {
                 flush_anonymous_row(dom, styles, &mut pending, section, group, out);
@@ -1246,7 +1355,7 @@ fn collect_table_rows_in_section(
                 collect_table_rows_in_section(
                     dom,
                     styles,
-                    child,
+                    dom.children(child),
                     child_section,
                     Some(child),
                     out,
@@ -1297,6 +1406,9 @@ fn flush_anonymous_row(
 /// Whether this is a whitespace-only text node. Whitespace in the gaps of a table structure
 /// (between rows or cells) generates no box.
 fn is_ignorable_whitespace(dom: &Dom, node: NodeId) -> bool {
+    if node.pseudo_element_of().is_some() {
+        return false;
+    }
     match &dom.node(node).data {
         NodeData::Text { contents } => white_space::is_collapsible_only(contents),
         _ => false,
@@ -1384,10 +1496,24 @@ fn build_table_row(
     section: TableSection,
     group: Option<NodeId>,
 ) -> TableRow {
-    let children: Vec<NodeId> = dom.children(row_node).collect();
+    // A `::before`/`::after` row has only its text, which goes in an anonymous cell.
+    let cells = if row_node.pseudo_element_of().is_some() {
+        build_pseudo_element_box(styles, row_node)
+            .map(|content| TableCell {
+                node: None,
+                colspan: 1,
+                rowspan: 1,
+                content,
+            })
+            .into_iter()
+            .collect()
+    } else {
+        let children: Vec<NodeId> = dom.children(row_node).collect();
+        build_row_cells(dom, styles, &children)
+    };
     TableRow {
         node: Some(row_node),
-        cells: build_row_cells(dom, styles, &children),
+        cells,
         section,
         group,
     }
@@ -1395,6 +1521,9 @@ fn build_table_row(
 
 /// Read the `colspan` attribute (absent, non-positive and non-numeric values are treated as 1).
 fn read_colspan(dom: &Dom, node: NodeId) -> usize {
+    if node.pseudo_element_of().is_some() {
+        return 1;
+    }
     let NodeData::Element { attrs, .. } = &dom.node(node).data else {
         return 1;
     };
@@ -1409,6 +1538,9 @@ fn read_colspan(dom: &Dom, node: NodeId) -> usize {
 /// Read the `rowspan` attribute (absent, non-positive and non-numeric values are treated as 1;
 /// the special value `rowspan="0"` is also unsupported and treated as 1, the same policy as `read_colspan`).
 fn read_rowspan(dom: &Dom, node: NodeId) -> usize {
+    if node.pseudo_element_of().is_some() {
+        return 1;
+    }
     let NodeData::Element { attrs, .. } = &dom.node(node).data else {
         return 1;
     };
@@ -1457,13 +1589,21 @@ fn child_kind(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: Node
                 | Some(Display::Flex)
                 | Some(Display::Grid) => ChildKind::Block,
                 Some(Display::Inline) => ChildKind::Inline,
-                // table-row/table-cell/table-caption are searched for specially by
-                // `build_table_box`, so they do not appear in the ordinary block/inline walk
-                // (unless invalid markup puts them outside a table context).
-                // They are ignored defensively.
+                // Inside a table these are collected by `build_table_box`, so one met here
+                // has no table around it.
                 Some(Display::TableRow)
                 | Some(Display::TableCell)
-                | Some(Display::TableCaption) => ChildKind::None,
+                | Some(Display::TableCaption) => {
+                    // A floated or out-of-flow box is blockified (CSS2.1 9.7).
+                    let blockified = styles
+                        .get(&node)
+                        .is_some_and(|s| s.float != Float::None || s.position.is_out_of_flow());
+                    if blockified {
+                        ChildKind::Block
+                    } else {
+                        ChildKind::TablePart
+                    }
+                }
                 Some(Display::None) | None => ChildKind::None,
             }
         }

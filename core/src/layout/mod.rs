@@ -22,7 +22,8 @@ pub use block::{
     LaidOutTable, LaidOutTableRow, TableBreak,
 };
 pub(crate) use box_tree::{
-    build_box_for_element, build_box_for_inline_run, top_level_kind, TopLevelKind,
+    build_box_for_element, build_box_for_inline_run, build_box_for_table_run, top_level_kind,
+    TopLevelKind,
 };
 pub use box_tree::{
     build_box_tree, resolve_background_images, resolve_images, BoxContent, ImageBoxContent,
