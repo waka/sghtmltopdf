@@ -6785,7 +6785,7 @@ mod tests {
             </tbody>
             <tfoot bgcolor="#0000ff"><tr><td>f</td><td>f</td></tr></tfoot>
         </table>"##;
-        let css = "table { border-spacing: 0 } td, th { height: 30px } \
+        let css = "table { border-spacing: 0 } td, th { height: 30px; padding: 0 } \
                    thead { background: rgb(255, 0, 0) } \
                    tbody { background: rgb(0, 255, 0) } \
                    tr.row { background: rgb(255, 255, 0) } \
@@ -6870,7 +6870,7 @@ mod tests {
         let rows: String = (0..60).map(|i| format!("<tr><td>{i}</td></tr>")).collect();
         let html_src =
             format!("<table><thead><tr><th>H</th></tr></thead><tbody>{rows}</tbody></table>");
-        let css = "table { border-spacing: 0 } td, th { height: 40px } \
+        let css = "table { border-spacing: 0 } td, th { height: 40px; padding: 0 } \
                    thead { background: rgb(255, 0, 0) } \
                    tbody { background: rgb(0, 255, 0) }";
         let streams = page_streams(&html_src, css);
