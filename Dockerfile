@@ -17,7 +17,7 @@ ARG RUST_VERSION=1.96
 #
 # We reuse the same rust image as the build so no package has to be added just for curl (its buildpack-deps base already has curl and CA certificates)
 # This only needs to run on the build host, hence --platform=$BUILDPLATFORM.
-FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm AS fonts
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-trixie AS fonts
 # Pinned to a google/fonts commit. When bumping it, update docker/fonts.sha256 too
 ARG GOOGLE_FONTS_COMMIT=7ff85c87f93ea6cca5f41c69f2e4edcb90240f26
 WORKDIR /fonts
@@ -39,7 +39,7 @@ RUN set -eux; \
 # The build always runs on the build host's architecture (--platform=$BUILDPLATFORM)
 # Running rustc under QEMU takes tens of minutes, so arm64 is cross-compiled
 # Nothing links against system libraries, but ring (used by rustls) compiles C sources, so gcc and the target libc headers (libc6-dev-arm64-cross) are required
-FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm AS builder
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-trixie AS builder
 ARG TARGETARCH
 RUN set -eux; \
     case "${TARGETARCH}" in \
@@ -69,7 +69,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry \
 # 3. Runtime image
 # ---------------------------------------------------------------------------
 # TLS root certificates are compiled into the binary (rustls + webpki-roots), so ca-certificates is not needed
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 LABEL org.opencontainers.image.title="sghtmltopdf" \
       org.opencontainers.image.description="An HTML-to-PDF renderer that does not depend on Chromium, WebKit or Gecko" \
       org.opencontainers.image.source="https://github.com/waka/sghtmltopdf" \

@@ -865,7 +865,7 @@ msgstr ""
 
 #: src/getting-started/docker.md:116
 msgid ""
-"ベースは`debian:bookworm-slim`で、追加のシステムパッケージはありません(TLSのルート証明書は実行ファイルに埋め込まれているため`ca-certificates`も不要です)。"
+"ベースは`debian:trixie-slim`で、追加のシステムパッケージはありません(TLSのルート証明書は実行ファイルに埋め込まれているため`ca-certificates`も不要です)。"
 msgstr ""
 
 #: src/getting-started/first-pdf.md:3
