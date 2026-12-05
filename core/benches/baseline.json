@@ -135,13 +135,13 @@
     },
     {
       "name": "engine/batch/real_receipt",
-      "seconds": 0.006992667,
-      "peak_rss_bytes": 32604160,
-      "alloc_count": 66283,
-      "alloc_bytes": 42138042,
-      "peak_live_bytes": 25544433,
+      "seconds": 0.013508125,
+      "peak_rss_bytes": 32718848,
+      "alloc_count": 47196,
+      "alloc_bytes": 36374428,
+      "peak_live_bytes": 25547709,
       "pages": 1,
-      "pdf_bytes": 56149
+      "pdf_bytes": 56152
     },
     {
       "name": "engine/batch/real_invoice",
