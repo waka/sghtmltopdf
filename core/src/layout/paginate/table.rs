@@ -10,8 +10,8 @@ use super::super::box_tree::TableSection;
 use super::super::geometry::Layout;
 use super::{
     can_be_split, current_page_has_content, extent_of, fragment_layout, margin_box_top, new_page,
-    place_box, rows_avoid_break_between, table_first_piece_bottom, Page, PaginationBuffer,
-    PaginationState, SplitContainer,
+    place_box, rows_avoid_break_between, table_first_piece_bottom, truncated_top_margin, Page,
+    PaginationBuffer, PaginationState, SplitContainer,
 };
 use crate::style::{BreakBetween, CaptionSide};
 
@@ -157,7 +157,9 @@ pub(super) fn place_table(
                 // Still the first fragment: reserve its top margin, border and padding again
                 // (as in `place_grid`).
                 if is_first_fragment {
-                    *cursor += top_extra;
+                    // The top margin meets the break, so it is truncated.
+                    *cursor += top_extra
+                        - truncated_top_margin(state, *cursor, container.layout.margin.top);
                 }
                 let (top, s) = start_new_fragment(cursor, row_top - gap_above, extra_above);
                 fragment_top = top;

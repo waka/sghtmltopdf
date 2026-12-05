@@ -95,13 +95,13 @@
     },
     {
       "name": "engine/batch/generated_content",
-      "seconds": 0.011200375,
-      "peak_rss_bytes": 34029568,
-      "alloc_count": 205516,
-      "alloc_bytes": 53344621,
-      "peak_live_bytes": 25489635,
+      "seconds": 0.015771333,
+      "peak_rss_bytes": 32653312,
+      "alloc_count": 131443,
+      "alloc_bytes": 40449007,
+      "peak_live_bytes": 25018322,
       "pages": 11,
-      "pdf_bytes": 47659
+      "pdf_bytes": 47655
     },
     {
       "name": "engine/batch/style_engine",
@@ -125,43 +125,43 @@
     },
     {
       "name": "engine/batch/fonts",
-      "seconds": 0.0119345,
-      "peak_rss_bytes": 32276480,
-      "alloc_count": 199716,
-      "alloc_bytes": 47924473,
-      "peak_live_bytes": 24839811,
+      "seconds": 0.011797458,
+      "peak_rss_bytes": 32161792,
+      "alloc_count": 84414,
+      "alloc_bytes": 45102111,
+      "peak_live_bytes": 24849355,
       "pages": 5,
-      "pdf_bytes": 87743
+      "pdf_bytes": 87751
     },
     {
       "name": "engine/batch/real_receipt",
-      "seconds": 0.006992667,
-      "peak_rss_bytes": 32604160,
-      "alloc_count": 66283,
-      "alloc_bytes": 42138042,
-      "peak_live_bytes": 25544433,
+      "seconds": 0.013508125,
+      "peak_rss_bytes": 32718848,
+      "alloc_count": 47196,
+      "alloc_bytes": 36374428,
+      "peak_live_bytes": 25547709,
       "pages": 1,
-      "pdf_bytes": 56149
+      "pdf_bytes": 56152
     },
     {
       "name": "engine/batch/real_invoice",
-      "seconds": 0.041136,
-      "peak_rss_bytes": 33439744,
+      "seconds": 0.01908525,
+      "peak_rss_bytes": 32997376,
       "alloc_count": 186134,
-      "alloc_bytes": 52827852,
-      "peak_live_bytes": 25110339,
+      "alloc_bytes": 52827776,
+      "peak_live_bytes": 25110319,
       "pages": 4,
-      "pdf_bytes": 58847
+      "pdf_bytes": 58837
     },
     {
       "name": "engine/batch/real_report",
-      "seconds": 0.021850792,
-      "peak_rss_bytes": 35291136,
-      "alloc_count": 379924,
-      "alloc_bytes": 74035534,
-      "peak_live_bytes": 26215656,
+      "seconds": 0.023295458,
+      "peak_rss_bytes": 34914304,
+      "alloc_count": 241798,
+      "alloc_bytes": 61430768,
+      "peak_live_bytes": 25797809,
       "pages": 20,
-      "pdf_bytes": 153381
+      "pdf_bytes": 153189
     },
     {
       "name": "engine/streaming/text_inline",
@@ -245,13 +245,13 @@
     },
     {
       "name": "engine/streaming/generated_content",
-      "seconds": 0.010003166,
-      "peak_rss_bytes": 31948800,
-      "alloc_count": 152865,
-      "alloc_bytes": 51919913,
-      "peak_live_bytes": 24341572,
+      "seconds": 0.014246208,
+      "peak_rss_bytes": 30375936,
+      "alloc_count": 109035,
+      "alloc_bytes": 39406047,
+      "peak_live_bytes": 23999971,
       "pages": 11,
-      "pdf_bytes": 47662
+      "pdf_bytes": 47653
     },
     {
       "name": "engine/streaming/style_engine",
@@ -275,31 +275,31 @@
     },
     {
       "name": "engine/streaming/fonts",
-      "seconds": 0.010707166,
-      "peak_rss_bytes": 30425088,
-      "alloc_count": 121738,
-      "alloc_bytes": 47500907,
-      "peak_live_bytes": 24434452,
+      "seconds": 0.010536041,
+      "peak_rss_bytes": 31031296,
+      "alloc_count": 58268,
+      "alloc_bytes": 44197336,
+      "peak_live_bytes": 24429122,
       "pages": 5,
-      "pdf_bytes": 87743
+      "pdf_bytes": 87751
     },
     {
       "name": "engine/streaming/real_invoice",
-      "seconds": 0.031081417,
-      "peak_rss_bytes": 32702464,
+      "seconds": 0.017025,
+      "peak_rss_bytes": 32292864,
       "alloc_count": 149718,
-      "alloc_bytes": 50362424,
-      "peak_live_bytes": 25347153,
+      "alloc_bytes": 50362348,
+      "peak_live_bytes": 25347133,
       "pages": 4,
-      "pdf_bytes": 58847
+      "pdf_bytes": 58837
     },
     {
       "name": "engine/streaming/real_report",
-      "seconds": 0.02074375,
-      "peak_rss_bytes": 31653888,
-      "alloc_count": 274442,
-      "alloc_bytes": 71460374,
-      "peak_live_bytes": 24705707,
+      "seconds": 0.022674375,
+      "peak_rss_bytes": 30998528,
+      "alloc_count": 189111,
+      "alloc_bytes": 58721793,
+      "peak_live_bytes": 24413849,
       "pages": 20,
       "pdf_bytes": 166024
     },
@@ -465,18 +465,18 @@
     },
     {
       "name": "cli/report",
-      "seconds": 0.024521916,
+      "seconds": 0.02358375,
       "peak_rss_bytes": 36683776,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 153381
+      "pdf_bytes": 153189
     },
     {
       "name": "cli/report_streaming",
-      "seconds": 0.02306875,
-      "peak_rss_bytes": 33046528,
+      "seconds": 0.022859708,
+      "peak_rss_bytes": 32735232,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
@@ -485,43 +485,43 @@
     },
     {
       "name": "cli/report_toc",
-      "seconds": 0.025893333,
-      "peak_rss_bytes": 36978688,
+      "seconds": 0.026094833,
+      "peak_rss_bytes": 37076992,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 23,
-      "pdf_bytes": 176532
+      "pdf_bytes": 176342
     },
     {
       "name": "cli/report_header_footer_html",
-      "seconds": 0.029399166,
-      "peak_rss_bytes": 36782080,
+      "seconds": 0.028682083,
+      "peak_rss_bytes": 36847616,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 158367
+      "pdf_bytes": 158160
     },
     {
       "name": "cli/report_cover",
-      "seconds": 0.0244695,
-      "peak_rss_bytes": 36651008,
+      "seconds": 0.024967959,
+      "peak_rss_bytes": 36732928,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 21,
-      "pdf_bytes": 155070
+      "pdf_bytes": 154878
     },
     {
       "name": "cli/invoice",
-      "seconds": 0.058900875,
-      "peak_rss_bytes": 34996224,
+      "seconds": 0.022057833,
+      "peak_rss_bytes": 34897920,
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 4,
-      "pdf_bytes": 58847
+      "pdf_bytes": 58837
     },
     {
       "name": "scale/universal_custom_properties/batch/1000",

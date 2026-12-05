@@ -1112,6 +1112,7 @@ fn split_word_into_runs(
     let mut current: Option<(usize, usize)> = None;
     let mut current_text = String::new();
     let mut last_char: Option<char> = None;
+    let mut before_last_char: Option<char> = None;
     // Whether what precedes the run being built is a break opportunity from a soft hyphen.
     let mut current_hyphen_before = false;
     // Likewise, whether what precedes is a break opportunity at all (a soft hyphen or ZWSP).
@@ -1148,7 +1149,7 @@ fn split_word_into_runs(
                 style_index == sc.style_index
                     && fi == font_index
                     && !sc.break_before
-                    && !is_break_boundary(prev_ch, sc.ch, word_break)
+                    && !is_break_boundary(before_last_char, prev_ch, sc.ch, word_break)
             }
             _ => false,
         };
@@ -1168,6 +1169,7 @@ fn split_word_into_runs(
             current_hyphen_before = sc.hyphen_before;
             current_break_before = sc.break_before;
         }
+        before_last_char = last_char;
         last_char = Some(sc.ch);
     }
     flush(
@@ -1187,17 +1189,25 @@ fn split_word_into_runs(
 /// caller can decide "does it fit on a line as a whole" per chunk.
 fn group_into_chunks(runs: Vec<TextRun>, word_break: WordBreak) -> Vec<Vec<TextRun>> {
     let mut chunks: Vec<Vec<TextRun>> = Vec::new();
+    // The last two characters before `run`, across runs (a run can be a single character).
+    let mut before_prev: Option<char> = None;
+    let mut prev: Option<char> = None;
     for run in runs {
         let starts_new_chunk = match chunks.last().and_then(|chunk| chunk.last()) {
             None => true,
             // A soft hyphen or a ZWSP (`<wbr>`) is a break opportunity too.
             Some(_) if run.break_before => true,
-            Some(prev) => is_break_boundary(
-                prev.text.chars().last().unwrap_or(' '),
+            Some(_) => is_break_boundary(
+                before_prev,
+                prev.unwrap_or(' '),
                 run.text.chars().next().unwrap_or(' '),
                 word_break,
             ),
         };
+        for ch in run.text.chars() {
+            before_prev = prev;
+            prev = Some(ch);
+        }
         if starts_new_chunk {
             chunks.push(vec![run]);
         } else {
@@ -1399,11 +1409,19 @@ fn split_run_at_width(run: &TextRun, max_width: f32) -> (Option<TextRun>, Option
     (Some(head), Some(tail))
 }
 
-/// Whether a break is allowed between `prev` and `next` (even with no whitespace).
+/// Whether a break is allowed between `prev` and `next` (even with no whitespace), with
+/// `before_prev` the character before `prev` in the same word, if any.
 /// Under `word-break: normal` it is a simplified decision, treating a break as allowed when
-/// either side is a CJK character ([`is_cjk`]) (not a full implementation of UAX #14).
-/// `break-all` allows one at every character boundary; `keep-all` allows none even at a CJK boundary.
-fn is_break_boundary(prev: char, next: char, word_break: WordBreak) -> bool {
+/// either side is a CJK character ([`is_cjk`]) or after a dash ([`is_break_after_dash`])
+/// (not a full implementation of UAX #14).
+/// `break-all` allows one at every character boundary; `keep-all` allows none at a CJK
+/// boundary but still allows one after a dash, as in browsers.
+fn is_break_boundary(
+    before_prev: Option<char>,
+    prev: char,
+    next: char,
+    word_break: WordBreak,
+) -> bool {
     // `&nbsp;` and the like (the GL and WJ classes of UAX #14) forbid a break either side.
     // That wins over `word-break`: such a character is placed to keep "10&nbsp;kg" together,
     // so honouring it even under `break-all` matches the user's intent (browsers do the same).
@@ -1416,9 +1434,69 @@ fn is_break_boundary(prev: char, next: char, word_break: WordBreak) -> bool {
     }
     match word_break {
         WordBreak::BreakAll => true,
-        WordBreak::KeepAll => false,
-        WordBreak::Normal => is_cjk(prev) || is_cjk(next),
+        WordBreak::KeepAll => is_break_after_dash(before_prev, prev, next),
+        // No break before a hyphen or an en dash even after a CJK character (LB21), though
+        // Chrome breaks between two of them.
+        WordBreak::Normal if is_hyphen_or_en_dash(next) && !is_hyphen_or_en_dash(prev) => false,
+        WordBreak::Normal => {
+            is_cjk(prev) || is_cjk(next) || is_break_after_dash(before_prev, prev, next)
+        }
     }
+}
+
+/// The break opportunities a dash gives, as Chrome takes them: after a hyphen or an en dash
+/// (the HY and BA classes of UAX #14, so `PB-GL-0050` can wrap as `PB-`/`GL-`/`0050`), and
+/// on both sides of an em dash (B2). The non-breaking hyphen U+2011 gives none.
+///
+/// No break comes before closing punctuation, a full stop, a comma, a colon, `!`, `?` or `/`
+/// (CL, CP, IS, EX and SY), nor between a hyphen-minus and a digit when the hyphen does not
+/// follow a letter or digit, where it reads as a minus sign (`-5`, `$-1`; LB25). Two em
+/// dashes stay together (LB17).
+fn is_break_after_dash(before_prev: Option<char>, prev: char, next: char) -> bool {
+    const EM_DASH: char = '\u{2014}';
+    let no_break_before = |c: char| {
+        matches!(
+            c,
+            ')' | ']' | '}' | '.' | ',' | ':' | ';' | '!' | '?' | '/' | '\u{3001}' | '\u{3002}'
+        )
+    };
+    if prev == EM_DASH || next == EM_DASH {
+        return !(prev == EM_DASH && next == EM_DASH) && !no_break_before(next);
+    }
+    if !is_hyphen_or_en_dash(prev) || no_break_before(next) {
+        return false;
+    }
+    !(prev == '-' && next.is_ascii_digit() && !before_prev.is_some_and(char::is_alphanumeric))
+}
+
+fn is_hyphen_or_en_dash(ch: char) -> bool {
+    matches!(ch, '-' | '\u{2010}' | '\u{2012}' | '\u{2013}')
+}
+
+/// Split a word at the break opportunities that [`is_break_after_dash`] gives it.
+fn split_after_dashes(word: &str) -> impl Iterator<Item = &str> {
+    let mut rest = word;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let mut before_prev = None;
+        let mut prev = None;
+        for (i, ch) in rest.char_indices() {
+            if let Some(p) = prev {
+                if is_break_after_dash(before_prev, p, ch) {
+                    let (head, tail) = rest.split_at(i);
+                    rest = tail;
+                    return Some(head);
+                }
+            }
+            before_prev = prev;
+            prev = Some(ch);
+        }
+        let head = rest;
+        rest = "";
+        Some(head)
+    })
 }
 
 /// Whether the character belongs to a script written without spaces between words, such as
@@ -2051,11 +2129,12 @@ pub(super) fn plain_text_min_content_width(
     {
         return None;
     }
-    // A single word has no break opportunity, so its min-content width is its natural width,
+    // A single word with no break opportunity has its natural width as its min-content width,
     // which the caller already has (or has memoised) from the max-content pass.
     let mut words = span
         .text
         .split(white_space::is_collapsible)
+        .flat_map(split_after_dashes)
         .filter(|w| !w.is_empty());
     if let (Some(word), None) = (words.next(), words.next()) {
         if word.chars().all(|c| c.is_ascii_graphic()) {
@@ -2069,6 +2148,7 @@ pub(super) fn plain_text_min_content_width(
     for word in span
         .text
         .split(white_space::is_collapsible)
+        .flat_map(split_after_dashes)
         .filter(|w| !w.is_empty())
     {
         let mut font_index = None;
