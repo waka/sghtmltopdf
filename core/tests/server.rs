@@ -37,6 +37,12 @@ impl TestServer {
         Self::spawn(command)
     }
 
+    fn start_logged(extra_args: &[&str]) -> Self {
+        let mut command = Self::command(extra_args);
+        command.stderr(Stdio::piped());
+        Self::spawn(command)
+    }
+
     fn command(extra_args: &[&str]) -> Command {
         let mut command = Command::new(BIN);
         command
@@ -111,6 +117,56 @@ fn status_of(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> u
         Err(ureq::Error::StatusCode(code)) => code,
         Err(e) => panic!("unexpected transport error: {e}"),
     }
+}
+
+fn answer_of(
+    request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+    body: &str,
+) -> (u16, String) {
+    let mut response = request
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .send(body)
+        .expect("the server should answer");
+    let status = response.status().as_u16();
+    let body = response.body_mut().read_to_vec().unwrap();
+    (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_failure_the_server_has_to_fix_is_logged_and_one_the_client_caused_is_not() {
+    // Only a 5xx is logged, once, with the text the client got.
+    let server = TestServer::start_logged(&[]);
+    // Body decorations still require batch mode, so this fails while rendering.
+    let unrenderable =
+        "<html><head><style>body { background: red; }</style></head><body><p>x</p></body></html>";
+
+    let (status, text) = answer_of(ureq::post(server.url("/pdf?streaming")), unrenderable);
+    assert_eq!(status, 500);
+    let (status, _) = answer_of(ureq::post(server.url("/pdf?font=/etc/passwd")), HTML);
+    assert_eq!(status, 400);
+    let (status, _) = answer_of(ureq::post(server.url("/pdf")), HTML);
+    assert_eq!(status, 200);
+
+    let log = server.stop_and_read_stderr();
+    assert_eq!(log, format!("error: 500 {}\n", one_line(&text)));
+}
+
+#[test]
+fn a_request_that_ran_out_of_time_is_logged() {
+    // With no time at all, every request is over its limit by the time a worker takes it.
+    let server = TestServer::start_logged(&["--timeout", "0"]);
+
+    let (status, text) = answer_of(ureq::post(server.url("/pdf")), HTML);
+    assert_eq!(status, 504);
+
+    let log = server.stop_and_read_stderr();
+    assert_eq!(log, format!("error: 504 {}\n", one_line(&text)));
 }
 
 #[test]

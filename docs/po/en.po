@@ -3355,6 +3355,13 @@ msgstr "504"
 msgid "`--timeout`超過(キュー待ち、または変換が長すぎる)"
 msgstr "`--timeout` exceeded (queue wait, or the conversion took too long)"
 
+#: src/usage/server.md:145
+msgid "サーバ側の失敗(`500`と`504`)は、標準エラーに`error: <コード> <メッセージ>`の1行で出力します。 クライアントの誤りである`4xx`と、キュー溢れの`503`は出力しません。"
+msgstr ""
+"Failures on the server's side (`500` and `504`) are written to standard "
+"error as one line, `error: <code> <message>`. `4xx`, which is the client's "
+"mistake, and `503` for a full queue are not written."
+
 #: src/usage/server.md:93
 msgid "ストリーミング"
 msgstr "Streaming"

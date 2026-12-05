@@ -2644,6 +2644,12 @@ msgstr ""
 msgid "`--timeout`超過(キュー待ち、または変換が長すぎる)"
 msgstr ""
 
+#: src/usage/server.md:145
+msgid ""
+"サーバ側の失敗(`500`と`504`)は、標準エラーに`error: <コード> <メッセージ>`の1行で出力します。 "
+"クライアントの誤りである`4xx`と、キュー溢れの`503`は出力しません。"
+msgstr ""
+
 #: src/usage/server.md:93
 msgid "ストリーミング"
 msgstr ""
