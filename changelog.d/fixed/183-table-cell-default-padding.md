@@ -1,1 +1,0 @@
-Table cells now have the browsers' default `padding: 1px` on `td` and `th` (HTML Standard, Rendering, 15.3.8). Text no longer touches the cell borders and rows are as tall as in browsers when the page sets no padding itself (#183). `cellpadding` and author CSS still override it.
