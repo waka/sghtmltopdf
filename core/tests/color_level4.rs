@@ -60,13 +60,14 @@ fn oklab_background_color_renders_a_valid_pdf_end_to_end() {
     assert!(count_occurrences(&bytes, b"%%EOF") > 0);
 }
 
-/// Mask out the `/CreationDate` value and the trailer's `/ID`, which hashes it.
+/// Mask out the `/CreationDate` and `/ModDate` values, the XMP packet's `xmp:CreateDate` and
+/// `xmp:ModifyDate`, and the trailer's `/ID`, which hashes them.
 ///
-/// Both are built from the wall clock at the moment of writing, so comparing two separately
+/// All are built from the wall clock at the moment of writing, so comparing two separately
 /// generated PDFs directly would fail only when the two generations straddled a second
-/// boundary. Both are fixed length (`D:YYYYMMDDHHMMSSZ` and two 16-byte hex strings), so
-/// blanking them leaves every later byte position (the cross-reference table offsets)
-/// unchanged.
+/// boundary. They are fixed length (`D:YYYYMMDDHHMMSSZ`, `YYYY-MM-DDTHH:MM:SSZ` and two
+/// 16-byte hex strings), so blanking them leaves every later byte position (the
+/// cross-reference table offsets) unchanged.
 fn mask_wall_clock_metadata(bytes: &[u8]) -> Vec<u8> {
     fn blank_value(bytes: &mut [u8], marker: &[u8], end: u8) {
         let Some(start) = bytes.windows(marker.len()).position(|w| w == marker) else {
@@ -81,6 +82,9 @@ fn mask_wall_clock_metadata(bytes: &[u8]) -> Vec<u8> {
 
     let mut out = bytes.to_vec();
     blank_value(&mut out, b"/CreationDate (", b')');
+    blank_value(&mut out, b"/ModDate (", b')');
+    blank_value(&mut out, b"<xmp:CreateDate>", b'<');
+    blank_value(&mut out, b"<xmp:ModifyDate>", b'<');
     blank_value(&mut out, b"/ID [", b']');
     out
 }
@@ -150,6 +154,43 @@ fn the_comparison_ignores_the_creation_timestamp() {
         "premise: only the date differs between the byte strings"
     );
     assert_same_pdf(&bytes, &later);
+}
+
+/// The same for the dates `/ModDate` and the XMP packet repeat. This failed in CI at
+/// `13:42:15Z` against `13:42:16Z` in `xmp:CreateDate`.
+#[test]
+fn the_comparison_ignores_the_mod_date_and_the_xmp_dates() {
+    let bytes = build_pdf(".box { background-color: rgb(1, 2, 3); }");
+
+    for key in [&b"/ModDate ("[..], b"<xmp:CreateDate>", b"<xmp:ModifyDate>"] {
+        let mut later = bytes.clone();
+        let value_at = later
+            .windows(key.len())
+            .position(|w| w == key)
+            .unwrap_or_else(|| panic!("premise: the PDF has {}", String::from_utf8_lossy(key)))
+            + key.len();
+        // A digit of the seconds, which is the last of the date's fixed-length digits before
+        // the closing `Z`.
+        let seconds_ones = value_at
+            + later[value_at..]
+                .iter()
+                .position(|&b| b == b'Z')
+                .expect("the date ends in Z")
+            - 1;
+        later[seconds_ones] = if later[seconds_ones] == b'9' {
+            b'0'
+        } else {
+            b'9'
+        };
+
+        assert_ne!(
+            bytes,
+            later,
+            "premise: only {} differs between the byte strings",
+            String::from_utf8_lossy(key)
+        );
+        assert_same_pdf(&bytes, &later);
+    }
 }
 
 /// The same for the trailer's `/ID`: it hashes the creation time, so it differs as a whole
