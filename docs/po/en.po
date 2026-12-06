@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: sghtmltopdf\n"
-"POT-Creation-Date: 2026-11-22T18:04:24+02:00\n"
+"POT-Creation-Date: 2026-12-06T12:40:51+09:00\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -488,12 +488,12 @@ msgid ""
 msgstr ""
 "Memory use is roughly on par with wkhtmltopdf. At 60,000 elements and for "
 "the 20,000 row statement sghtmltopdf uses slightly more, and it grows with "
-"document size just as wkhtmltopdf does. [Streaming mode](usage/cli/"
-"streaming.md) brings this down to 25MB for the paragraph document. It does "
-"not help for a statement built from one huge table, however. Pages are "
-"flushed at the boundaries of the elements directly under `<body>`, so a "
-"document that contains a single table cannot release memory until the end of "
-"that table has been written."
+"document size just as wkhtmltopdf does. [Streaming mode](usage/cli/streaming."
+"md) brings this down to 25MB for the paragraph document. It does not help "
+"for a statement built from one huge table, however. Pages are flushed at the "
+"boundaries of the elements directly under `<body>`, so a document that "
+"contains a single table cannot release memory until the end of that table "
+"has been written."
 
 #: src/index.md:79
 msgid ""
@@ -535,8 +535,8 @@ msgid ""
 "\n"
 "    CallCLI[\"ターミナル / CI\"] --> CLI\n"
 "    CallHTTP[\"他言語・curl\"] -->|\"POST /pdf?options\"| Server\n"
-"    CallRuby[\"Rails / Rubyアプリ<br/>(gem sghtmltopdf)\"] -->|"
-"\"Sghtmltopdf.render\"| FFI\n"
+"    CallRuby[\"Rails / Rubyアプリ<br/>(gem sghtmltopdf)\"] -->|\"Sghtmltopdf."
+"render\"| FFI\n"
 "    CallRuby -->|\"server_url 設定時\"| Delegate[\"ServerClient\"]\n"
 "    Delegate -->|\"POST /pdf?options<br/>(別プロセス・別ホストへHTTP委譲)\"| "
 "Server\n"
@@ -570,8 +570,8 @@ msgstr ""
 "    CallCLI[\"Shell / CI\"] --> CLI\n"
 "    CallHTTP[\"Any language (curl, ...)\"] -->|\"POST /pdf?options\"| "
 "Server\n"
-"    CallRuby[\"Ruby app / Rails<br/>(gem sghtmltopdf)\"] -->|"
-"\"Sghtmltopdf.render\"| FFI\n"
+"    CallRuby[\"Ruby app / Rails<br/>(gem sghtmltopdf)\"] -->|\"Sghtmltopdf."
+"render\"| FFI\n"
 "    CallRuby -->|\"when server_url is set\"| Delegate[\"ServerClient\"]\n"
 "    Delegate -->|\"POST /pdf?options<br/>(HTTP, separate process/host)\"| "
 "Server\n"
@@ -1777,16 +1777,16 @@ msgstr ""
 #: src/usage/cli/reference.md:107
 msgid ""
 "カタログの`/Metadata`には、Info辞書と同じ内容のXMPストリームも書かれます "
-"(`dc:title`、`dc:creator`、`dc:description`、`pdf:Keywords`、"
-"`xmp:CreatorTool`、`pdf:Producer`、 `xmp:CreateDate`、`xmp:ModifyDate`。`/"
-"Lang`があれば`dc:language`も)。圧縮はされず、値はXMLとしてエスケープされた"
-"UTF-8です。 指定されなかった項目は書かれません。PDF/Aの識別情報(`pdfaid`)はま"
-"だ書きません。"
+"(`dc:title`、`dc:creator`、`dc:description`、`pdf:Keywords`、`xmp:"
+"CreatorTool`、`pdf:Producer`、 `xmp:CreateDate`、`xmp:ModifyDate`。`/Lang`が"
+"あれば`dc:language`も)。圧縮はされず、値はXMLとしてエスケープされたUTF-8で"
+"す。 指定されなかった項目は書かれません。PDF/Aの識別情報(`pdfaid`)はまだ書き"
+"ません。"
 msgstr ""
 "The catalog's `/Metadata` also holds an XMP stream with the same content as "
-"the Info dictionary (`dc:title`, `dc:creator`, `dc:description`, "
-"`pdf:Keywords`, `xmp:CreatorTool`, `pdf:Producer`, `xmp:CreateDate`, and "
-"`xmp:ModifyDate`, plus `dc:language` when there is a `/Lang`). It is not "
+"the Info dictionary (`dc:title`, `dc:creator`, `dc:description`, `pdf:"
+"Keywords`, `xmp:CreatorTool`, `pdf:Producer`, `xmp:CreateDate`, and `xmp:"
+"ModifyDate`, plus `dc:language` when there is a `/Lang`). It is not "
 "compressed, and its values are UTF-8 escaped as XML. Items that were not "
 "given are left out. PDF/A identification (`pdfaid`) is not written yet."
 
@@ -2385,8 +2385,9 @@ msgstr ""
 msgid "code"
 msgstr "Code"
 
-#: src/usage/cli/reference.md:276 src/usage/ruby_rails.md:53
-#: src/usage/ruby_rails.md:172 src/migration/wkhtmltopdf-options.md:6
+#: src/usage/cli/reference.md:276 src/usage/server.md:93
+#: src/usage/ruby_rails.md:53 src/usage/ruby_rails.md:172
+#: src/migration/wkhtmltopdf-options.md:6
 msgid "意味"
 msgstr "Meaning"
 
@@ -2554,8 +2555,8 @@ msgstr ""
 "An element directly under `<body>` has its style settled the moment its next "
 "sibling appears. Only selectors that need to know whether more elements of "
 "the same kind follow are therefore undecidable. Rewrite rules such as "
-"\"remove the rule on the last row only\" by adding a class and writing "
-"`.last { … }` instead."
+"\"remove the rule on the last row only\" by adding a class and writing `."
+"last { … }` instead."
 
 #: src/usage/cli/streaming.md:35
 msgid ""
@@ -2563,10 +2564,10 @@ msgid ""
 "child`など)はバッチと同じ結果になります。 詳細は[セレクタ](../../supports/"
 "selectors.md#ストリーミングモード固有の制約)を参照してください。"
 msgstr ""
-"Every other sibling selector — `+`, `~`, `:first-child`, `:nth-child()`, "
-"`:last-child` and so on — gives the same result as batch mode. See "
-"[Selectors](../../supports/selectors.md#restrictions-specific-to-streaming-"
-"mode) for the details."
+"Every other sibling selector — `+`, `~`, `:first-child`, `:nth-child()`, `:"
+"last-child` and so on — gives the same result as batch mode. See [Selectors]"
+"(../../supports/selectors.md#restrictions-specific-to-streaming-mode) for "
+"the details."
 
 #: src/usage/cli/streaming.md:38
 msgid "使えるもの"
@@ -3128,8 +3129,8 @@ msgid ""
 "からは名前だけで参照します(`<img src=\"logo.png\">`)"
 msgstr ""
 "The files to send, as many as you like. The folder part of a name is "
-"dropped, so the HTML refers to each file by its name alone (`<img "
-"src=\"logo.png\">`)"
+"dropped, so the HTML refers to each file by its name alone (`<img src=\"logo."
+"png\">`)"
 
 #: src/usage/server.md:96
 msgid "`index.html`という名前のファイル"
@@ -3196,20 +3197,26 @@ msgid "たとえば、次の内容を`user-style-sheet.css`として送ります
 msgstr "For example, send this as `user-style-sheet.css`:"
 
 #: src/usage/server.md:118
-msgid "送ったファイルはリクエストごとの専用ディレクトリに置かれ、変換が終わると消されます。相対参照の基準になり、読めるのはそのディレクトリの中だけです。`--enable-local-file-access`で起動した場合は、サーバの`--allow-path`で指定したディレクトリも読めます"
+msgid ""
+"送ったファイルはリクエストごとの専用ディレクトリに置かれ、変換が終わると消さ"
+"れます。相対参照の基準になり、読めるのはそのディレクトリの中だけです。`--"
+"enable-local-file-access`で起動した場合は、サーバの`--allow-path`で指定した"
+"ディレクトリも読めます"
 msgstr ""
 "The files are placed in a directory made for the request alone and removed "
 "when the conversion ends. It is the base for relative references, and the "
-"only place that can be read. A server started with "
-"`--enable-local-file-access` also lets the request read the directories "
-"named by the server's `--allow-path`"
+"only place that can be read. A server started with `--enable-local-file-"
+"access` also lets the request read the directories named by the server's `--"
+"allow-path`"
 
 #: src/usage/server.md:119
-msgid "`../`や絶対パスで読める範囲の外を参照しても読み込まれません(既定では無視され、`--load-media-error-handling abort`では失敗します)"
+msgid ""
+"`../`や絶対パスで読める範囲の外を参照しても読み込まれません(既定では無視さ"
+"れ、`--load-media-error-handling abort`では失敗します)"
 msgstr ""
 "A reference outside what can be read, through `../` or an absolute path, is "
-"not loaded (it is ignored by default, and fails with "
-"`--load-media-error-handling abort`)"
+"not loaded (it is ignored by default, and fails with `--load-media-error-"
+"handling abort`)"
 
 #: src/usage/server.md:120
 msgid ""
@@ -3245,7 +3252,11 @@ msgid "アップロードを受け付けるサーバの運用"
 msgstr "Operating a server that accepts uploads"
 
 #: src/usage/server.md:127
-msgid "ファイルはOSの一時ディレクトリ(Linuxでは`TMPDIR`、未指定なら`/tmp`)に置きます。ルートファイルシステムが読み取り専用のコンテナでは、書き込める`/tmp`か`TMPDIR`が必要です。書き込めない場合(容量不足を含む)、アップロードは`500`になり、理由を標準エラーに出力します"
+msgid ""
+"ファイルはOSの一時ディレクトリ(Linuxでは`TMPDIR`、未指定なら`/tmp`)に置きま"
+"す。ルートファイルシステムが読み取り専用のコンテナでは、書き込める`/tmp`か"
+"`TMPDIR`が必要です。書き込めない場合(容量不足を含む)、アップロードは`500`にな"
+"り、理由を標準エラーに出力します"
 msgstr ""
 "The files go to the operating system's temporary directory (on Linux, "
 "`TMPDIR`, or `/tmp` when unset). A container with a read-only root file "
@@ -3254,43 +3265,48 @@ msgstr ""
 "error"
 
 #: src/usage/server.md:128
-msgid "一時ディレクトリには、最大で「ワーカー数 × `--max-body-size`」分のファイルが同時に置かれます。`/tmp`がtmpfsの場合は、その分のメモリを使います"
+msgid ""
+"一時ディレクトリには、最大で「ワーカー数 × `--max-body-size`」分のファイルが"
+"同時に置かれます。`/tmp`がtmpfsの場合は、その分のメモリを使います"
 msgstr ""
 "Up to the number of workers times `--max-body-size` of files can be in the "
 "temporary directory at once. When `/tmp` is a tmpfs, that is memory"
 
 #: src/usage/server.md:129
-msgid "ディレクトリはリクエストの終了時に消しますが、後始末をせずにプロセスが終了した場合(SIGTERM、SIGKILL、OOM killer、abort)は`sghtmltopdf-upload-*`ディレクトリが残ります"
+msgid ""
+"ディレクトリはリクエストの終了時に消しますが、後始末をせずにプロセスが終了し"
+"た場合(SIGTERM、SIGKILL、OOM killer、abort)は`sghtmltopdf-upload-*`ディレクト"
+"リが残ります"
 msgstr ""
 "The directory is removed when the request ends, but a process that exits "
 "without cleaning up (SIGTERM, SIGKILL, the OOM killer, an abort) leaves its "
 "`sghtmltopdf-upload-*` directories behind"
 
-#: src/usage/server.md:80
+#: src/usage/server.md:131
 msgid "ステータスコード"
 msgstr "Status codes"
 
-#: src/usage/server.md:82
+#: src/usage/server.md:133
 msgid "コード"
 msgstr "Code"
 
-#: src/usage/server.md:82 src/appendix/limitations.md:26
+#: src/usage/server.md:133 src/appendix/limitations.md:26
 msgid "状況"
 msgstr "When"
 
-#: src/usage/server.md:84
+#: src/usage/server.md:135
 msgid "200"
 msgstr "200"
 
-#: src/usage/server.md:84
+#: src/usage/server.md:135
 msgid "成功(`Content-Type: application/pdf`)"
 msgstr "Success, with `Content-Type: application/pdf`"
 
-#: src/usage/server.md:85
+#: src/usage/server.md:136
 msgid "400"
 msgstr "400"
 
-#: src/usage/server.md:130
+#: src/usage/server.md:136
 msgid ""
 "未知/禁止のクエリキー、値の形式不正、ボディが空、multipartの不備(`index.html`"
 "が無い、使えないファイル名など)"
@@ -3299,39 +3315,39 @@ msgstr ""
 "faulty multipart request (no `index.html`, a file name that cannot be used, "
 "and so on)"
 
-#: src/usage/server.md:86
+#: src/usage/server.md:137
 msgid "404"
 msgstr "404"
 
-#: src/usage/server.md:86
+#: src/usage/server.md:137
 msgid "未知のパス"
 msgstr "An unknown path"
 
-#: src/usage/server.md:87
+#: src/usage/server.md:138
 msgid "405"
 msgstr "405"
 
-#: src/usage/server.md:87
+#: src/usage/server.md:138
 msgid "使えないメソッド"
 msgstr "A method that is not allowed"
 
-#: src/usage/server.md:88
+#: src/usage/server.md:139
 msgid "413"
 msgstr "413"
 
-#: src/usage/server.md:88
+#: src/usage/server.md:139
 msgid "ボディが`--max-body-size`超過"
 msgstr "The body is larger than `--max-body-size`"
 
-#: src/usage/server.md:134
+#: src/usage/server.md:140
 msgid "415"
 msgstr "415"
 
-#: src/usage/server.md:134
+#: src/usage/server.md:140
 msgid "`multipart/form-data`以外のmultipart"
 msgstr "A multipart type other than `multipart/form-data`"
 
-#: src/usage/server.md:89
+#: src/usage/server.md:141
 msgid "500"
 msgstr "500"
 
@@ -3339,44 +3355,47 @@ msgstr "500"
 msgid "レンダリング失敗、アップロードしたファイルを保存できない"
 msgstr "Rendering failed, or the uploaded files could not be stored"
 
-#: src/usage/server.md:90
+#: src/usage/server.md:142
 msgid "503"
 msgstr "503"
 
-#: src/usage/server.md:90
+#: src/usage/server.md:142
 msgid "キュー溢れ(`--max-queue`超過)"
 msgstr "The queue is full, beyond `--max-queue`"
 
-#: src/usage/server.md:91
+#: src/usage/server.md:143
 msgid "504"
 msgstr "504"
 
-#: src/usage/server.md:91
+#: src/usage/server.md:143
 msgid "`--timeout`超過(キュー待ち、または変換が長すぎる)"
 msgstr "`--timeout` exceeded (queue wait, or the conversion took too long)"
 
 #: src/usage/server.md:145
-msgid "サーバ側の失敗(`500`と`504`)は、標準エラーに`error: <コード> <メッセージ>`の1行で出力します。 クライアントの誤りである`4xx`と、キュー溢れの`503`は出力しません。"
+msgid ""
+"サーバ側の失敗(`500`と`504`)は、標準エラーに`error: <コード> <メッセージ>`の1"
+"行で出力します。 クライアントの誤りである`4xx`と、キュー溢れの`503`は出力しま"
+"せん。"
 msgstr ""
 "Failures on the server's side (`500` and `504`) are written to standard "
 "error as one line, `error: <code> <message>`. `4xx`, which is the client's "
 "mistake, and `503` for a full queue are not written."
 
-#: src/usage/server.md:93
+#: src/usage/server.md:148
 msgid "ストリーミング"
 msgstr "Streaming"
 
-#: src/usage/server.md:95
+#: src/usage/server.md:150
 msgid "入力: リクエストボディは読み切らずに、64KiBずつエンジンへ流します。"
 msgstr ""
 "Input: the request body is not read to the end first; it is fed to the "
 "engine 64KiB at a time."
 
-#: src/usage/server.md:96
+#: src/usage/server.md:151
 msgid "大きなHTMLを丸ごとメモリに載せません"
 msgstr "A large HTML file never sits in memory as a whole"
 
-#: src/usage/server.md:97
+#: src/usage/server.md:152
 msgid ""
 "出力: 既定はバッファ返却(`Content-Length`付き)。`?stream=1`を付けるとchunked "
 "transfer encodingで、ページが確定したそばから流します"
@@ -3385,11 +3404,11 @@ msgstr ""
 "With `?stream=1` it is sent with chunked transfer encoding as each page "
 "becomes final"
 
-#: src/usage/server.md:100
+#: src/usage/server.md:155
 msgid "'http://127.0.0.1:8080/pdf?stream=1'"
 msgstr "'http://127.0.0.1:8080/pdf?stream=1'"
 
-#: src/usage/server.md:103
+#: src/usage/server.md:158
 msgid ""
 "エンジン側の[ストリーミングモード](./cli/streaming.md)(`?streaming`)と併用す"
 "ると、入力・レンダリング・出力のすべてが逐次処理になります。"
@@ -3398,11 +3417,11 @@ msgstr ""
 "selected with `?streaming`, input, rendering, and output all become "
 "incremental."
 
-#: src/usage/server.md:105
+#: src/usage/server.md:160
 msgid "メモリの見積もり"
 msgstr "Estimating memory"
 
-#: src/usage/server.md:107
+#: src/usage/server.md:162
 msgid ""
 "変換に必要なメモリは、入力の大きさにほぼ比例します。 実測(最適化ビルド)では次"
 "のとおりでした。"
@@ -3410,43 +3429,43 @@ msgstr ""
 "The memory a conversion needs is roughly proportional to the size of the "
 "input. Measured on an optimized build:"
 
-#: src/usage/server.md:110
+#: src/usage/server.md:165
 msgid "要因"
 msgstr "Factor"
 
-#: src/usage/server.md:110
+#: src/usage/server.md:165
 msgid "単価"
 msgstr "Unit cost"
 
-#: src/usage/server.md:110
+#: src/usage/server.md:165
 msgid "抑えているもの"
 msgstr "What bounds it"
 
-#: src/usage/server.md:112
+#: src/usage/server.md:167
 msgid "要素の数"
 msgstr "Number of elements"
 
-#: src/usage/server.md:112
+#: src/usage/server.md:167
 msgid "472B〜1210B/ノード"
 msgstr "472 B to 1210 B per node"
 
-#: src/usage/server.md:112
+#: src/usage/server.md:167
 msgid "ノード数上限(50万)"
 msgstr "Node limit (500,000)"
 
-#: src/usage/server.md:113
+#: src/usage/server.md:168
 msgid "テキストの量"
 msgstr "Amount of text"
 
-#: src/usage/server.md:113
+#: src/usage/server.md:168
 msgid "約185MiB/入力1MiB"
 msgstr "About 185 MiB per 1 MiB of input"
 
-#: src/usage/server.md:113
+#: src/usage/server.md:168
 msgid "`--max-body-size`"
 msgstr "`--max-body-size`"
 
-#: src/usage/server.md:115
+#: src/usage/server.md:170
 msgid ""
 "どちらの上限も、既定では最悪およそ600〜750MiBに収まる値にしてあります。 ワー"
 "カーは同時に変換するので、プロセス全体では「ワーカー数 × この値」が必要で"
@@ -3460,7 +3479,7 @@ msgstr ""
 "is the CPU core count) on an 8-core machine the worst case is about 6 GiB, "
 "so tune `--workers` or `--max-body-size` to your container's memory limit."
 
-#: src/usage/server.md:119
+#: src/usage/server.md:174
 msgid ""
 "要素数が上限を超えると`400`を返します。 `?streaming`を付けると処理済みの部分"
 "が随時解放されるため、要素数の上限には当たりにくくなります。"
@@ -3468,11 +3487,11 @@ msgstr ""
 "Exceeding the node limit returns `400`. Adding `?streaming` releases each "
 "processed part as it goes, which makes the node limit much harder to hit."
 
-#: src/usage/server.md:122
+#: src/usage/server.md:177
 msgid "既知の限界"
 msgstr "Known limitations"
 
-#: src/usage/server.md:124
+#: src/usage/server.md:179
 msgid ""
 "`--timeout`はキュー待ちと変換の合計に効きます。変換の打ち切り判定はチャンク投"
 "入ごと・トップレベル要素ごと・ページ書き出しごとに行うため、超過に気づくのは"
@@ -3486,7 +3505,7 @@ msgstr ""
 "notices at most one such interval late. It does not look inside a single "
 "layout call"
 
-#: src/usage/server.md:125
+#: src/usage/server.md:180
 msgid ""
 "実測では、10MiBの重いHTMLに`--timeout 2`を指定した場合の実際の応答は2.1〜5.2"
 "秒でした(打ち切り後に大きなDOMを破棄する時間も含みます)。指定より早く返ること"
@@ -3499,7 +3518,7 @@ msgstr ""
 "seconds (including the time to drop the large DOM after aborting). It never "
 "returns sooner than the value you set"
 
-#: src/usage/server.md:126
+#: src/usage/server.md:181
 msgid ""
 "`?stream=1`のとき、ヘッダ送信後に失敗してもステータスは200のままになります(パ"
 "イプが閉じ、クライアントには不完全なPDFが届きます)。クエリの不正・空ボディ・"
@@ -3510,7 +3529,7 @@ msgstr ""
 "an empty body, and an oversized body are all detected before the headers go "
 "out, so those still return 400 or 413"
 
-#: src/usage/server.md:127
+#: src/usage/server.md:182
 msgid ""
 "`?stream=1`のときは入力を先に読み切ります(HTTPライブラリの制約で、ボディ読み"
 "取りと応答が排他のため)。入力と出力のストリーミングは同時には使えません"
@@ -3520,11 +3539,11 @@ msgstr ""
 "exclusive. Streaming the input and the output at the same time is not "
 "possible"
 
-#: src/usage/server.md:129
+#: src/usage/server.md:184
 msgid "Railsから使う"
 msgstr "Using it from Rails"
 
-#: src/usage/server.md:131
+#: src/usage/server.md:186
 msgid ""
 "Ruby gemには、変換をこのサーバへ委譲する`server_url`設定があります。 [Ruby / "
 "Rails](./ruby_rails.md#サーバへ委譲する)を参照してください。"
@@ -3554,8 +3573,8 @@ msgstr ""
 
 #: src/usage/ruby_rails.md:10
 msgid ""
-"wicked_pdfから移ってくる場合は[wicked_pdfからの移行](../migration/wicked-"
-"pdf.md)もあわせて読んでください。"
+"wicked_pdfから移ってくる場合は[wicked_pdfからの移行](../migration/wicked-pdf."
+"md)もあわせて読んでください。"
 msgstr ""
 "If you are coming from wicked_pdf, read [Migrating from wicked_pdf](../"
 "migration/wicked-pdf.md) as well."
@@ -3569,9 +3588,9 @@ msgstr "Precompiled gems are distributed, so no Rust toolchain is needed."
 #: src/supports/properties.md:31 src/supports/properties.md:46
 #: src/supports/properties.md:65 src/supports/properties.md:86
 #: src/supports/properties.md:113 src/supports/properties.md:128
-#: src/supports/properties.md:154 src/supports/properties.md:163
-#: src/supports/properties.md:177 src/supports/properties.md:195
-#: src/supports/properties.md:230 src/supports/properties.md:249
+#: src/supports/properties.md:159 src/supports/properties.md:168
+#: src/supports/properties.md:182 src/supports/properties.md:200
+#: src/supports/properties.md:235 src/supports/properties.md:254
 #: src/supports/selectors.md:15 src/supports/selectors.md:28
 #: src/supports/selectors.md:48 src/supports/selectors.md:60
 #: src/supports/selectors.md:79 src/supports/selectors.md:86
@@ -3839,8 +3858,8 @@ msgstr "\"vendor/fonts/NotoSansJP-Regular.ttf\""
 
 #: src/usage/ruby_rails.md:99
 msgid ""
-"マージ順はグローバル設定 → 呼び出し時の引数で、後者が勝ちます。 "
-"`Sghtmltopdf.reset_config!`で空に戻せます(主にテスト用)。"
+"マージ順はグローバル設定 → 呼び出し時の引数で、後者が勝ちます。 `Sghtmltopdf."
+"reset_config!`で空に戻せます(主にテスト用)。"
 msgstr ""
 "Global configuration is merged first and the arguments at the call site win. "
 "`Sghtmltopdf.reset_config!` clears it again, mainly for tests."
@@ -4101,11 +4120,11 @@ msgid ""
 "どちらも`Sghtmltopdf.configure`で上書きできます(イニシャライザの実行順に依存"
 "しません)。 `allow_path`の既定はテンプレートにユーザー入力が混ざっても文書外"
 "のファイルを読ませないためのものなので、アプリの外(例: `/usr/share/fonts`)を"
-"参照している場合は明示的に足してください。 内訳は`public/`と"
-"`config.assets.paths`(Propshaft/Sprocketsのロードパス)で、gemやengineが提供す"
-"るアセットのように`Rails.root`の外にあるものも含みます。 `config/`や`db/`は入"
-"らないので、`Rails.root.join(\"tmp/chart.png\")`のようにアセット以外の場所を"
-"参照している場合も足してください。"
+"参照している場合は明示的に足してください。 内訳は`public/`と`config.assets."
+"paths`(Propshaft/Sprocketsのロードパス)で、gemやengineが提供するアセットのよ"
+"うに`Rails.root`の外にあるものも含みます。 `config/`や`db/`は入らないので、"
+"`Rails.root.join(\"tmp/chart.png\")`のようにアセット以外の場所を参照している"
+"場合も足してください。"
 msgstr ""
 "Both can be overridden with `Sghtmltopdf.configure`, regardless of "
 "initializer order. The `allow_path` default exists so that user input mixed "
@@ -4585,8 +4604,8 @@ msgstr "`Thread#kill` and timeouts work"
 #: src/usage/ruby_rails.md:372
 msgid ""
 "ブロックの呼び出しはRubyのメソッド呼び出しなので、その時点で保留中の割り込み"
-"が処理されます。 ブロック付きで呼んでいる限り、`Thread#kill`や"
-"`Timeout.timeout`・`Rack::Timeout`がチャンク境界で効きます。"
+"が処理されます。 ブロック付きで呼んでいる限り、`Thread#kill`や`Timeout."
+"timeout`・`Rack::Timeout`がチャンク境界で効きます。"
 msgstr ""
 "Calling the block is an ordinary Ruby method call, so any pending interrupt "
 "is handled at that point. As long as you pass a block, `Thread#kill`, "
@@ -4672,8 +4691,8 @@ msgid ""
 msgstr ""
 "For HTML with tens of thousands of elements, the engine's [streaming mode](./"
 "cli/streaming.md) cuts memory use sharply; measured at 60,000 elements it "
-"goes from 228MB to 28MB. See [Memory and processing time](./cli/"
-"streaming.md#memory-and-processing-time)."
+"goes from 228MB to 28MB. See [Memory and processing time](./cli/streaming."
+"md#memory-and-processing-time)."
 
 #: src/usage/ruby_rails.md:447
 msgid ""
@@ -4694,8 +4713,8 @@ msgid ""
 "の一覧は[docs.rs](https://docs.rs/sghtmltopdf)を参照してください。"
 msgstr ""
 "The engine is published on [crates.io](https://crates.io/crates/sghtmltopdf) "
-"as `sghtmltopdf`. It is the same crate that builds the CLI binary. See "
-"[docs.rs](https://docs.rs/sghtmltopdf) for the full API."
+"as `sghtmltopdf`. It is the same crate that builds the CLI binary. See [docs."
+"rs](https://docs.rs/sghtmltopdf) for the full API."
 
 #: src/usage/rust.md:11
 msgid "Converter"
@@ -5115,20 +5134,20 @@ msgstr "Display and visibility"
 #: src/supports/properties.md:20 src/supports/properties.md:31
 #: src/supports/properties.md:46 src/supports/properties.md:65
 #: src/supports/properties.md:86 src/supports/properties.md:113
-#: src/supports/properties.md:128 src/supports/properties.md:154
-#: src/supports/properties.md:163 src/supports/properties.md:177
-#: src/supports/properties.md:195 src/supports/properties.md:230
-#: src/supports/properties.md:249 src/supports/pagination.md:13
+#: src/supports/properties.md:128 src/supports/properties.md:159
+#: src/supports/properties.md:168 src/supports/properties.md:182
+#: src/supports/properties.md:200 src/supports/properties.md:235
+#: src/supports/properties.md:254 src/supports/pagination.md:13
 msgid "プロパティ"
 msgstr "Property"
 
 #: src/supports/properties.md:20 src/supports/properties.md:31
 #: src/supports/properties.md:46 src/supports/properties.md:65
 #: src/supports/properties.md:86 src/supports/properties.md:113
-#: src/supports/properties.md:128 src/supports/properties.md:154
-#: src/supports/properties.md:163 src/supports/properties.md:177
-#: src/supports/properties.md:195 src/supports/properties.md:230
-#: src/supports/properties.md:249 src/supports/selectors.md:15
+#: src/supports/properties.md:128 src/supports/properties.md:159
+#: src/supports/properties.md:168 src/supports/properties.md:182
+#: src/supports/properties.md:200 src/supports/properties.md:235
+#: src/supports/properties.md:254 src/supports/selectors.md:15
 #: src/supports/selectors.md:28 src/supports/selectors.md:48
 #: src/supports/selectors.md:79 src/supports/selectors.md:86
 #: src/supports/selectors.md:130 src/migration/wkhtmltopdf-options.md:29
@@ -5167,11 +5186,11 @@ msgstr "`display`"
 #: src/supports/properties.md:115 src/supports/properties.md:117
 #: src/supports/properties.md:120 src/supports/properties.md:121
 #: src/supports/properties.md:131 src/supports/properties.md:133
-#: src/supports/properties.md:157 src/supports/properties.md:159
-#: src/supports/properties.md:165 src/supports/properties.md:169
-#: src/supports/properties.md:170 src/supports/properties.md:179
-#: src/supports/properties.md:180 src/supports/properties.md:199
-#: src/supports/properties.md:204 src/supports/properties.md:206
+#: src/supports/properties.md:162 src/supports/properties.md:164
+#: src/supports/properties.md:170 src/supports/properties.md:174
+#: src/supports/properties.md:175 src/supports/properties.md:184
+#: src/supports/properties.md:185 src/supports/properties.md:204
+#: src/supports/properties.md:209 src/supports/properties.md:211
 #: src/supports/selectors.md:38 src/supports/selectors.md:40
 #: src/supports/selectors.md:50 src/supports/selectors.md:51
 #: src/supports/selectors.md:53 src/supports/selectors.md:88
@@ -5358,19 +5377,19 @@ msgstr "`margin`"
 #: src/supports/properties.md:116 src/supports/properties.md:118
 #: src/supports/properties.md:119 src/supports/properties.md:130
 #: src/supports/properties.md:132 src/supports/properties.md:134
-#: src/supports/properties.md:135 src/supports/properties.md:156
-#: src/supports/properties.md:158 src/supports/properties.md:166
-#: src/supports/properties.md:167 src/supports/properties.md:171
-#: src/supports/properties.md:181 src/supports/properties.md:182
-#: src/supports/properties.md:197 src/supports/properties.md:198
-#: src/supports/properties.md:200 src/supports/properties.md:201
+#: src/supports/properties.md:135 src/supports/properties.md:161
+#: src/supports/properties.md:163 src/supports/properties.md:171
+#: src/supports/properties.md:172 src/supports/properties.md:176
+#: src/supports/properties.md:186 src/supports/properties.md:187
 #: src/supports/properties.md:202 src/supports/properties.md:203
-#: src/supports/properties.md:205 src/supports/properties.md:232
-#: src/supports/properties.md:233 src/supports/properties.md:234
-#: src/supports/properties.md:235 src/supports/properties.md:236
-#: src/supports/properties.md:237 src/supports/properties.md:238
-#: src/supports/properties.md:239 src/supports/properties.md:251
-#: src/supports/properties.md:252 src/supports/selectors.md:17
+#: src/supports/properties.md:205 src/supports/properties.md:206
+#: src/supports/properties.md:207 src/supports/properties.md:208
+#: src/supports/properties.md:210 src/supports/properties.md:237
+#: src/supports/properties.md:238 src/supports/properties.md:239
+#: src/supports/properties.md:240 src/supports/properties.md:241
+#: src/supports/properties.md:242 src/supports/properties.md:243
+#: src/supports/properties.md:244 src/supports/properties.md:256
+#: src/supports/properties.md:257 src/supports/selectors.md:17
 #: src/supports/selectors.md:18 src/supports/selectors.md:19
 #: src/supports/selectors.md:20 src/supports/selectors.md:21
 #: src/supports/selectors.md:22 src/supports/selectors.md:23
@@ -5600,10 +5619,10 @@ msgid "`outline-offset`"
 msgstr "`outline-offset`"
 
 #: src/supports/properties.md:60 src/supports/properties.md:92
-#: src/supports/properties.md:122 src/supports/properties.md:168
-#: src/supports/properties.md:183 src/supports/properties.md:207
-#: src/supports/properties.md:208 src/supports/properties.md:240
-#: src/supports/properties.md:241 src/supports/properties.md:242
+#: src/supports/properties.md:122 src/supports/properties.md:173
+#: src/supports/properties.md:188 src/supports/properties.md:212
+#: src/supports/properties.md:213 src/supports/properties.md:245
+#: src/supports/properties.md:246 src/supports/properties.md:247
 #: src/supports/selectors.md:24 src/supports/selectors.md:52
 #: src/supports/selectors.md:54 src/supports/selectors.md:66
 #: src/supports/selectors.md:82 src/supports/selectors.md:89
@@ -5945,7 +5964,11 @@ msgid "`word-break`"
 msgstr "`word-break`"
 
 #: src/supports/properties.md:101
-msgid "`normal`(CJK文字が隣接する境界と、ハイフン・ダッシュの後ろで改行可。ハイフンの後ろはChromeと同じく、閉じ括弧・句読点の前と、マイナス記号と読める位置(`-5`・`$-1`)では改行しない)/`break-all`/`keep-all`(ハイフン・ダッシュの後ろでは改行可)。非推奨値`break-word`は非対応"
+msgid ""
+"`normal`(CJK文字が隣接する境界と、ハイフン・ダッシュの後ろで改行可。ハイフン"
+"の後ろはChromeと同じく、閉じ括弧・句読点の前と、マイナス記号と読める位置"
+"(`-5`・`$-1`)では改行しない)/`break-all`/`keep-all`(ハイフン・ダッシュの後ろ"
+"では改行可)。非推奨値`break-word`は非対応"
 msgstr ""
 "`normal`, which allows a break where CJK characters meet and after a hyphen "
 "or a dash (after a hyphen not before closing punctuation, a full stop or a "
@@ -6270,22 +6293,27 @@ msgstr ""
 "Anonymous table boxes are generated (CSS 2.1 §17.2.1, rules 2.1, 2.2 and 3). "
 "A `display: table-cell` placed directly inside a `display: table` is "
 "gathered into an anonymous row, and a child that is neither a row nor a cell "
-"is wrapped in an anonymous cell. A `display: table` plus `display: "
-"table-cell` column layout written without any rows works as it is. "
-"Consecutive `table-row`/`table-cell`/`table-caption` boxes placed outside "
-"any table are wrapped in one anonymous table. Like other tables here, it "
-"fills the width of its containing block (browsers shrink it to its content), "
-"and its `border-spacing`/`border-collapse` take their initial values instead "
-"of being inherited from the parent."
+"is wrapped in an anonymous cell. A `display: table` plus `display: table-"
+"cell` column layout written without any rows works as it is. Consecutive "
+"`table-row`/`table-cell`/`table-caption` boxes placed outside any table are "
+"wrapped in one anonymous table. Like other tables here, it fills the width "
+"of its containing block (browsers shrink it to its content), and its `border-"
+"spacing`/`border-collapse` take their initial values instead of being "
+"inherited from the parent."
 
-#: src/supports/properties.md:148
+#: src/supports/properties.md:150
 msgid ""
 "セルの`min-width`/`max-width`は列幅アルゴリズムに反映される。 `table-layout: "
 "auto`では列が最小内容幅(折り返せない最長の語など)を下回ることはなく、表を紙幅"
 "に収める縮小は各列の(自然幅 − 最小内容幅)の余りからだけ行う。最小内容幅の合計"
-"が紙幅を超えるときは、列が重ならずに表が紙幅からはみ出す。 `table-layout: "
-"fixed`では1行目のセルの指定幅をクランプし、`width: auto`かつ`min-width`のみの"
-"指定はその値を列幅として使う。"
+"が紙幅を超えるときは、列が重ならずに表が紙幅からはみ出す。 `width: auto`の表"
+"は、CSS2.1 §17.5.2.2のとおり内容が要する幅(列幅の合計に`border-spacing`を足し"
+"たもの。`<caption>`の最小内容幅より狭くならない)まで縮み、包含ブロックの幅を"
+"超えない。 そのため`margin-left: auto`や`margin: 0 auto`で右寄せ・中央寄せが"
+"できる。紙幅いっぱいに広げたいときは`width: 100%`を指定する。 `table-layout: "
+"fixed`と、割合(`%`)の`<col>`幅を持つ表は、`width: auto`でも従来どおり包含ブ"
+"ロックの幅いっぱいに広がる。 `table-layout: fixed`では1行目のセルの指定幅をク"
+"ランプし、`width: auto`かつ`min-width`のみの指定はその値を列幅として使う。"
 msgstr ""
 "`min-width` and `max-width` on a cell feed into the column width algorithm. "
 "Under `table-layout: auto` a column never gets narrower than its min-content "
@@ -6293,28 +6321,36 @@ msgstr ""
 "needed to fit the table to the paper comes only out of each column's slack "
 "(natural width minus min-content width). When the min-content widths alone "
 "exceed the paper width, the table overflows instead of the columns "
-"overlapping. Under `table-layout: fixed` they clamp the width stated on the "
-"first row's cells, and a cell with `width: auto` and only a `min-width` uses "
-"that value as the column width."
+"overlapping. A table with `width: auto` shrinks to the width its content "
+"needs (the sum of the column widths plus `border-spacing`, never narrower "
+"than the min-content width of its `<caption>`), as CSS 2.1 §17.5.2.2 "
+"describes, and never grows past the width of its containing block. This "
+"lets `margin-left: auto` or `margin: 0 auto` right-align or centre it. To "
+"have it fill the paper width, set `width: 100%`. A `table-layout: fixed` "
+"table and a table with a percentage (`%`) `<col>` width still fill their "
+"containing block as before, even with `width: auto`. Under `table-"
+"layout: fixed` they clamp the width stated on the first row's cells, and a "
+"cell with `width: auto` and only a `min-width` uses that value as the column "
+"width."
 
-#: src/supports/properties.md:152
+#: src/supports/properties.md:157
 msgid "リスト"
 msgstr "Lists"
 
-#: src/supports/properties.md:156
+#: src/supports/properties.md:161
 msgid "`list-style`(ショートハンド)"
 msgstr "`list-style`, the shorthand"
 
-#: src/supports/properties.md:156
+#: src/supports/properties.md:161
 msgid "`type`/`position`/`image`を任意順・任意省略で受け付ける"
 msgstr ""
 "Accepts `type`, `position`, and `image` in any order with any part omitted"
 
-#: src/supports/properties.md:157
+#: src/supports/properties.md:162
 msgid "`list-style-type`"
 msgstr "`list-style-type`"
 
-#: src/supports/properties.md:157
+#: src/supports/properties.md:162
 msgid ""
 "`disc`/`circle`/`square`/`decimal`/`decimal-leading-zero`/`lower-roman`/"
 "`upper-roman`/`lower-alpha`(`lower-latin`)/`upper-alpha`(`upper-latin`)/"
@@ -6325,19 +6361,19 @@ msgstr ""
 "latin`), and `none`. `cjk-*`, `hiragana`, `katakana`, and the like are not "
 "supported. Inherited"
 
-#: src/supports/properties.md:158
+#: src/supports/properties.md:163
 msgid "`list-style-position`"
 msgstr "`list-style-position`"
 
-#: src/supports/properties.md:158
+#: src/supports/properties.md:163
 msgid "`outside`/`inside`。継承プロパティ"
 msgstr "`outside` and `inside`. Inherited"
 
-#: src/supports/properties.md:159
+#: src/supports/properties.md:164
 msgid "`list-style-image`"
 msgstr "`list-style-image`"
 
-#: src/supports/properties.md:159
+#: src/supports/properties.md:164
 msgid ""
 "`none \\| url(...)`をパースするが描画には使わない(常に`list-style-type`のテキ"
 "ストマーカーへフォールバック)"
@@ -6345,15 +6381,15 @@ msgstr ""
 "`none \\| url(...)` parses but is never drawn; it always falls back to the "
 "text marker from `list-style-type`"
 
-#: src/supports/properties.md:161
+#: src/supports/properties.md:166
 msgid "生成コンテンツ・カウンタ"
 msgstr "Generated content and counters"
 
-#: src/supports/properties.md:165
+#: src/supports/properties.md:170
 msgid "`content`"
 msgstr "`content`"
 
-#: src/supports/properties.md:165
+#: src/supports/properties.md:170
 msgid ""
 "`::before`/`::after`/`::first-letter`および`@page`のmargin box用。文字列リテ"
 "ラル・`attr()`・`counter()`/`counters()`・`open-quote`/`close-quote`/`no-"
@@ -6364,35 +6400,35 @@ msgstr ""
 "`close-quote`, `no-open-quote`, and `no-close-quote` can be concatenated. "
 "Inserting an image with `url()` is not supported"
 
-#: src/supports/properties.md:166
+#: src/supports/properties.md:171
 msgid "`counter-reset`"
 msgstr "`counter-reset`"
 
-#: src/supports/properties.md:166
+#: src/supports/properties.md:171
 msgid "`none`または`name [<integer>]`の繰り返し"
 msgstr "`none`, or repeated `name [<integer>]`"
 
-#: src/supports/properties.md:167
+#: src/supports/properties.md:172
 msgid "`counter-increment`"
 msgstr "`counter-increment`"
 
-#: src/supports/properties.md:167
+#: src/supports/properties.md:172
 msgid "`none`または`name [<integer>]`の繰り返し(値省略時は1)"
 msgstr "`none`, or repeated `name [<integer>]`, the value being 1 when omitted"
 
-#: src/supports/properties.md:168
+#: src/supports/properties.md:173
 msgid "`counter-set`"
 msgstr "`counter-set`"
 
-#: src/supports/properties.md:168 src/supports/properties.md:242
+#: src/supports/properties.md:173 src/supports/properties.md:247
 msgid "未実装"
 msgstr "Not implemented"
 
-#: src/supports/properties.md:169
+#: src/supports/properties.md:174
 msgid "`bookmark-level`"
 msgstr "`bookmark-level`"
 
-#: src/supports/properties.md:169
+#: src/supports/properties.md:174
 msgid ""
 "`none`(初期値)または1以上の整数。値を持つ要素がPDFのしおり(アウトライン)の項"
 "目になる。ブロックレベルの要素のみ(インライン要素は項目にならない)。詳細は"
@@ -6403,11 +6439,11 @@ msgstr ""
 "elements only; inline elements don't become entries. See [Page breaks]"
 "(pagination.md#pdf-bookmarks-outline) for details. Not inherited"
 
-#: src/supports/properties.md:170
+#: src/supports/properties.md:175
 msgid "`bookmark-label`"
 msgstr "`bookmark-label`"
 
-#: src/supports/properties.md:170
+#: src/supports/properties.md:175
 msgid ""
 "文字列リテラル・`attr()`・`content()`(`content(text)`と同義)の連結。初期値は"
 "`content(text)`(要素のテキスト)。ラベルは空白を畳んで使う。`content(before)`"
@@ -6418,18 +6454,18 @@ msgstr ""
 "element's text. Whitespace in the label is collapsed. `content(before)` and "
 "the like, and `counter()`, are not supported. Not inherited"
 
-#: src/supports/properties.md:171
+#: src/supports/properties.md:176
 msgid "`bookmark-state`"
 msgstr "`bookmark-state`"
 
-#: src/supports/properties.md:171
+#: src/supports/properties.md:176
 msgid ""
 "`open`(初期値)/`closed`。`closed`の項目は子を畳んだ状態で開く。継承しない"
 msgstr ""
 "`open`, the initial value, or `closed`. A `closed` entry opens with its "
 "children collapsed. Not inherited"
 
-#: src/supports/properties.md:173
+#: src/supports/properties.md:178
 msgid ""
 "`counter(page)`/`counter(pages)`によるページ番号は`@page`のmargin box内で使え"
 "る。ストリーミングモードでも、総ページ数が必要なmargin boxをPDF完成時に描画す"
@@ -6439,15 +6475,15 @@ msgstr ""
 "the `@page` margin boxes. In streaming mode too, the margin boxes that need "
 "the total page count are drawn when the PDF is completed."
 
-#: src/supports/properties.md:175
+#: src/supports/properties.md:180
 msgid "ページ分割(CSS Fragmentation)"
 msgstr "Page breaking (CSS Fragmentation)"
 
-#: src/supports/properties.md:179 src/supports/pagination.md:15
+#: src/supports/properties.md:184 src/supports/pagination.md:15
 msgid "`break-before` / `break-after`"
 msgstr "`break-before`, `break-after`"
 
-#: src/supports/properties.md:179
+#: src/supports/properties.md:184
 msgid ""
 "`auto`/`avoid`(`avoid-page`/`avoid-column`も同義)/`always`(`page`も同義)。"
 "`left`/`right`/`recto`/`verso`(見開き制御)、多段組み関連の値は非対応"
@@ -6456,41 +6492,41 @@ msgstr ""
 "`always` (`page` means the same). `left`, `right`, `recto`, and `verso`, "
 "which control spreads, and the multi-column values are not supported"
 
-#: src/supports/properties.md:180 src/supports/pagination.md:16
+#: src/supports/properties.md:185 src/supports/pagination.md:16
 msgid "`break-inside`"
 msgstr "`break-inside`"
 
-#: src/supports/properties.md:180
+#: src/supports/properties.md:185
 msgid "`auto`/`avoid`(`avoid-page`/`avoid-column`も同義)"
 msgstr "`auto` and `avoid` (`avoid-page` and `avoid-column` mean the same)"
 
-#: src/supports/properties.md:181
+#: src/supports/properties.md:186
 msgid "`page-break-before` / `page-break-after` / `page-break-inside`"
 msgstr "`page-break-before`, `page-break-after`, `page-break-inside`"
 
-#: src/supports/properties.md:181
+#: src/supports/properties.md:186
 msgid "上記`break-*`のエイリアス(wkhtmltopdf/wicked_pdf資産からの移行用)"
 msgstr ""
 "Aliases for the `break-*` properties above, for moving existing wkhtmltopdf "
 "and wicked_pdf work across"
 
-#: src/supports/properties.md:182
+#: src/supports/properties.md:187
 msgid "`orphans` / `widows`"
 msgstr "`orphans`, `widows`"
 
-#: src/supports/properties.md:182
+#: src/supports/properties.md:187
 msgid "1以上の整数。初期値2"
 msgstr "An integer of 1 or more; 2 by default"
 
-#: src/supports/properties.md:183
+#: src/supports/properties.md:188
 msgid "`page`(名前付きページ)"
 msgstr "`page`, named pages"
 
-#: src/supports/properties.md:183
+#: src/supports/properties.md:188
 msgid "`@page intro`のような名前付きページ自体が非対応"
 msgstr "Named pages themselves, such as `@page intro`, are not supported"
 
-#: src/supports/properties.md:185
+#: src/supports/properties.md:190
 msgid ""
 "HTML属性`data-page-break=\"before|after|avoid\"`によるシンタックスシュガーも"
 "利用できる。"
@@ -6498,11 +6534,11 @@ msgstr ""
 "The HTML attribute `data-page-break=\"before|after|avoid\"` is available as "
 "syntactic sugar."
 
-#: src/supports/properties.md:187
+#: src/supports/properties.md:192
 msgid "Flexbox"
 msgstr "Flexbox"
 
-#: src/supports/properties.md:189
+#: src/supports/properties.md:194
 msgid ""
 "`display: flex`のレイアウトは[taffy](https://github.com/DioxusLabs/taffy)へ委"
 "譲する。 1ページに収まるflexコンテナはページ分割上アトミック(途中で分割せず、"
@@ -6516,7 +6552,7 @@ msgstr ""
 "units of items that do not overlap vertically (see [Page breaking](./"
 "pagination.md) for the details)."
 
-#: src/supports/properties.md:193
+#: src/supports/properties.md:198
 msgid ""
 "`display: inline-flex`は`inline-block`と同じく行の中に1つのボックスとして並び"
 "(幅はshrink-to-fit、パディング・ボーダー・背景も付く)、中身は上記のflexレイア"
@@ -6531,27 +6567,27 @@ msgstr ""
 "text (CSS Flexbox section 8.5); without text, the bottom of the margin box "
 "is used. An `inline-flex` itself is never split across lines."
 
-#: src/supports/properties.md:197
+#: src/supports/properties.md:202
 msgid "`flex-direction`"
 msgstr "`flex-direction`"
 
-#: src/supports/properties.md:197
+#: src/supports/properties.md:202
 msgid "`row`/`row-reverse`/`column`/`column-reverse`"
 msgstr "`row`, `row-reverse`, `column`, and `column-reverse`"
 
-#: src/supports/properties.md:198
+#: src/supports/properties.md:203
 msgid "`flex-wrap`"
 msgstr "`flex-wrap`"
 
-#: src/supports/properties.md:198
+#: src/supports/properties.md:203
 msgid "`nowrap`/`wrap`/`wrap-reverse`"
 msgstr "`nowrap`, `wrap`, and `wrap-reverse`"
 
-#: src/supports/properties.md:199
+#: src/supports/properties.md:204
 msgid "`justify-content`"
 msgstr "`justify-content`"
 
-#: src/supports/properties.md:199
+#: src/supports/properties.md:204
 msgid ""
 "`normal`(初期値)/`flex-start`(`start`)/`flex-end`(`end`)/`center`/`space-"
 "between`/`space-around`/`space-evenly`。`safe`/`unsafe`オーバーフローキーワー"
@@ -6561,21 +6597,21 @@ msgstr ""
 "`center`, `space-between`, `space-around`, and `space-evenly`. The `safe` "
 "and `unsafe` overflow keywords are not supported"
 
-#: src/supports/properties.md:200
+#: src/supports/properties.md:205
 msgid "`align-items`"
 msgstr "`align-items`"
 
-#: src/supports/properties.md:200
+#: src/supports/properties.md:205
 msgid "`flex-start`(`start`)/`flex-end`(`end`)/`center`/`baseline`/`stretch`"
 msgstr ""
 "`flex-start` (`start`), `flex-end` (`end`), `center`, `baseline`, and "
 "`stretch`"
 
-#: src/supports/properties.md:201
+#: src/supports/properties.md:206
 msgid "`align-content`"
 msgstr "`align-content`"
 
-#: src/supports/properties.md:201
+#: src/supports/properties.md:206
 msgid ""
 "`flex-start`(`start`)/`flex-end`(`end`)/`center`/`stretch`/`space-between`/"
 "`space-around`/`space-evenly`"
@@ -6583,41 +6619,41 @@ msgstr ""
 "`flex-start` (`start`), `flex-end` (`end`), `center`, `stretch`, `space-"
 "between`, `space-around`, and `space-evenly`"
 
-#: src/supports/properties.md:202
+#: src/supports/properties.md:207
 msgid "`align-self`"
 msgstr "`align-self`"
 
-#: src/supports/properties.md:202
+#: src/supports/properties.md:207
 msgid ""
 "`auto`/`flex-start`(`start`)/`flex-end`(`end`)/`center`/`baseline`/`stretch`"
 msgstr ""
 "`auto`, `flex-start` (`start`), `flex-end` (`end`), `center`, `baseline`, "
 "and `stretch`"
 
-#: src/supports/properties.md:203
+#: src/supports/properties.md:208
 msgid "`flex-grow` / `flex-shrink`"
 msgstr "`flex-grow`, `flex-shrink`"
 
-#: src/supports/properties.md:203
+#: src/supports/properties.md:208
 msgid "非負の`<number>`(負値は無効な宣言として無視)"
 msgstr ""
 "A non-negative `<number>`; a negative value makes the declaration invalid "
 "and it is ignored"
 
-#: src/supports/properties.md:204
+#: src/supports/properties.md:209
 msgid "`flex-basis`"
 msgstr "`flex-basis`"
 
-#: src/supports/properties.md:204
+#: src/supports/properties.md:209
 msgid "`auto`/`content`/`<length-percentage>`。`content`は`auto`と同一視"
 msgstr ""
 "`auto`, `content`, and `<length-percentage>`. `content` is treated as `auto`"
 
-#: src/supports/properties.md:205
+#: src/supports/properties.md:210
 msgid "`flex`(ショートハンド)"
 msgstr "`flex`, the shorthand"
 
-#: src/supports/properties.md:205
+#: src/supports/properties.md:210
 msgid ""
 "`none`および`<grow> [<shrink>] [<basis>]`。CSS仕様の既定値規則(`flex: 1`の"
 "basisは`0%`、`flex: <width>`のgrow/shrinkは1)を再現"
@@ -6626,53 +6662,53 @@ msgstr ""
 "rules are reproduced: the basis of `flex: 1` is `0%`, and the grow and "
 "shrink of `flex: <width>` are 1"
 
-#: src/supports/properties.md:206
+#: src/supports/properties.md:211
 msgid "`gap` / `row-gap` / `column-gap`"
 msgstr "`gap`, `row-gap`, `column-gap`"
 
-#: src/supports/properties.md:206
+#: src/supports/properties.md:211
 msgid "flexコンテナでのみ有効(多段組みの`column-gap`としては機能しない)"
 msgstr ""
 "In effect on flex containers only; it does not act as the multi-column "
 "`column-gap`"
 
-#: src/supports/properties.md:207
+#: src/supports/properties.md:212
 msgid "`order`"
 msgstr "`order`"
 
-#: src/supports/properties.md:207
+#: src/supports/properties.md:212
 msgid "taffy 0.12系が未対応のため"
 msgstr "The taffy 0.12 series does not support it"
 
-#: src/supports/properties.md:208
+#: src/supports/properties.md:213
 msgid "`place-content` / `place-items` / `place-self`(ショートハンド)"
 msgstr "`place-content`, `place-items`, `place-self`, the shorthands"
 
-#: src/supports/properties.md:208
+#: src/supports/properties.md:213
 msgid "未実装。個別のロングハンドを使う"
 msgstr "Not implemented. Use the individual longhands"
 
-#: src/supports/properties.md:209 src/supports/properties.md:238
+#: src/supports/properties.md:214 src/supports/properties.md:243
 msgid "`justify-items` / `justify-self`"
 msgstr "`justify-items`, `justify-self`"
 
-#: src/supports/properties.md:209 src/migration/wicked-pdf.md:72
+#: src/supports/properties.md:214 src/migration/wicked-pdf.md:72
 #: src/migration/wicked-pdf.md:73 src/migration/wicked-pdf.md:74
 #: src/migration/wicked-pdf.md:75 src/migration/wicked-pdf.md:76
 #: src/migration/wicked-pdf.md:77
 msgid "—"
 msgstr "—"
 
-#: src/supports/properties.md:209
+#: src/supports/properties.md:214
 msgid "flexアイテムには適用されない(下記)"
 msgstr "They do not apply to flex items; see below"
 
-#: src/supports/properties.md:211
+#: src/supports/properties.md:216
 msgid "`justify-items`/`justify-self`がflexで効かないのは仕様"
 msgstr ""
 "`justify-items` and `justify-self` having no effect in flex is by design"
 
-#: src/supports/properties.md:213
+#: src/supports/properties.md:218
 msgid ""
 "CSS Box Alignmentでは`justify-items`/`justify-self`はGrid・ブロックレイアウト"
 "用のプロパティで、flexアイテムには適用されない(主軸方向のアイテム個別の配置は"
@@ -6687,7 +6723,7 @@ msgstr ""
 "which layout is delegated, only the Grid algorithm looks at them; the "
 "flexbox algorithm never does."
 
-#: src/supports/properties.md:217
+#: src/supports/properties.md:222
 msgid ""
 "したがってこのエンジンでパースに対応しても見た目は変わらないため、意図的に実"
 "装していない。 flexで特定のアイテムだけを寄せたい場合は`margin: auto`を使う"
@@ -6697,21 +6733,21 @@ msgstr ""
 "deliberately left unimplemented. To push a particular flex item to one side, "
 "use `margin: auto`, which is supported:"
 
-#: src/supports/properties.md:221
+#: src/supports/properties.md:226
 msgid "/* justify-self: end 相当(主軸の終端へ) */"
 msgstr ""
 "/* the equivalent of justify-self: end, pushing to the end of the main axis "
 "*/"
 
-#: src/supports/properties.md:222
+#: src/supports/properties.md:227
 msgid "/* justify-self: center 相当 */"
 msgstr "/* the equivalent of justify-self: center */"
 
-#: src/supports/properties.md:225
+#: src/supports/properties.md:230
 msgid "Grid"
 msgstr "Grid"
 
-#: src/supports/properties.md:227
+#: src/supports/properties.md:232
 msgid ""
 "`display: grid`のレイアウトはFlexboxと同じくtaffyへ委譲する。 1ページに収まら"
 "ないグリッドは行単位でページ分割される(テーブルと同じ方針。複数行にまたがるア"
@@ -6722,11 +6758,11 @@ msgstr ""
 "tables; no break is taken at a boundary crossed by an item that spans "
 "several rows."
 
-#: src/supports/properties.md:232
+#: src/supports/properties.md:237
 msgid "`grid-template-columns` / `grid-template-rows`"
 msgstr "`grid-template-columns`, `grid-template-rows`"
 
-#: src/supports/properties.md:232
+#: src/supports/properties.md:237
 msgid ""
 "`none`/`<length>`/`<percentage>`/`fr`/`auto`/`min-content`/`max-content`/"
 "`minmax()`/`fit-content()`/`repeat(<整数>\\|auto-fill\\|auto-fit)`/"
@@ -6736,11 +6772,11 @@ msgstr ""
 "content`, `minmax()`, `fit-content()`, `repeat(<integer>\\|auto-fill\\|auto-"
 "fit)`, and `[name]` for line names. `calc()` is not supported in a track size"
 
-#: src/supports/properties.md:233
+#: src/supports/properties.md:238
 msgid "`grid-template-areas`"
 msgstr "`grid-template-areas`"
 
-#: src/supports/properties.md:233
+#: src/supports/properties.md:238
 msgid ""
 "文字列マトリクス。列数の不一致・非矩形のエリアは不正な値として宣言ごと無視す"
 "る(仕様通り)。`.`は名前なしセル"
@@ -6749,43 +6785,43 @@ msgstr ""
 "makes the value invalid and the whole declaration is ignored, as the "
 "specification says. A `.` is an unnamed cell"
 
-#: src/supports/properties.md:234
+#: src/supports/properties.md:239
 msgid "`grid-auto-columns` / `grid-auto-rows`"
 msgstr "`grid-auto-columns`, `grid-auto-rows`"
 
-#: src/supports/properties.md:234
+#: src/supports/properties.md:239
 msgid "`<track-size>+`"
 msgstr "`<track-size>+`"
 
-#: src/supports/properties.md:235
+#: src/supports/properties.md:240
 msgid "`grid-auto-flow`"
 msgstr "`grid-auto-flow`"
 
-#: src/supports/properties.md:235
+#: src/supports/properties.md:240
 msgid "`row`/`column`/`dense`(併記可)"
 msgstr "`row`, `column`, and `dense`, which may be combined"
 
-#: src/supports/properties.md:236
+#: src/supports/properties.md:241
 msgid "`grid-row-start` / `-end` / `grid-column-start` / `-end`"
 msgstr "`grid-row-start`, `-end`, `grid-column-start`, `-end`"
 
-#: src/supports/properties.md:236
+#: src/supports/properties.md:241
 msgid ""
 "`auto`/`<integer>`/`span <integer>`/`<custom-ident>`/`span <custom-ident>`"
 msgstr ""
 "`auto`, `<integer>`, `span <integer>`, `<custom-ident>`, and `span <custom-"
 "ident>`"
 
-#: src/supports/properties.md:237
+#: src/supports/properties.md:242
 msgid "`grid-row` / `grid-column` / `grid-area`"
 msgstr "`grid-row`, `grid-column`, `grid-area`"
 
-#: src/supports/properties.md:237
+#: src/supports/properties.md:242
 msgid ""
 "`/`区切りのショートハンド。`grid-area: <name>`で名前付きエリアを指定できる"
 msgstr "The shorthands, separated by `/`. `grid-area: <name>` names an area"
 
-#: src/supports/properties.md:238
+#: src/supports/properties.md:243
 msgid ""
 "Gridでのみ意味を持つ(flexアイテムには適用されない、[上記](#justify-"
 "itemsjustify-selfがflexで効かないのは仕様))"
@@ -6793,20 +6829,20 @@ msgstr ""
 "Meaningful in Grid only; they do not apply to flex items, as [noted above]"
 "(#justify-items-and-justify-self-having-no-effect-in-flex-is-by-design)"
 
-#: src/supports/properties.md:239
+#: src/supports/properties.md:244
 msgid ""
 "`align-items` / `align-self` / `justify-content` / `align-content` / `gap`"
 msgstr "`align-items`, `align-self`, `justify-content`, `align-content`, `gap`"
 
-#: src/supports/properties.md:239
+#: src/supports/properties.md:244
 msgid "Flexboxと共有(値の範囲は[Flexbox](#flexbox)節を参照)"
 msgstr "Ranges"
 
-#: src/supports/properties.md:240
+#: src/supports/properties.md:245
 msgid "`grid` / `grid-template`(ショートハンド)"
 msgstr "`grid`, `grid-template`, the shorthands"
 
-#: src/supports/properties.md:240
+#: src/supports/properties.md:245
 msgid ""
 "個別のロングハンドを使う。トラック定義とエリア定義を1つの構文へ詰め込む複雑な"
 "文法のため非対応"
@@ -6814,21 +6850,21 @@ msgstr ""
 "Use the individual longhands. These pack track and area definitions into one "
 "syntax, and that grammar is too involved to support"
 
-#: src/supports/properties.md:241
+#: src/supports/properties.md:246
 msgid "`display: inline-grid`"
 msgstr "`display: inline-grid`"
 
-#: src/supports/properties.md:241
+#: src/supports/properties.md:246
 msgid "非対応(`inline-flex`は対応済み、[Flexbox](#flexbox)節)"
 msgstr ""
 "Not supported (`inline-flex` is supported; see the [Flexbox](#flexbox) "
 "section)"
 
-#: src/supports/properties.md:242
+#: src/supports/properties.md:247
 msgid "subgrid / masonry"
 msgstr "subgrid, masonry"
 
-#: src/supports/properties.md:244
+#: src/supports/properties.md:249
 msgid ""
 "`auto`トラックだけで構成したグリッドにコンテナ幅の指定がある場合、余った幅は"
 "`auto`トラックへ配分されますが、その配分比率はCSSの規定(`auto`トラックへ均等)"
@@ -6839,29 +6875,29 @@ msgstr ""
 "proportion CSS prescribes (an equal share to each `auto` track). Use `fr` or "
 "a length if the column widths need to be exact."
 
-#: src/supports/properties.md:247
+#: src/supports/properties.md:252
 msgid "置換要素(画像)"
 msgstr "Replaced elements: images"
 
-#: src/supports/properties.md:251
+#: src/supports/properties.md:256
 msgid "`object-fit`"
 msgstr "`object-fit`"
 
-#: src/supports/properties.md:251
+#: src/supports/properties.md:256
 msgid "`fill`/`contain`/`cover`/`none`/`scale-down`。`<img>`にのみ意味を持つ"
 msgstr ""
 "`fill`, `contain`, `cover`, `none`, and `scale-down`. Meaningful on `<img>` "
 "only"
 
-#: src/supports/properties.md:252
+#: src/supports/properties.md:257
 msgid "`object-position`"
 msgstr "`object-position`"
 
-#: src/supports/properties.md:252
+#: src/supports/properties.md:257
 msgid "`background-position`と同じ値文法。初期値`50% 50%`"
 msgstr "The same syntax as `background-position`. `50% 50%` by default"
 
-#: src/supports/properties.md:254
+#: src/supports/properties.md:259
 msgid ""
 "`<img>`はインライン配置・`width`/`height`属性/CSSによるサイズ指定に対応。 対"
 "応フォーマットはPNG/JPEG/WebP。 CSSで`width`/`height`の片方だけを指定した場合"
@@ -6872,11 +6908,11 @@ msgstr ""
 "When CSS gives only one of `width` and `height`, the other is derived from "
 "the intrinsic aspect ratio (see [`aspect-ratio`](#box-model))."
 
-#: src/supports/properties.md:258
+#: src/supports/properties.md:263
 msgid "非対応プロパティ一覧"
 msgstr "List of unsupported properties"
 
-#: src/supports/properties.md:260
+#: src/supports/properties.md:265
 msgid ""
 "以下は宣言ごと無視される(パースエラー)。 実装が無いだけで、意図的に永久除外と"
 "決めたものだけではない。 カテゴリ表の`❌`行も参照。"
@@ -6885,7 +6921,7 @@ msgstr ""
 "are simply unimplemented, not all deliberately ruled out forever. See the "
 "`❌` rows in the tables above as well."
 
-#: src/supports/properties.md:264
+#: src/supports/properties.md:269
 msgid ""
 "ショートハンド: `font`/`place-content`/`place-items`/`place-self`/`text-"
 "decoration`の色・線種部分"
@@ -6893,7 +6929,7 @@ msgstr ""
 "Shorthands: `font`, `place-content`, `place-items`, `place-self`, and the "
 "colour and line-style parts of `text-decoration`"
 
-#: src/supports/properties.md:265
+#: src/supports/properties.md:270
 msgid ""
 "論理プロパティのうち寸法系: `inline-size`/`block-size`/`min-inline-size`/"
 "`max-block-size`等(`margin`/`padding`/`inset`/`border`の論理プロパティは対応"
@@ -6903,7 +6939,7 @@ msgstr ""
 "size`, `max-block-size` and so on (the `margin`, `padding`, `inset` and "
 "`border` logical properties are supported)"
 
-#: src/supports/properties.md:266
+#: src/supports/properties.md:271
 msgid ""
 "書字方向: `direction`/`unicode-bidi`/`writing-mode`/`text-orientation`/`text-"
 "combine-upright`"
@@ -6911,7 +6947,7 @@ msgstr ""
 "Writing direction: `direction`, `unicode-bidi`, `writing-mode`, `text-"
 "orientation`, `text-combine-upright`"
 
-#: src/supports/properties.md:267
+#: src/supports/properties.md:272
 msgid ""
 "テキスト詳細: `text-decoration-color`/`-style`/`-thickness`/`text-underline-"
 "offset`/`text-emphasis-skip`/`tab-size`/`ruby-*`/`text-justify`/`line-break`"
@@ -6920,7 +6956,7 @@ msgstr ""
 "underline-offset`, `text-emphasis-skip`, `tab-size`, `ruby-*`, `text-"
 "justify`, `line-break`"
 
-#: src/supports/properties.md:268
+#: src/supports/properties.md:273
 msgid ""
 "フォント詳細: `font-variant`/`font-stretch`/`font-feature-settings`/`font-"
 "variation-settings`/`font-kerning`/`font-display`"
@@ -6928,7 +6964,7 @@ msgstr ""
 "Font details: `font-variant`, `font-stretch`, `font-feature-settings`, `font-"
 "variation-settings`, `font-kerning`, `font-display`"
 
-#: src/supports/properties.md:269
+#: src/supports/properties.md:274
 msgid ""
 "多段組み: `columns`/`column-count`/`column-width`/`column-rule`/`column-"
 "span`/`column-fill`"
@@ -6936,7 +6972,7 @@ msgstr ""
 "Multi-column: `columns`, `column-count`, `column-width`, `column-rule`, "
 "`column-span`, `column-fill`"
 
-#: src/supports/properties.md:270
+#: src/supports/properties.md:275
 msgid ""
 "視覚効果: `filter`/`backdrop-filter`/`mix-blend-mode`/`background-blend-"
 "mode`/`clip`/`clip-path`/`mask`/`isolation`"
@@ -6944,7 +6980,7 @@ msgstr ""
 "Visual effects: `filter`, `backdrop-filter`, `mix-blend-mode`, `background-"
 "blend-mode`, `clip`, `clip-path`, `mask`, `isolation`"
 
-#: src/supports/properties.md:271
+#: src/supports/properties.md:276
 msgid ""
 "3D/アニメーション: `perspective`/`transform-style`/`backface-visibility`/"
 "`translate`/`rotate`/`scale`(個別プロパティ版)/`transition-*`/`animation-*`/"
@@ -6954,7 +6990,7 @@ msgstr ""
 "the individual `translate`, `rotate`, and `scale` properties, `transition-"
 "*`, `animation-*`, `will-change`"
 
-#: src/supports/properties.md:272
+#: src/supports/properties.md:277
 msgid ""
 "枠線・背景の拡張: `border-image-*`/`background-clip`/`background-origin`/"
 "`outline-offset`"
@@ -6962,7 +6998,7 @@ msgstr ""
 "Border and background extensions: `border-image-*`, `background-clip`, "
 "`background-origin`, `outline-offset`"
 
-#: src/supports/properties.md:273
+#: src/supports/properties.md:278
 msgid ""
 "オーバーフロー: `overflow-x`/`overflow-y`/`resize`/`scroll-*`/`overscroll-"
 "behavior`"
@@ -6970,7 +7006,7 @@ msgstr ""
 "Overflow: `overflow-x`, `overflow-y`, `resize`, `scroll-*`, `overscroll-"
 "behavior`"
 
-#: src/supports/properties.md:274
+#: src/supports/properties.md:279
 msgid ""
 "UI/対話: `cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-"
 "color`/`appearance`"
@@ -6978,7 +7014,7 @@ msgstr ""
 "UI and interaction: `cursor`, `pointer-events`, `user-select`, `caret-"
 "color`, `accent-color`, `appearance`"
 
-#: src/supports/properties.md:275
+#: src/supports/properties.md:280
 msgid ""
 "その他: `all`/`content-visibility`/`counter-set`/`page`(名前付きページ)/"
 "`speak`等の音声メディア系/`zoom`"
@@ -7110,8 +7146,8 @@ msgstr ""
 
 #: src/supports/selectors.md:33
 msgid ""
-"`:first-of-type` / `:last-of-type` / `:only-of-type` / `:nth-of-type()` / "
-"`:nth-last-of-type()`"
+"`:first-of-type` / `:last-of-type` / `:only-of-type` / `:nth-of-type()` / `:"
+"nth-last-of-type()`"
 msgstr ""
 "`:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type()`, `:nth-"
 "last-of-type()`"
@@ -7151,9 +7187,9 @@ msgstr "`:has()`"
 
 #: src/supports/selectors.md:37
 msgid ""
-"子孫・`>`・`+`・`~`のいずれも書ける。詳細度は`:is()`と同じ規則。入れ子"
-"(`:has()`の中の`:has()`)と擬似要素は仕様どおり書けない。ストリーミングモード"
-"では`:has(~ ...)`が非マッチ(下記参照)"
+"子孫・`>`・`+`・`~`のいずれも書ける。詳細度は`:is()`と同じ規則。入れ子(`:"
+"has()`の中の`:has()`)と擬似要素は仕様どおり書けない。ストリーミングモードでは"
+"`:has(~ ...)`が非マッチ(下記参照)"
 msgstr ""
 "Descendant, `>`, `+` and `~` may all be used. Specificity follows the same "
 "rule as `:is()`. Nesting (a `:has()` inside a `:has()`) and pseudo-elements "
@@ -7162,8 +7198,8 @@ msgstr ""
 
 #: src/supports/selectors.md:38
 msgid ""
-"`:hover` / `:active` / `:focus` / `:focus-within` / `:focus-visible` / "
-"`:target` / `:enabled` / `:disabled` / `:checked` / `:visited`"
+"`:hover` / `:active` / `:focus` / `:focus-within` / `:focus-visible` / `:"
+"target` / `:enabled` / `:disabled` / `:checked` / `:visited`"
 msgstr ""
 "`:hover`, `:active`, `:focus`, `:focus-within`, `:focus-visible`, `:target`, "
 "`:enabled`, `:disabled`, `:checked`, `:visited`"
@@ -7208,8 +7244,8 @@ msgid ""
 msgstr ""
 "A selector containing an unsupported pseudo-element, such as `::first-line`, "
 "causes the whole rule to be dropped. Ones that parse, such as `:hover` and "
-"`::placeholder`, survive as rules but never match. The argument list of "
-"`:is()` and `:where()` is the one exception: an unsupported argument is "
+"`::placeholder`, survive as rules but never match. The argument list of `:"
+"is()` and `:where()` is the one exception: an unsupported argument is "
 "dropped on its own and the rule survives."
 
 #: src/supports/selectors.md:46 src/supports/selectors.md:48
@@ -7263,23 +7299,22 @@ msgid ""
 "`::backdrop` / `::file-selector-button` / `::placeholder` / `::selection` / "
 "`::marker`"
 msgstr ""
-"`::backdrop`, `::file-selector-button`, `::placeholder`, `::selection`, "
-"`::marker`"
+"`::backdrop`, `::file-selector-button`, `::placeholder`, `::selection`, `::"
+"marker`"
 
 #: src/supports/selectors.md:53
 msgid ""
 "パースは通るが常に非マッチ。静的なPDFには最上位レイヤー・ファイル入力・空の"
 "フォーム欄・選択範囲がなく、`::marker`も専用のスタイルを持たない(リストマー"
-"カーは`list-style-*`で決まる)ため。Tailwind v4のpreflightにある"
-"`*, ::after, ::before, ::backdrop, ::file-selector-button { ... }`のようなセ"
-"レクタリストの他の項が捨てられないようにするためのもの"
+"カーは`list-style-*`で決まる)ため。Tailwind v4のpreflightにある`*, ::"
+"after, ::before, ::backdrop, ::file-selector-button { ... }`のようなセレクタ"
+"リストの他の項が捨てられないようにするためのもの"
 msgstr ""
 "Parses but never matches. A static PDF has no top layer, file inputs, empty "
 "form fields, or selections, and `::marker` has no styles of its own, since "
 "list markers come from `list-style-*`. This keeps the other items in a "
-"selector list from being dropped, such as "
-"`*, ::after, ::before, ::backdrop, ::file-selector-button { ... }` in the "
-"Tailwind v4 preflight"
+"selector list from being dropped, such as `*, ::after, ::before, ::"
+"backdrop, ::file-selector-button { ... }` in the Tailwind v4 preflight"
 
 #: src/supports/selectors.md:54
 msgid "`::-webkit-input-placeholder`等のベンダー接頭辞付き"
@@ -7414,8 +7449,8 @@ msgid ""
 "スタムプロパティ同士の参照(循環は無効)・`initial`/`inherit`/`unset`に対応。解"
 "決できない登録済みカスタムプロパティは`unset`として扱う。`@page`(`size`・余"
 "白・マージンボックス)には要素がないため`:root`(`<html>`)の値で解決し、登録時"
-"の初期値も参照できる。`@page`内に書いたカスタムプロパティは参照できない。"
-"`::before`/`::after`の`content`は要素の値を使う。`!important`付きの通常プロパ"
+"の初期値も参照できる。`@page`内に書いたカスタムプロパティは参照できない。`::"
+"before`/`::after`の`content`は要素の値を使う。`!important`付きの通常プロパ"
 "ティ(`color: var(--c) !important`)は未対応"
 msgstr ""
 "Custom properties (`--foo`) cascade per element like any other property "
@@ -7618,8 +7653,8 @@ msgid ""
 "intro`)・`:blank`・複合擬似クラス(`:first:left`)は非対応"
 msgstr ""
 "`size`, taking a keyword, one or two `<length>` values, or `landscape` and "
-"`portrait`, plus the `margin` properties. The pseudo-classes `:first`, "
-"`:left`, and `:right` are supported on their own; named pages such as `@page "
+"`portrait`, plus the `margin` properties. The pseudo-classes `:first`, `:"
+"left`, and `:right` are supported on their own; named pages such as `@page "
 "intro`, `:blank`, and compound pseudo-classes such as `:first:left` are not"
 
 #: src/supports/selectors.md:134
@@ -7745,8 +7780,8 @@ msgstr "Restrictions specific to streaming mode"
 
 #: src/supports/selectors.md:145
 msgid ""
-"`Mode::Batch`(一括処理)ではDOM全体が揃っているため下記の制約は無い。 "
-"`Mode::Streaming`でのみ以下が適用される。"
+"`Mode::Batch`(一括処理)ではDOM全体が揃っているため下記の制約は無い。 `Mode::"
+"Streaming`でのみ以下が適用される。"
 msgstr ""
 "In `Mode::Batch` the whole DOM is available, so none of this applies. The "
 "following holds only in `Mode::Streaming`."
@@ -7766,9 +7801,9 @@ msgstr ""
 
 #: src/supports/selectors.md:151
 msgid ""
-"`:last-of-type`/`:only-of-type`/`:nth-last-child()`/`:nth-last-of-type()`/"
-"`:has(~ ...)`は、余分にマッチしたり取りこぼしたりします。 これらを使うと警告"
-"が出ます"
+"`:last-of-type`/`:only-of-type`/`:nth-last-child()`/`:nth-last-of-type()`/`:"
+"has(~ ...)`は、余分にマッチしたり取りこぼしたりします。 これらを使うと警告が"
+"出ます"
 msgstr ""
 "`:last-of-type`, `:only-of-type`, `:nth-last-child()`, `:nth-last-of-type()` "
 "and `:has(~ ...)` match too much or miss altogether. Using any of them "
@@ -7785,9 +7820,9 @@ msgstr ""
 
 #: src/supports/selectors.md:154
 msgid ""
-"`+`/`~`・`:first-child`/`:nth-child()`/`:first-of-type`/`:nth-of-type()`/"
-"`:only-child`もバッチと同じ結果になります。 これらを使っている文書では、処理"
-"済みのトップレベル要素を子孫だけ解放し、要素そのものを兄弟として残すためです "
+"`+`/`~`・`:first-child`/`:nth-child()`/`:first-of-type`/`:nth-of-type()`/`:"
+"only-child`もバッチと同じ結果になります。 これらを使っている文書では、処理済"
+"みのトップレベル要素を子孫だけ解放し、要素そのものを兄弟として残すためです "
 "(残るのはトップレベル要素1個につき1ノードなので、解放できる量はほぼ変わりませ"
 "ん)"
 msgstr ""
@@ -7799,13 +7834,13 @@ msgstr ""
 
 #: src/supports/selectors.md:157
 msgid ""
-"`<body>`開始後の`<style>`タグはエラー: "
-"`EngineError::UnsupportedInStreamingMode`を返す。 黙って見た目が崩れるのを避"
-"けるため、`<style>`は`<head>`に集約する"
+"`<body>`開始後の`<style>`タグはエラー: `EngineError::"
+"UnsupportedInStreamingMode`を返す。 黙って見た目が崩れるのを避けるため、"
+"`<style>`は`<head>`に集約する"
 msgstr ""
-"A `<style>` tag after `<body>` starts is an error and returns "
-"`EngineError::UnsupportedInStreamingMode`. Keep all `<style>` in `<head>`, "
-"so that the layout does not quietly fall apart"
+"A `<style>` tag after `<body>` starts is an error and returns `EngineError::"
+"UnsupportedInStreamingMode`. Keep all `<style>` in `<head>`, so that the "
+"layout does not quietly fall apart"
 
 #: src/supports/selectors.md:159
 msgid "`position: absolute`/`fixed`は無視される"
@@ -7990,9 +8025,9 @@ msgstr ""
 
 #: src/supports/fonts.md:78
 msgid ""
-"読み込みの待ち合わせはありません。 headless Chromeで必要だった"
-"`document.fonts.ready`待ちのような処理は不要で、フォントが未解決のままPDF化さ"
-"れることはありません。"
+"読み込みの待ち合わせはありません。 headless Chromeで必要だった`document."
+"fonts.ready`待ちのような処理は不要で、フォントが未解決のままPDF化されることは"
+"ありません。"
 msgstr ""
 "There is nothing to wait for. The `document.fonts.ready` dance that headless "
 "Chrome needs is unnecessary here, and a PDF is never produced with fonts "
@@ -8836,9 +8871,9 @@ msgstr ""
 
 #: src/supports/images.md:227
 msgid ""
-"IPv4を埋め込むIPv6表記(IPv4-mapped `::ffff:a.b.c.d`、IPv4-compatible "
-"`::a.b.c.d`、NAT64 `64:ff9b::/96`、6to4 `2002::/16`)は、埋め込まれたIPv4側で"
-"判定します。 これらを素通しするとIPv4側のフィルタを迂回できてしまうためです。"
+"IPv4を埋め込むIPv6表記(IPv4-mapped `::ffff:a.b.c.d`、IPv4-compatible `::a.b."
+"c.d`、NAT64 `64:ff9b::/96`、6to4 `2002::/16`)は、埋め込まれたIPv4側で判定しま"
+"す。 これらを素通しするとIPv4側のフィルタを迂回できてしまうためです。"
 msgstr ""
 "IPv6 forms that embed an IPv4 address (IPv4-mapped `::ffff:a.b.c.d`, IPv4-"
 "compatible `::a.b.c.d`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`) are judged "
@@ -9662,8 +9697,8 @@ msgid ""
 "並びは公式マニュアルに合わせてあります。"
 msgstr ""
 "This covers every option listed by `--extended-help` in wkhtmltopdf 0.12.6, "
-"that is the official manual at <https://wkhtmltopdf.org/usage/"
-"wkhtmltopdf.txt>. The sections and their order follow that manual."
+"that is the official manual at <https://wkhtmltopdf.org/usage/wkhtmltopdf."
+"txt>. The sections and their order follow that manual."
 
 #: src/migration/wkhtmltopdf-options.md:6
 msgid "記号"
@@ -10590,9 +10625,9 @@ msgstr "How the option names map"
 #: src/migration/wicked-pdf.md:46
 msgid ""
 "wicked_pdfはネストしたHash(`margin: {top: 10}`)を使うが、sghtmltopdfは CLIの"
-"フラグ名をそのままキーにした平坦なHashを使う(`_`が`-`に対応する。"
-"`page_size:` → `--page-size`)。 オプションの定義はRust側の1箇所に集約されてい"
-"て、Ruby側はホワイトリストを持ちません。"
+"フラグ名をそのままキーにした平坦なHashを使う(`_`が`-`に対応する。`page_size:"
+"` → `--page-size`)。 オプションの定義はRust側の1箇所に集約されていて、Ruby側"
+"はホワイトリストを持ちません。"
 msgstr ""
 "wicked_pdf takes nested hashes such as `margin: {top: 10}`, while "
 "sghtmltopdf takes a flat hash whose keys are the CLI flag names, with `_` "
@@ -10991,8 +11026,8 @@ msgid ""
 "ローカルファイルの参照範囲: Railsでは`--allow-path`(旧`--allow`。別名として受"
 "ける)の既定が`public/`とアセットパイプラインのロードパスになる。そこから外れ"
 "るファイル(例: `/usr/share/fonts`、`Rails.root.join(\"tmp\")`)を`<img>`や"
-"`@font-face`の`url()`で参照している場合は、`Sghtmltopdf.configure { |c| "
-"c.allow_path += [\"/usr/share/fonts\"] }`のように明示する。`--font`系"
+"`@font-face`の`url()`で参照している場合は、`Sghtmltopdf.configure { |c| c."
+"allow_path += [\"/usr/share/fonts\"] }`のように明示する。`--font`系"
 "(`gothic_font`など)で渡すフォントはこの制限を受けない"
 msgstr ""
 "Range of local file references: on Rails the `--allow-path` default "
@@ -11131,8 +11166,8 @@ msgstr "Including a chart drawn on the client with something like Chart.js"
 
 #: src/appendix/limitations.md:13
 msgid ""
-"JSでページ番号やヘッダーを差し込む(→ [プレースホルダ](../usage/cli/"
-"reference.md#ヘッダーフッター)を使ってください)"
+"JSでページ番号やヘッダーを差し込む(→ [プレースホルダ](../usage/cli/reference."
+"md#ヘッダーフッター)を使ってください)"
 msgstr ""
 "Injecting page numbers or headers with JavaScript; use the [placeholders](../"
 "usage/cli/reference.md#headers-and-footers) instead"
@@ -11336,11 +11371,11 @@ msgstr "How whitespace is treated"
 
 #: src/appendix/limitations.md:64
 msgid ""
-"畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 "
-"`&nbsp;`(U+00A0)やthin space(U+2009)などは畳み込まれない普通の文字として、 "
-"フォント本来の字幅で描かれます。改行してよい位置はUAX #14の行分割クラスに従"
-"い、 `&nbsp;`・narrow no-break space・figure space・word joinerの前後では改行"
-"しません (`word-break: break-all`を指定した場合も同様です)。"
+"畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 `&nbsp;"
+"`(U+00A0)やthin space(U+2009)などは畳み込まれない普通の文字として、 フォント"
+"本来の字幅で描かれます。改行してよい位置はUAX #14の行分割クラスに従い、 "
+"`&nbsp;`・narrow no-break space・figure space・word joinerの前後では改行しま"
+"せん (`word-break: break-all`を指定した場合も同様です)。"
 msgstr ""
 "Only the whitespace CSS Text 3 defines as such — space, tab and newline — is "
 "collapsed. `&nbsp;` (U+00A0), thin space (U+2009) and the like are ordinary "
@@ -11601,8 +11636,8 @@ msgstr ""
 #~ msgid ""
 #~ "素の`stylesheet_link_tag`/`image_tag`も、アセットが`public/`配下へ"
 #~ "precompileされていればそのまま動きます。 PDFのレンダリングはHTTPサーバを介"
-#~ "さないので、`/assets/…`のようなURLは`--base-url`(Railsでの既定は"
-#~ "`Rails.root/public`)を基準にローカルファイルとして解決される。"
+#~ "さないので、`/assets/…`のようなURLは`--base-url`(Railsでの既定は`Rails."
+#~ "root/public`)を基準にローカルファイルとして解決される。"
 #~ msgstr ""
 #~ "A plain `stylesheet_link_tag` or `image_tag` works as it is, as long as "
 #~ "the assets have been precompiled into `public/`. Rendering does not go "
@@ -11710,11 +11745,11 @@ msgstr ""
 #~ msgstr "Use `top`, `right`, `bottom`, and `left` individually"
 
 #~ msgid ""
-#~ "`:last-child`・`:nth-last-child`・`:last-of-type`・`:nth-last-of-type`・"
-#~ "`:only-child`・`:only-of-type`・`:empty`"
+#~ "`:last-child`・`:nth-last-child`・`:last-of-type`・`:nth-last-of-type`・`:"
+#~ "only-child`・`:only-of-type`・`:empty`"
 #~ msgstr ""
-#~ "`:last-child`, `:nth-last-child`, `:last-of-type`, `:nth-last-of-type`, "
-#~ "`:only-child`, `:only-of-type`, and `:empty`"
+#~ "`:last-child`, `:nth-last-child`, `:last-of-type`, `:nth-last-of-type`, `:"
+#~ "only-child`, `:only-of-type`, and `:empty`"
 
 #~ msgid "常に非マッチになる(親の子リストが完結するまで判定できないため)"
 #~ msgstr ""

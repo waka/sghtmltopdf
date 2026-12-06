@@ -8,6 +8,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- New entries go in changelog.d/ as one file per change, not here (see changelog.d/README.md).
      `cargo xtask changelog release <version>` moves them into this file when releasing. -->
 
+## 0.8.1 - 2026-12-06
+
+### Added
+
+- The HTTP server accepts a `multipart/form-data` request on `POST /pdf`, so a document can be sent together with the style sheets, images and fonts it refers to, without inlining them or opening local file access. The form follows Gotenberg's: every file is a part named `files` (the folder part of its name is dropped, so the HTML refers to `logo.png`, not `assets/logo.png`), the file named `index.html` is the document, and `header.html`, `footer.html` and `cover.html` are the page header, footer and cover (`--header-html`, `--footer-html`, `--cover`), and `user-style-sheet.css` is the user-origin style sheet (`--user-style-sheet`: stronger than the built-in styles, weaker than the document's own CSS). A part without a file name is an option, with the name and the allow list of the query keys; the query still works beside it, and `?stream=1` too. The files are written into a directory made for the request, which is the base directory and the only place the request may read, plus the server's `--allow-path` directories when local file access is enabled (`../` and absolute paths are refused as on the CLI), and it is removed when the request ends. A file name that is empty, `..`, a Windows device name or contains `<>:"|?*`, a name sent twice (also differing only in case), a file outside a part named `files` and a missing or empty `index.html` are `400`, and a `multipart/*` type other than `form-data` is `415`. When the server cannot store the files (no writable temporary directory, no space left), the response is `500` and the reason is written to standard error. `--max-body-size` applies to the whole request, so raise it when sending images or fonts. A body with another `Content-Type` is still the HTML itself. ZIP archives are not accepted yet.
+
+### Changed
+
+- The official Docker image is now based on Debian 13 (`debian:trixie-slim`) instead of Debian 12
+  (bookworm) (#170). The bundled fonts are unchanged. If you build your own image on top of it, install
+  packages from the trixie repositories.
+- A table without a `width` is now as wide as its content needs, up to the width of its containing block, instead of always filling it (#184, CSS 2.1 §17.5.2.2). This is how browsers lay it out, and it lets `margin-left: auto` right-align the table and `margin: 0 auto` centre it. Existing documents whose tables have no width and used to fill the page now come out narrower: add `width: 100%` to the table to keep the old look. `table-layout: fixed` and tables with a percentage `<col>` width still fill the containing block.
+- The HTTP server writes its own failures to standard error: a `500` or a `504` (a render failure, a conversion over `--timeout`, a request that waited in the queue longer than `--timeout`) is one line, `error: <status> <message>`, where the message is the text the client got folded onto a single line, so a request cannot forge a line of the log. Before, a failed request answered the client and left nothing for the operator. A `4xx` is the client's doing and a `503` for a full queue is load shedding, so neither is logged.
+
+### Fixed
+
+- Text in `display: table-cell`, `table-row` and `table-caption` elements outside any table is no
+  longer silently dropped (#178). Consecutive ones are wrapped in an anonymous table, as CSS 2.1
+  §17.2.1 describes, so neighbouring cells sit side by side. This also draws the rows of a `<table>`
+  styled `display: block`, which were dropped too.
+- Table cells now have the browsers' default `padding: 1px` on `td` and `th` (HTML Standard, Rendering, 15.3.8). Text no longer touches the cell borders and rows are as tall as in browsers when the page sets no padding itself (#183). `cellpadding` and author CSS still override it.
+- A line can now break after a hyphen or a dash, as in Chrome, so a hyphenated code such as
+  `PB-GL-0050` wraps as `PB-`/`GL-`/`0050` instead of staying one word. Without that it held
+  its table column open at its full width and squeezed the other columns. No break comes
+  before closing punctuation, a full stop or a comma, or where a hyphen reads as a minus
+  sign (`-5`, `$-1`), and an em dash allows a break on both sides.
+- A grid or flex item no longer lets its children's margins escape it, so the content after
+  the container no longer overlaps the item's last child. The item was measured with the
+  margins of its first and last children taken out of it but laid out with them inside, so
+  it came out shorter than its content. The same rule now applies to the other boxes that
+  establish their own formatting context (floats, absolutely positioned boxes,
+  `inline-block`, table cells and captions, and `overflow` other than `visible`): their
+  backgrounds cover their children's margins, and an empty one keeps both of its own margins.
+- Rails `show_as_html` responses now declare the rendered HTML's character encoding in `Content-Type`, preventing Japanese and other non-ASCII text from being misdecoded when the HTML has no charset declaration.
+- A top margin that meets an unforced page break is truncated, as CSS Fragmentation 3
+  section 5.2 says and Chrome does, so a block that did not fit at the bottom of a page starts
+  at the very top of the next one instead of its margin below it. A margin after a forced
+  break (`break-before`/`break-after: always`) and at the top of the first page is kept. A
+  container whose own top margin, border and padding do not fit in what is left of the page
+  starts on the next page rather than leaving its top border behind.
+
 ## 0.8.0 - 2026-11-15
 
 ### Added
