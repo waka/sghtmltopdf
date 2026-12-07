@@ -510,7 +510,9 @@ fn place_box(
     state: &mut PaginationState<'_>,
     cursor: &mut f32,
 ) {
-    let height = b.layout.margin_box_height();
+    // A bottom margin that would overflow the page is truncated at the break, so it does not
+    // count towards whether the box fits.
+    let height = b.layout.margin_box_height() - b.layout.margin.bottom;
     let has_forced_break_inside = subtree_requires_child_walk(b);
     let orphans = b.fragmentation.orphans as usize;
     let widows = b.fragmentation.widows as usize;
