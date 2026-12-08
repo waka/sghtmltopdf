@@ -8,7 +8,7 @@ use std::rc::Rc;
 use super::{
     append_user_stylesheets, apply_content_options, apply_page_rule_settings_override,
     build_page_overlays, build_toc_pages, check_deadline, checked_page_count_add,
-    collect_bookmarks, collect_headings, ensure_default_font, load_explicit_fonts, overlay_fetcher,
+    collect_bookmarks, collect_headings, ensure_default_font, load_explicit_fonts,
     page_rules_with_extra, record_streaming_headings, register_generic_fonts,
     render_standalone_document, warn_unresolved_font_families, Engine, EngineError, OverlayCache,
     PageNumberPlan, TocHeading,
@@ -836,8 +836,7 @@ impl<S: Sink> Engine<S> {
                     &state.page_settings,
                     page_number,
                     None,
-                    &overlay_fetcher(),
-                    &DocumentImageCache::new(),
+                    options.allow_remote_assets,
                     &mut state.overlay_cache,
                     options.content.load_images,
                 );
@@ -963,8 +962,7 @@ impl<S: Sink> Engine<S> {
                             &page_settings,
                             page_number,
                             None,
-                            &overlay_fetcher(),
-                            &DocumentImageCache::new(),
+                            self.options.allow_remote_assets,
                             &mut overlay_cache,
                             self.options.content.load_images,
                         );
@@ -1035,8 +1033,7 @@ impl<S: Sink> Engine<S> {
                         &page_settings,
                         page,
                         Some(total),
-                        &overlay_fetcher(),
-                        &DocumentImageCache::new(),
+                        self.options.allow_remote_assets,
                         &mut overlay_cache,
                         self.options.content.load_images,
                     );
