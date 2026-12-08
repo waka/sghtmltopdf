@@ -41,7 +41,7 @@
       "alloc_bytes": 71189208,
       "peak_live_bytes": 25002214,
       "pages": 7,
-      "pdf_bytes": 72634
+      "pdf_bytes": 72647
     },
     {
       "name": "engine/batch/grid",
@@ -101,7 +101,7 @@
       "alloc_bytes": 40449007,
       "peak_live_bytes": 25018322,
       "pages": 11,
-      "pdf_bytes": 47655
+      "pdf_bytes": 47627
     },
     {
       "name": "engine/batch/style_engine",
@@ -131,7 +131,7 @@
       "alloc_bytes": 45102111,
       "peak_live_bytes": 24849355,
       "pages": 5,
-      "pdf_bytes": 87751
+      "pdf_bytes": 87745
     },
     {
       "name": "engine/batch/real_receipt",
@@ -201,7 +201,7 @@
       "alloc_bytes": 72055776,
       "peak_live_bytes": 24357832,
       "pages": 7,
-      "pdf_bytes": 72619
+      "pdf_bytes": 72632
     },
     {
       "name": "engine/streaming/grid",
@@ -251,7 +251,7 @@
       "alloc_bytes": 39406047,
       "peak_live_bytes": 23999971,
       "pages": 11,
-      "pdf_bytes": 47653
+      "pdf_bytes": 47622
     },
     {
       "name": "engine/streaming/style_engine",
@@ -281,7 +281,7 @@
       "alloc_bytes": 44197336,
       "peak_live_bytes": 24429122,
       "pages": 5,
-      "pdf_bytes": 87751
+      "pdf_bytes": 87745
     },
     {
       "name": "engine/streaming/real_invoice",
