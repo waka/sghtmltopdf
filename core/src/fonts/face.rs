@@ -6,6 +6,7 @@
 //! `<base href>` and for local/remote access control. `src: local(...)` is resolved from
 //! [`super::system::SystemFonts`] by full name or PostScript name.
 
+use std::hash::{DefaultHasher, Hasher};
 use std::path::PathBuf;
 
 use cssparser::UnicodeRange;
@@ -86,13 +87,40 @@ pub(super) struct FontFaceKey {
 
 /// Where one `src` entry comes from. A relative path means a different file when the
 /// document's base directory differs, so the directory is part of it.
+///
+/// A `data:` URI is the font itself and can run to megabytes, and the keys live as long as
+/// the collection, so only a [`Digest`] of it is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum SourceKey {
     Local(String),
-    Path { base_dir: PathBuf, path: String },
+    Path {
+        base_dir: PathBuf,
+        path: String,
+    },
     Remote(String),
-    Data(String),
-    Unresolved(String),
+    /// The digest of the decoded bytes.
+    Data(Digest),
+    /// The digest of the reference as written: one that does not resolve can be a broken
+    /// `data:` URI, as large as a good one.
+    Unresolved(Digest),
+}
+
+/// A 64-bit hash of some bytes, with their length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Digest {
+    hash: u64,
+    len: usize,
+}
+
+impl Digest {
+    fn of(bytes: &[u8]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        hasher.write(bytes);
+        Self {
+            hash: hasher.finish(),
+            len: bytes.len(),
+        }
+    }
 }
 
 impl FontFaceKey {
@@ -108,8 +136,8 @@ impl FontFaceKey {
                         path,
                     },
                     Some(ImgSrc::RemoteUrl(url)) => SourceKey::Remote(url),
-                    Some(ImgSrc::DataUri { .. }) => SourceKey::Data(raw.clone()),
-                    None => SourceKey::Unresolved(raw.clone()),
+                    Some(ImgSrc::DataUri { bytes, .. }) => SourceKey::Data(Digest::of(&bytes)),
+                    None => SourceKey::Unresolved(Digest::of(raw.as_bytes())),
                 },
             })
             .collect();
@@ -460,6 +488,44 @@ mod tests {
         );
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// #173: the keys stay for the whole conversion, so one must not keep a copy of a
+    /// `data:` URI, which holds the whole font. A broken one resolves to nothing but is just
+    /// as large, and its rule can still load through a later `src` entry.
+    #[test]
+    fn the_key_of_a_face_does_not_keep_a_copy_of_its_data_uri() {
+        let good = data_uri("DejaVuSans.ttf");
+        let broken = format!("data:font/ttf;base64,{}", "!".repeat(good.len()));
+        for uri in [good, broken] {
+            assert!(uri.len() > 100_000, "premise: a large data URI");
+            let rules = rule("Brand", vec![FontFaceSource::Url(uri)]);
+            let key = FontFaceKey::new(&rules, &fetcher());
+            // Everything the key holds shows in its `Debug` output.
+            assert!(format!("{key:?}").len() < 500);
+        }
+    }
+
+    /// Keeping only a digest must still tell the data apart: the same data is one face, and
+    /// other data of the same length is another.
+    #[test]
+    fn data_uri_faces_are_the_same_only_when_their_data_is() {
+        use base64::Engine;
+
+        let mut bytes = std::fs::read(Path::new(DEJAVU_PATH).join("DejaVuSans.ttf")).unwrap();
+        let face = |bytes: &[u8]| {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let url = FontFaceSource::Url(format!("data:font/ttf;base64,{encoded}"));
+            [rule("Brand", vec![url])]
+        };
+        let original = face(&bytes);
+        *bytes.last_mut().unwrap() ^= 1;
+        let changed = face(&bytes);
+
+        let mut fonts = FontCollection::new(Vec::new());
+        assert_eq!(load_into(&mut fonts, &original, &fetcher()), 1);
+        assert_eq!(load_into(&mut fonts, &original, &fetcher()), 1);
+        assert_eq!(load_into(&mut fonts, &changed, &fetcher()), 2);
     }
 
     /// Only faces from earlier calls are skipped, so one document's own rules load as they

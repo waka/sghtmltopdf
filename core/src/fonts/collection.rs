@@ -18,8 +18,14 @@ use super::font::Font;
 /// never changes once it is registered. The PDF writer relies on this. It names a font in a
 /// page's resources by index and allocates the font's objects once, so a font added while a
 /// later document is read can be used from that point on without touching the pages already
-/// written. Selection also treats the order as the order of precedence, so a face added
-/// later never takes over from an earlier one with the same family, weight and style.
+/// written.
+///
+/// Selection also treats the order as the order of precedence, so a face added later never
+/// takes over from an earlier one with the same family, weight and style. It has no notion
+/// of documents. That is not enough once several are joined into one PDF (#173), where CSS
+/// is per document: if two declare `Brand` from different files, the second one's text
+/// would be drawn with the first one's face. Selection will then have to be limited to the
+/// faces the current document declared, plus those of `--font` and the system.
 pub struct FontCollection {
     fonts: Vec<Font>,
     /// The `@font-face` rules loaded so far ([`super::load_new_font_faces`]), so that a rule
