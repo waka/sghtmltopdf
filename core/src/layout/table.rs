@@ -639,23 +639,42 @@ fn compute_column_widths(
     }
 
     let min_content = min_content();
-    // A cell with a length `width` contributes that width (never less than its min-content
-    // width) to its column's natural width in place of its content's natural width, so a long
-    // text in a `width: 100px` cell wraps there instead of widening the column.
+    // A column with a length `width` is constrained, as in Chrome: its natural width is the
+    // largest length asked for in it (never below min-content), so a long text in a
+    // `width: 100px` cell wraps there, and the content of its cells without a `width` only
+    // counts through the column's min-content width.
     clear_word_width_cache();
-    let natural = column_widths_by(grid, column_count, |cell| {
-        match cell_length_width(cell, styles) {
-            Some(width) => width.max(min_cell_width(cell, styles, fonts)),
-            None => natural_cell_width(cell, styles, fonts),
-        }
-    });
+    let lengths = column_length_widths(grid, styles, fonts, column_count);
     clear_word_width_cache();
-    let natural: Vec<f32> = natural
-        .iter()
-        .zip(&min_content)
-        .map(|(natural, min)| natural.max(*min))
+    let natural: Vec<f32> = (0..column_count)
+        .map(|i| match (specified[i], lengths[i]) {
+            (SpecifiedWidth::Length, Some(length)) => length.max(min_content[i]),
+            _ => natural[i].max(min_content[i]),
+        })
         .collect();
     distribute_with_cell_widths(&min_content, &natural, &specified, containing_width)
+}
+
+/// Per column, the largest border-box width the length `width` of its single-column cells
+/// asks for (each never below that cell's min-content width), or `None` if no cell has one.
+fn column_length_widths(
+    grid: &[Vec<GridCell<'_>>],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    column_count: usize,
+) -> Vec<Option<f32>> {
+    let mut widths = vec![None; column_count];
+    for gc in grid.iter().flatten() {
+        if gc.col_end - gc.col_start != 1 {
+            continue;
+        }
+        if let Some(width) = cell_length_width(gc.cell, styles) {
+            let width = width.max(min_cell_width(gc.cell, styles, fonts));
+            let column: &mut Option<f32> = &mut widths[gc.col_start];
+            *column = Some(column.map_or(width, |w| w.max(width)));
+        }
+    }
+    widths
 }
 
 /// How a column's width is specified by the `width` of its single-column cells.
@@ -1269,9 +1288,9 @@ pub(super) fn fills_containing_block(table: &TableBox) -> bool {
 /// The columns are measured as `layout_table` sizes them, one width per column (the widest
 /// cell in it, colspan handled as in `column_widths_by`), not per row: the widest row alone
 /// would be too narrow whenever the wide cells sit in different columns on different rows. At
-/// max-content a `<col>` width in px fixes its column, as it does in the layout. At
-/// min-content it does not: the layout scales hinted columns down when they do not fit, so
-/// the hint is no floor. (A percentage `<col>` width cannot be resolved here; see
+/// max-content a `<col>` width in px fixes its column, as it does in the layout, and so does a
+/// length `width` on a cell, as in [`compute_column_widths`]. At min-content they do not: the
+/// layout scales such columns down when they do not fit, so the width is no floor. (A percentage `<col>` width cannot be resolved here; see
 /// [`fills_containing_block`].)
 fn table_content_width(
     b: &LayoutBox,
@@ -1291,9 +1310,23 @@ fn table_content_width(
         } else {
             style.border_spacing_horizontal.0
         };
-        let widths = column_widths_by(&grid, column_count, |cell| {
+        let mut widths = column_widths_by(&grid, column_count, |cell| {
             cell_content_width(cell, styles, fonts, basis)
         });
+        if basis == Basis::Max {
+            let specified = column_specified_widths(&grid, styles, column_count);
+            if specified.contains(&SpecifiedWidth::Length) {
+                let lengths = column_length_widths(&grid, styles, fonts, column_count);
+                let min_content = column_widths_by(&grid, column_count, |cell| {
+                    min_cell_width(cell, styles, fonts)
+                });
+                for i in 0..column_count {
+                    if let (SpecifiedWidth::Length, Some(length)) = (specified[i], lengths[i]) {
+                        widths[i] = length.max(min_content[i]);
+                    }
+                }
+            }
+        }
         let sum: f32 = widths
             .iter()
             .enumerate()

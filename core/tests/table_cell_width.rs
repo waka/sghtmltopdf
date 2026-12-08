@@ -71,6 +71,25 @@ fn widths(table_style: &str, cells: &[(&str, &str)]) -> Vec<f32> {
     )
 }
 
+/// The first-row cell widths of a table, 400px wide, with one row per entry of `rows` and
+/// one cell per `(style, text)`.
+fn rows_widths(table_style: &str, rows: &[&[(&str, &str)]]) -> Vec<f32> {
+    let rows: String = rows
+        .iter()
+        .map(|cells| {
+            let row: String = cells
+                .iter()
+                .map(|(style, text)| format!(r#"<td style="{style}">{text}</td>"#))
+                .collect();
+            format!("<tr>{row}</tr>")
+        })
+        .collect();
+    first_row_cell_widths(
+        &format!(r#"<div class="w"><table style="{table_style}">{rows}</table></div>"#),
+        CSS,
+    )
+}
+
 fn assert_widths(actual: &[f32], expected: &[f32]) {
     assert_eq!(actual.len(), expected.len(), "{actual:?}");
     for (a, e) in actual.iter().zip(expected) {
@@ -173,5 +192,85 @@ fn padding_and_border_box_count_as_for_any_box() {
             ],
         ),
         &[100.0, 300.0],
+    );
+}
+
+#[test]
+fn cells_without_a_width_do_not_widen_a_length_column() {
+    assert_widths(
+        &rows_widths(
+            "",
+            &[
+                &[("width: 100px", "A1"), ("", "B1")],
+                &[("", "lorem ipsum dolor sit"), ("", "x")],
+            ],
+        ),
+        &[100.0, 300.0],
+    );
+    assert_widths(
+        &rows_widths(
+            "",
+            &[
+                &[("width: 100px", "A1"), ("", "B1"), ("", "C1")],
+                &[
+                    ("", "lorem ipsum dolor sit amet"),
+                    ("", "x"),
+                    ("", "lorem ipsum"),
+                ],
+            ],
+        ),
+        &[100.0, 52.55, 247.45],
+    );
+    // Below the column's min-content width, the longest word sets the width.
+    assert_widths(
+        &rows_widths(
+            "",
+            &[
+                &[("width: 50px", "A1"), ("", "B1")],
+                &[
+                    ("", "lorem ipsum dolor sit amet consectetur adipiscing"),
+                    ("", "x"),
+                ],
+            ],
+        ),
+        &[82.95, 317.05],
+    );
+    assert_widths(
+        &rows_widths(
+            "",
+            &[
+                &[("width: 50px", "A1"), ("", "B1")],
+                &[("", "Supercalifragilistic"), ("", "x")],
+            ],
+        ),
+        &[128.95, 271.05],
+    );
+}
+
+#[test]
+fn the_largest_length_in_a_column_wins() {
+    assert_widths(
+        &rows_widths(
+            "",
+            &[
+                &[("width: 80px", "A1"), ("", "B1")],
+                &[("width: 120px", "A2"), ("", "lorem ipsum dolor sit amet")],
+            ],
+        ),
+        &[120.0, 280.0],
+    );
+}
+
+#[test]
+fn a_shrink_to_fit_table_sizes_a_length_column_by_its_width() {
+    assert_widths(
+        &rows_widths(
+            "width: auto",
+            &[
+                &[("width: 100px", "A1"), ("", "B1")],
+                &[("", "lorem ipsum dolor sit amet"), ("", "x")],
+            ],
+        ),
+        &[100.0, 18.52],
     );
 }
