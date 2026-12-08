@@ -562,6 +562,7 @@ fn place_box(
                     let top = margin_box_top(child);
                     (top, top + child.layout.margin_box_height())
                 },
+                |child: &LaidOutBox| child.layout.margin.bottom,
                 |child, ph, ps, c| {
                     place_box(child, ph, ps, c);
                 },
@@ -603,6 +604,7 @@ fn place_box(
                 // A line has no concept of a float.
                 |_line: &LineBox| false,
                 |line: &LineBox| (line.rect.y, line.rect.y + line.rect.height),
+                |_line: &LineBox| 0.0,
                 |line, ph, ps, c| {
                     place_line(line, ph, ps, c);
                 },
@@ -631,6 +633,7 @@ fn place_box(
                 |_bands: &[FlexBand], _i| None,
                 |_band: &FlexBand| false,
                 |band: &FlexBand| (band.top, band.bottom),
+                |_band: &FlexBand| 0.0,
                 |band, ph, ps, c| {
                     place_flex_band(band, ph, ps, c);
                 },
@@ -703,10 +706,11 @@ fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) ->
 /// piece (with the siblings it avoids a break with). A box that is not split (an image, a flex
 /// container, one with `break-inside: avoid` that fits a page) counts whole.
 fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
-    let bottom = margin_box_top(b) + b.layout.margin_box_height();
-    if b.fragmentation.break_inside == BreakInside::Avoid
-        && b.layout.margin_box_height() <= page_height
-    {
+    // The bottom margin is truncated at a break, so it counts towards neither the bottom nor
+    // whether the box fits a page (see `place_box`).
+    let height = b.layout.margin_box_height() - b.layout.margin.bottom;
+    let bottom = margin_box_top(b) + height;
+    if b.fragmentation.break_inside == BreakInside::Avoid && height <= page_height {
         return bottom;
     }
     match &b.content {
@@ -925,6 +929,7 @@ fn place_split<T>(
     keep_with_next: impl Fn(&[T], usize) -> Option<f32>,
     is_float: impl Fn(&T) -> bool,
     item_extent: impl Fn(&T) -> (f32, f32),
+    trailing_margin: impl Fn(&T) -> f32,
     place_one: impl Fn(&mut T, f32, &mut PaginationState<'_>, &mut f32),
 ) {
     // When not even the container's own top margin, border and padding fit in what is left
@@ -1060,7 +1065,7 @@ fn place_split<T>(
             // break would gain nothing) or the two do not fit on a page together either.
             if let Some(keep_bottom) = keep_bottom {
                 let (top, bottom) = item_extent(item);
-                if bottom - shift_reference <= page_height
+                if bottom - trailing_margin(item) - shift_reference <= page_height
                     && keep_bottom - shift_reference > page_height
                     && keep_bottom - top <= page_height
                     && current_page_has_content(state)

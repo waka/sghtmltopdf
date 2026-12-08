@@ -30,13 +30,13 @@ fn find_box(b: &LaidOutBox, node: NodeId) -> Option<&LaidOutBox> {
     }
 }
 
-/// The page an element landed on and the in-page Y of its border box.
 fn zero_margin_settings() -> PageSettings {
     let mut settings = PageSettings::default();
     settings.margin = Default::default();
     settings
 }
 
+/// The page an element landed on and the in-page Y of its border box.
 fn border_top_of(class: &str, html_src: &str, css: &str) -> (usize, f32) {
     let dom = html::parse(html_src.as_bytes());
     let ua = user_agent_stylesheet();
@@ -49,10 +49,12 @@ fn border_top_of(class: &str, html_src: &str, css: &str) -> (usize, f32) {
         .iter()
         .enumerate()
         .find_map(|(i, page)| {
-            page.boxes
-                .iter()
-                .find_map(|b| find_box(b, node))
-                .map(|b| (i, b.layout.content.y))
+            page.boxes.iter().find_map(|b| find_box(b, node)).map(|b| {
+                (
+                    i,
+                    b.layout.content.y - b.layout.padding.top - b.layout.border.top,
+                )
+            })
         })
         .expect("a page holds .b")
 }
@@ -93,4 +95,44 @@ fn a_box_whose_border_box_overflows_still_moves_to_the_next_page() {
     let (page, top) = border_top_of("b", HTML, &css(131.0));
     assert_eq!(page, 1);
     assert!(top.abs() < 0.01, "got {top}");
+}
+
+/// `.h` keeps with `.b`; `.a` leaves `.h` (30px) and a 130px `.b` exactly the room left.
+fn keep_with_next_css(b_height: f32) -> String {
+    let filler = page_height() - 160.0;
+    format!(
+        "body {{ margin: 0; }} .a {{ height: {filler}px; }} \
+         .h {{ height: 30px; break-after: avoid; }} \
+         .b {{ height: {b_height}px; margin-bottom: 20px; break-inside: avoid; }} \
+         .c {{ height: 50px; }}"
+    )
+}
+
+const KEEP_HTML: &str =
+    r#"<div class="a"></div><div class="h"></div><div class="b"></div><div class="c"></div>"#;
+
+#[test]
+fn a_keep_with_next_pair_whose_last_bottom_margin_overflows_stays_on_the_page() {
+    let (h_page, h_top) = border_top_of("h", KEEP_HTML, &keep_with_next_css(130.0));
+    let (b_page, b_top) = border_top_of("b", KEEP_HTML, &keep_with_next_css(130.0));
+    assert_eq!(h_page, 0);
+    assert_eq!(b_page, 0);
+    assert!(
+        (h_top - (page_height() - 160.0)).abs() < 0.01,
+        "got {h_top}"
+    );
+    assert!(
+        (b_top - (page_height() - 130.0)).abs() < 0.01,
+        "got {b_top}"
+    );
+}
+
+#[test]
+fn a_keep_with_next_pair_whose_border_boxes_overflow_still_moves_together() {
+    let (h_page, h_top) = border_top_of("h", KEEP_HTML, &keep_with_next_css(131.0));
+    let (b_page, b_top) = border_top_of("b", KEEP_HTML, &keep_with_next_css(131.0));
+    assert_eq!(h_page, 1);
+    assert_eq!(b_page, 1);
+    assert!(h_top.abs() < 0.01, "got {h_top}");
+    assert!((b_top - 30.0).abs() < 0.01, "got {b_top}");
 }
