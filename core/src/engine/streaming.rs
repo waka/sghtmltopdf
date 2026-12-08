@@ -9,9 +9,9 @@ use super::{
     append_user_stylesheets, apply_content_options, apply_page_rule_settings_override,
     build_page_overlays, build_toc_pages, check_deadline, checked_page_count_add,
     collect_bookmarks, collect_headings, ensure_default_font, load_explicit_fonts,
-    page_rules_with_extra, record_streaming_headings, register_generic_fonts,
-    render_standalone_document, warn_unresolved_font_families, Engine, EngineError, OverlayCache,
-    PageNumberPlan, TocHeading,
+    load_overlay_font_faces, page_rules_with_extra, record_streaming_headings,
+    register_generic_fonts, render_standalone_document, warn_unresolved_font_families, Engine,
+    EngineError, OverlayCache, PageNumberPlan, TocHeading,
 };
 use crate::fonts::{
     ensure_cjk_fallback_font, load_font_faces, warn_uncovered_chars, FontCollection, SystemFonts,
@@ -332,6 +332,14 @@ impl<S: Sink> Engine<S> {
         if had_no_fonts {
             ensure_cjk_fallback_font(&mut fonts, &system_fonts);
         }
+        let overlay_cache = OverlayCache::default();
+        load_overlay_font_faces(
+            &self.options.header_footer_html,
+            self.options.allow_remote_assets,
+            &system_fonts,
+            &overlay_cache.stylesheets,
+            &mut fonts,
+        );
 
         // The CSS counters and quote depth are state depending on document order, so the same
         // state is carried consistently from <html> through each top-level element directly
@@ -497,7 +505,7 @@ impl<S: Sink> Engine<S> {
             table_run: Vec::new(),
             finished_runs: Vec::new(),
             page_settings,
-            overlay_cache: OverlayCache::default(),
+            overlay_cache,
             warned_font_families: Vec::new(),
             warned_uncovered_chars: HashSet::new(),
             warned_unplaced_fixed: false,

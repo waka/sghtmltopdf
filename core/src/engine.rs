@@ -419,6 +419,33 @@ pub(crate) fn overlay_fetcher(allow_remote_assets: bool) -> ImageFetcher {
     ImageFetcher::new(PathBuf::from("."), allow_remote_assets).with_local_access(false, Vec::new())
 }
 
+/// Register the `@font-face` rules declared by the header/footer HTML (inline `<style>` or
+/// `<link>` stylesheets) in the document's fonts. The PDF writer fixes its font set before
+/// the first page, so this has to run once up front rather than while an overlay is laid
+/// out. The families are visible to the whole document, as the body's own are.
+pub(crate) fn load_overlay_font_faces(
+    html: &HeaderFooterHtml,
+    allow_remote_assets: bool,
+    system_fonts: &SystemFonts,
+    cache: &DocumentImageCache,
+    fonts: &mut FontCollection,
+) {
+    let fetcher = overlay_fetcher(allow_remote_assets);
+    for template in [&html.header, &html.footer].into_iter().flatten() {
+        let dom = crate::html::parse(template.as_bytes());
+        let author = extract_author_stylesheet(&dom, &fetcher, cache);
+        for loaded in load_font_faces(&author.font_faces, &fetcher, system_fonts) {
+            fonts.push_font_face(
+                loaded.family,
+                Some(loaded.weight),
+                Some(loaded.style),
+                loaded.unicode_range,
+                loaded.font,
+            );
+        }
+    }
+}
+
 /// Keep decoded images alive across page-dependent overlay layouts so PDF
 /// resource identities remain stable and repeated logos are embedded only once.
 #[derive(Default)]
@@ -1382,6 +1409,14 @@ impl<S: Sink> Engine<S> {
         // order of the faces easier to read.
         load_fonts_for_uncovered_chars(&mut fonts, &dom, &styles, &system_fonts);
         ensure_default_font(&mut fonts, &system_fonts)?;
+        let mut overlay_cache = OverlayCache::default();
+        load_overlay_font_faces(
+            &options.header_footer_html,
+            options.allow_remote_assets,
+            &system_fonts,
+            &overlay_cache.stylesheets,
+            &mut fonts,
+        );
         // Warn if any character remains undrawable even after topping up.
         warn_uncovered_chars(&fonts, &dom, &styles, &mut HashSet::new());
 
@@ -1532,7 +1567,6 @@ impl<S: Sink> Engine<S> {
         // body's, so the body's bookmarks are registered only after them.
         writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
 
-        let mut overlay_cache = OverlayCache::default();
         for (index, page) in pages.iter().enumerate() {
             check_deadline(options.deadline)?;
             let page_number = numbering.displayed_body_page(index)?;
