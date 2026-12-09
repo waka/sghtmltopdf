@@ -35,8 +35,9 @@ use crate::layout::{
     LaidOutBox, LaidOutContent, PageSettings, Rect,
 };
 use crate::pdf::{
-    anchor_destination_name, collect_tag_roles, Bookmark, ImageAssetCache, LinkSettings,
-    PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
+    anchor_destination_name, collect_tag_roles, Bookmark, DestinationScope, ImageAssetCache,
+    LinkSettings, PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter,
+    SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -1481,7 +1482,8 @@ impl<S: Sink> Engine<S> {
             sink,
             page_rules.clone(),
             LinkSettings {
-                anchor_names: anchor_names.clone(),
+                // Each document brings its own anchors (`begin_document`, below).
+                anchor_names: HashMap::new(),
                 base_href: base_href.clone(),
                 external: options.content.external_links,
                 internal: options.content.internal_links,
@@ -1498,7 +1500,11 @@ impl<S: Sink> Engine<S> {
         let empty_styles: HashMap<NodeId, Rc<ComputedStyle>> = HashMap::new();
         let empty_images: HashMap<NodeId, Rc<PreparedImage>> = HashMap::new();
 
-        writer.replace_anchor_names(HashMap::new());
+        // The cover and the TOC are separate documents with no anchors of their own that
+        // anything links to, and whose `NodeId`s would collide with the body's. They are in
+        // the first scope, as they always were: their `#id` links go to the body's
+        // destinations.
+        writer.begin_document(DestinationScope::FIRST, HashMap::new());
         for page in &cover_pages {
             // A page with no number: no margin boxes and no header/footer.
             writer.set_next_page_role(PageRole::Cover);
@@ -1516,7 +1522,7 @@ impl<S: Sink> Engine<S> {
                 .map_err(EngineError::Io)?;
         }
 
-        writer.replace_anchor_names(anchor_names);
+        writer.begin_document(DestinationScope::FIRST, anchor_names);
         // The cover and the TOC are separate documents whose `NodeId`s would collide with the
         // body's, so the body's bookmarks are registered only after them.
         writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
