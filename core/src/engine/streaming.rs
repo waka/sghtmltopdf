@@ -14,7 +14,8 @@ use super::{
     PageNumberPlan, TocHeading,
 };
 use crate::fonts::{
-    ensure_cjk_fallback_font, load_font_faces, warn_uncovered_chars, FontCollection, SystemFonts,
+    ensure_cjk_fallback_font, load_new_font_faces, warn_uncovered_chars, FontCollection,
+    SystemFonts,
 };
 use crate::html::{
     collect_anchor_targets, collect_anchor_targets_in_subtree, find_base_href,
@@ -310,15 +311,7 @@ impl<S: Sink> Engine<S> {
         let mut fonts = FontCollection::new(load_explicit_fonts(&self.options.fonts)?);
 
         register_generic_fonts(&mut fonts, &self.options.generic_fonts)?;
-        for loaded in load_font_faces(&author.font_faces, &css_fetcher, &system_fonts) {
-            fonts.push_font_face(
-                loaded.family,
-                Some(loaded.weight),
-                Some(loaded.style),
-                loaded.unicode_range,
-                loaded.font,
-            );
-        }
+        load_new_font_faces(&author.font_faces, &css_fetcher, &system_fonts, &mut fonts);
         // `load_missing_system_fonts` and `load_fonts_for_uncovered_chars` need the whole
         // document's styles (and characters), which genuine streaming never holds at once, so
         // they are not called here.

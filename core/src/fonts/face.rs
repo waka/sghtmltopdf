@@ -6,11 +6,15 @@
 //! `<base href>` and for local/remote access control. `src: local(...)` is resolved from
 //! [`super::system::SystemFonts`] by full name or PostScript name.
 
+use std::hash::{DefaultHasher, Hasher};
+use std::path::{Path, PathBuf};
+
 use cssparser::UnicodeRange;
 
-use crate::img::ImageFetcher;
+use crate::img::{ImageFetcher, ImgSrc};
 use crate::style::{FontFaceRule, FontFaceSource, FontStyle, FontWeight};
 
+use super::collection::FontCollection;
 use super::font::{warn_font_cannot_render, Font};
 use super::system::SystemFonts;
 
@@ -35,25 +39,167 @@ pub fn load_font_faces(
 ) -> Vec<LoadedFontFace> {
     font_faces
         .iter()
-        .filter_map(|rule| load_one(rule, fetcher, system))
+        .filter_map(|rule| load_one(rule, resolve_sources(rule, fetcher), fetcher, system))
+        .collect()
+}
+
+/// Like [`load_font_faces`], but adds the faces to `fonts`, and leaves out a rule that an
+/// earlier call already loaded a face for.
+///
+/// Several documents can declare the same `@font-face` (a shared style sheet, say). Loading
+/// and registering it again for each would read and parse the font file again and hold a
+/// copy of it per document. A rule counts as the same when its family, weight, style and
+/// `unicode-range` match and its `src` entries resolve to the same files, URLs or data.
+///
+/// Only the faces added by earlier calls are looked at, not those of this call: a document
+/// that declares the same face twice still gets both, as it always did.
+#[doc(hidden)]
+pub fn load_new_font_faces(
+    font_faces: &[FontFaceRule],
+    fetcher: &ImageFetcher,
+    system: &SystemFonts,
+    fonts: &mut FontCollection,
+) {
+    let loaded: Vec<_> = font_faces
+        .iter()
+        .filter_map(|rule| {
+            let sources = resolve_sources(rule, fetcher);
+            let key = FontFaceKey::new(rule, &sources, fetcher.base_dir());
+            if fonts.has_loaded_face(&key) {
+                return None;
+            }
+            Some((key, load_one(rule, sources, fetcher, system)?))
+        })
+        .collect();
+    for (key, face) in loaded {
+        fonts.push_loaded_face(key, face);
+    }
+}
+
+/// What makes one `@font-face` the same as another, for [`load_new_font_faces`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct FontFaceKey {
+    family: String,
+    weight: FontWeight,
+    style: FontStyle,
+    unicode_range: Vec<(u32, u32)>,
+    sources: Vec<SourceKey>,
+}
+
+/// Where one `src` entry comes from. A relative path means a different file when the
+/// document's base directory differs, so the directory is part of it.
+///
+/// A `data:` URI is the font itself and can run to megabytes, and the keys live as long as
+/// the collection, so only a [`Digest`] of it is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum SourceKey {
+    Local(String),
+    Path {
+        base_dir: PathBuf,
+        path: String,
+    },
+    Remote(String),
+    /// The digest of the decoded bytes.
+    Data(Digest),
+    /// The digest of the reference as written: one that does not resolve can be a broken
+    /// `data:` URI, as large as a good one.
+    Unresolved(Digest),
+}
+
+/// A 64-bit hash of some bytes, with their length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Digest {
+    hash: u64,
+    len: usize,
+}
+
+impl Digest {
+    fn of(bytes: &[u8]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        hasher.write(bytes);
+        Self {
+            hash: hasher.finish(),
+            len: bytes.len(),
+        }
+    }
+}
+
+impl FontFaceKey {
+    fn new(rule: &FontFaceRule, sources: &[ResolvedSource<'_>], base_dir: &Path) -> Self {
+        let sources = sources
+            .iter()
+            .map(|src| match src {
+                ResolvedSource::Local(name) => SourceKey::Local(name.to_string()),
+                ResolvedSource::Url { raw, src } => match src {
+                    Some(ImgSrc::LocalPath(path)) => SourceKey::Path {
+                        base_dir: base_dir.to_path_buf(),
+                        path: path.clone(),
+                    },
+                    Some(ImgSrc::RemoteUrl(url)) => SourceKey::Remote(url.clone()),
+                    Some(ImgSrc::DataUri { bytes, .. }) => SourceKey::Data(Digest::of(bytes)),
+                    None => SourceKey::Unresolved(Digest::of(raw.as_bytes())),
+                },
+            })
+            .collect();
+        Self {
+            family: rule.family.clone(),
+            weight: rule.weight,
+            style: rule.style,
+            unicode_range: rule
+                .unicode_range
+                .iter()
+                .map(|r| (r.start, r.end))
+                .collect(),
+            sources,
+        }
+    }
+}
+
+/// One `src` entry of an `@font-face` rule, with a `url(...)` already resolved.
+///
+/// Resolving a `data:` URI decodes the whole font, so a rule's entries are resolved once and
+/// the result serves both its [`FontFaceKey`] and [`load_one`].
+enum ResolvedSource<'a> {
+    Local(&'a str),
+    Url {
+        /// The reference as written, for a key when it does not resolve.
+        raw: &'a str,
+        src: Option<ImgSrc>,
+    },
+}
+
+/// Resolve the `src` entries of `rule`, in order.
+fn resolve_sources<'a>(rule: &'a FontFaceRule, fetcher: &ImageFetcher) -> Vec<ResolvedSource<'a>> {
+    rule.src
+        .iter()
+        .map(|src| match src {
+            FontFaceSource::Local(name) => ResolvedSource::Local(name),
+            // Classification is left to the same `resolve` as `<img>`, `<link>` and `@import`
+            // (hard-coding `LocalPath` here would treat a `data:` URI as a file path and
+            // always fail).
+            FontFaceSource::Url(raw) => ResolvedSource::Url {
+                raw,
+                src: fetcher.resolve(raw),
+            },
+        })
         .collect()
 }
 
 fn load_one(
     rule: &FontFaceRule,
+    sources: Vec<ResolvedSource<'_>>,
     fetcher: &ImageFetcher,
     system: &SystemFonts,
 ) -> Option<LoadedFontFace> {
-    for src in &rule.src {
+    for src in sources {
         let font = match src {
             // Loading goes through the same [`ImageFetcher`] as `<img>`, `<link>` and `@import`.
-            // Classification is left to the same `resolve` (hard-coding `LocalPath` here
-            // would treat a `data:` URI as a file path and always fail).
-            FontFaceSource::Url(raw) => fetcher
-                .resolve(raw)
-                .and_then(|src| fetcher.fetch(&src).ok())
+            // Taking the resolved source by value hands a `data:` URI's decoded bytes on to the
+            // font without a copy.
+            ResolvedSource::Url { src, .. } => src
+                .and_then(|src| fetcher.fetch_owned(src).ok())
                 .and_then(|bytes| Font::from_bytes(bytes, 0).ok()),
-            FontFaceSource::Local(name) => system.load_by_full_name(name),
+            ResolvedSource::Local(name) => system.load_by_full_name(name),
         };
         if let Some(font) = font {
             // Loaded, but with nothing to draw with (no outlines, no colour
@@ -274,5 +420,154 @@ mod tests {
 
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].family, "Custom Brand");
+    }
+
+    fn brand_rule() -> FontFaceRule {
+        rule(
+            "Brand",
+            vec![FontFaceSource::Url("DejaVuSans.ttf".to_string())],
+        )
+    }
+
+    /// Load `rules` into `fonts` the way a document does, and return how many faces the
+    /// collection holds afterwards.
+    fn load_into(
+        fonts: &mut FontCollection,
+        rules: &[FontFaceRule],
+        fetcher: &ImageFetcher,
+    ) -> usize {
+        load_new_font_faces(rules, fetcher, &no_system_fonts(), fonts);
+        fonts.len()
+    }
+
+    /// #173: several documents sharing one collection can declare the same `@font-face`.
+    /// It is one font, so it is loaded and kept once.
+    #[test]
+    fn a_face_declared_again_by_a_later_document_is_not_loaded_again() {
+        let mut fonts = FontCollection::new(Vec::new());
+        assert_eq!(load_into(&mut fonts, &[brand_rule()], &fetcher()), 1);
+        assert_eq!(load_into(&mut fonts, &[brand_rule()], &fetcher()), 1);
+        assert!(fonts.has_family("Brand"));
+    }
+
+    /// Faces of one family that differ in a descriptor are different faces.
+    #[test]
+    fn faces_that_differ_in_weight_style_or_range_are_all_loaded() {
+        let mut fonts = FontCollection::new(Vec::new());
+        assert_eq!(load_into(&mut fonts, &[brand_rule()], &fetcher()), 1);
+
+        let mut bold = brand_rule();
+        bold.weight = FontWeight::BOLD;
+        let mut italic = brand_rule();
+        italic.style = FontStyle::Italic;
+        let mut latin = brand_rule();
+        latin.unicode_range = vec![UnicodeRange {
+            start: 0,
+            end: 0x7F,
+        }];
+        let mut other_family = brand_rule();
+        other_family.family = "Other".to_string();
+        let mut other_file = brand_rule();
+        other_file.src = vec![FontFaceSource::Url("DejaVuSansMono.ttf".to_string())];
+
+        assert_eq!(
+            load_into(
+                &mut fonts,
+                &[bold, italic, latin, other_family, other_file],
+                &fetcher()
+            ),
+            6
+        );
+    }
+
+    /// `url(font.ttf)` names a different file when the document lives in another folder.
+    #[test]
+    fn the_same_relative_url_in_another_base_directory_is_another_face() {
+        let root = std::env::temp_dir().join(format!("sghtmltopdf-face-{}", std::process::id()));
+        let (a, b) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::copy(
+            Path::new(DEJAVU_PATH).join("DejaVuSans.ttf"),
+            a.join("f.ttf"),
+        )
+        .unwrap();
+        std::fs::copy(
+            Path::new(DEJAVU_PATH).join("DejaVuSansMono.ttf"),
+            b.join("f.ttf"),
+        )
+        .unwrap();
+        let rules = [rule(
+            "Brand",
+            vec![FontFaceSource::Url("f.ttf".to_string())],
+        )];
+
+        let mut fonts = FontCollection::new(Vec::new());
+        assert_eq!(
+            load_into(&mut fonts, &rules, &ImageFetcher::new(a.clone(), false)),
+            1
+        );
+        assert_eq!(
+            load_into(&mut fonts, &rules, &ImageFetcher::new(b, false)),
+            2
+        );
+        // The first folder again is the face already loaded.
+        assert_eq!(
+            load_into(&mut fonts, &rules, &ImageFetcher::new(a, false)),
+            2
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// #173: the keys stay for the whole conversion, so one must not keep a copy of a
+    /// `data:` URI, which holds the whole font. A broken one resolves to nothing but is just
+    /// as large, and its rule can still load through a later `src` entry.
+    #[test]
+    fn the_key_of_a_face_does_not_keep_a_copy_of_its_data_uri() {
+        let good = data_uri("DejaVuSans.ttf");
+        let broken = format!("data:font/ttf;base64,{}", "!".repeat(good.len()));
+        for uri in [good, broken] {
+            assert!(uri.len() > 100_000, "premise: a large data URI");
+            let rules = rule("Brand", vec![FontFaceSource::Url(uri)]);
+            let fetcher = fetcher();
+            let sources = resolve_sources(&rules, &fetcher);
+            let key = FontFaceKey::new(&rules, &sources, fetcher.base_dir());
+            // Everything the key holds shows in its `Debug` output.
+            assert!(format!("{key:?}").len() < 500);
+        }
+    }
+
+    /// Keeping only a digest must still tell the data apart: the same data is one face, and
+    /// other data of the same length is another.
+    #[test]
+    fn data_uri_faces_are_the_same_only_when_their_data_is() {
+        use base64::Engine;
+
+        let mut bytes = std::fs::read(Path::new(DEJAVU_PATH).join("DejaVuSans.ttf")).unwrap();
+        let face = |bytes: &[u8]| {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let url = FontFaceSource::Url(format!("data:font/ttf;base64,{encoded}"));
+            [rule("Brand", vec![url])]
+        };
+        let original = face(&bytes);
+        *bytes.last_mut().unwrap() ^= 1;
+        let changed = face(&bytes);
+
+        let mut fonts = FontCollection::new(Vec::new());
+        assert_eq!(load_into(&mut fonts, &original, &fetcher()), 1);
+        assert_eq!(load_into(&mut fonts, &original, &fetcher()), 1);
+        assert_eq!(load_into(&mut fonts, &changed, &fetcher()), 2);
+    }
+
+    /// Only faces from earlier calls are skipped, so one document's own rules load as they
+    /// always did, even a repeated one (keeping the output of a single document unchanged).
+    #[test]
+    fn a_face_repeated_within_one_document_is_loaded_as_declared() {
+        let mut fonts = FontCollection::new(Vec::new());
+        assert_eq!(
+            load_into(&mut fonts, &[brand_rule(), brand_rule()], &fetcher()),
+            2
+        );
     }
 }

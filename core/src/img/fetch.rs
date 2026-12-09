@@ -104,6 +104,11 @@ impl ImageFetcher {
         self
     }
 
+    /// The directory local relative references resolve against.
+    pub(crate) fn base_dir(&self) -> &Path {
+        &self.base_dir
+    }
+
     /// Resolve a raw reference value against `<base href>` and classify it as a URL or a path.
     /// Every fetch path goes through here.
     pub fn resolve(&self, raw: &str) -> Option<super::ImgSrc> {
@@ -144,6 +149,18 @@ impl ImageFetcher {
                 self.ensure_within_limit(bytes.len() as u64)?;
                 Ok(bytes.clone())
             }
+        }
+    }
+
+    /// Like [`Self::fetch`], but takes `src` by value, so a `data:` URI's bytes, already
+    /// decoded by [`Self::resolve`], are handed back without another copy.
+    pub(crate) fn fetch_owned(&self, src: ImgSrc) -> Result<Vec<u8>, FetchError> {
+        match src {
+            ImgSrc::DataUri { bytes, .. } => {
+                self.ensure_within_limit(bytes.len() as u64)?;
+                Ok(bytes)
+            }
+            other => self.fetch(&other),
         }
     }
 
@@ -741,6 +758,43 @@ mod tests {
             bytes: b"way too big".to_vec(),
         };
         assert!(fetcher.fetch(&src).is_err());
+    }
+
+    /// `fetch_owned` hands a `data:` URI's bytes back as they are, without a copy.
+    #[test]
+    fn fetch_owned_returns_data_uri_bytes_without_a_copy() {
+        let fetcher = ImageFetcher::new(Path::new(".").to_path_buf(), false);
+        let bytes = b"decoded bytes".to_vec();
+        let ptr = bytes.as_ptr();
+        let src = ImgSrc::DataUri {
+            mime_type: "font/ttf".to_string(),
+            bytes,
+        };
+        let fetched = fetcher
+            .fetch_owned(src)
+            .expect("data uri fetch should succeed");
+        assert_eq!(fetched, b"decoded bytes");
+        assert_eq!(fetched.as_ptr(), ptr);
+    }
+
+    /// The byte cap applies to `fetch_owned` as it does to `fetch`, for a `data:` URI and for
+    /// the sources it hands on to `fetch`.
+    #[test]
+    fn fetch_owned_keeps_the_byte_cap() {
+        let dir = temp_dir("fetch_owned_cap");
+        std::fs::write(dir.join("big.ttf"), b"way too big").unwrap();
+        let fetcher = ImageFetcher::with_max_bytes(dir.clone(), false, 4);
+
+        let data = ImgSrc::DataUri {
+            mime_type: "font/ttf".to_string(),
+            bytes: b"way too big".to_vec(),
+        };
+        assert!(fetcher.fetch_owned(data).is_err());
+        assert!(fetcher
+            .fetch_owned(ImgSrc::LocalPath("big.ttf".to_string()))
+            .is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn blocked(ip: &str) -> bool {
