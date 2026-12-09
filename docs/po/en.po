@@ -2064,11 +2064,17 @@ msgstr ""
 
 #: src/usage/cli/reference.md:183
 msgid ""
-"ヘッダー/フッターHTML内の`@font-face`は読み込みません。そこでしか使わないフォ"
-"ントは`--font`で明示してください"
+"ヘッダー/フッターHTML内の`@font-face`(`<style>`と`<link rel=\"stylesheet\">`)"
+"も読み込みます。最初のページを書く前に1度だけ登録され、本文が同じ`@font-"
+"face`を宣言している場合は読み込み直しません。本文と同じ名前のフォントは本文の"
+"ものが優先されます。リモートのフォントは`--allow-remote-assets`を付けたときだ"
+"け取得します"
 msgstr ""
-"`@font-face` inside the header or footer HTML is not loaded. Name any font "
-"used only there with `--font`"
+"`@font-face` inside the header or footer HTML (`<style>` and `<link "
+"rel=\"stylesheet\">`) is loaded too. It is registered once, before the first "
+"page, and is not loaded again when the body declares the same `@font-face`. A "
+"font of the same name as one in the body is the body's. Remote fonts are "
+"fetched only with `--allow-remote-assets`"
 
 #: src/usage/cli/reference.md:185 src/migration/wkhtmltopdf.md:44
 msgid "表紙と目次"

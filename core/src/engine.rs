@@ -434,15 +434,7 @@ pub(crate) fn load_overlay_font_faces(
     for template in [&html.header, &html.footer].into_iter().flatten() {
         let dom = crate::html::parse(template.as_bytes());
         let author = extract_author_stylesheet(&dom, &fetcher, cache);
-        for loaded in load_font_faces(&author.font_faces, &fetcher, system_fonts) {
-            fonts.push_font_face(
-                loaded.family,
-                Some(loaded.weight),
-                Some(loaded.style),
-                loaded.unicode_range,
-                loaded.font,
-            );
-        }
+        load_new_font_faces(&author.font_faces, &fetcher, system_fonts, fonts);
     }
 }
 
@@ -2295,6 +2287,111 @@ mod tests {
                 "heading destinations must resolve to body pages, not cover/TOC DOM IDs"
             );
         }
+    }
+
+    const DEJAVU_MONO_PATH: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/DejaVuSansMono.ttf"
+    );
+
+    fn font_face_html(family: &str, path: &str) -> String {
+        use base64::Engine as _;
+        let bytes = std::fs::read(path).unwrap();
+        let uri = base64::engine::general_purpose::STANDARD.encode(bytes);
+        format!(
+            "<style>@font-face {{ font-family: {family}; src: url(data:font/ttf;base64,{uri}); }}</style>"
+        )
+    }
+
+    fn register_body_faces(html: &str, fonts: &mut FontCollection) {
+        let fetcher = ImageFetcher::new(PathBuf::from("."), false);
+        let dom = crate::html::parse(html.as_bytes());
+        let author = extract_author_stylesheet(&dom, &fetcher, &DocumentImageCache::new());
+        load_new_font_faces(&author.font_faces, &fetcher, &SystemFonts::none(), fonts);
+    }
+
+    fn register_overlay_faces(header: Option<&str>, footer: Option<&str>) -> FontCollection {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_overlay_faces_into(header, footer, &mut fonts);
+        fonts
+    }
+
+    fn register_overlay_faces_into(
+        header: Option<&str>,
+        footer: Option<&str>,
+        fonts: &mut FontCollection,
+    ) {
+        let html = HeaderFooterHtml {
+            header: header.map(str::to_string),
+            footer: footer.map(str::to_string),
+            ..HeaderFooterHtml::default()
+        };
+        load_overlay_font_faces(
+            &html,
+            false,
+            &SystemFonts::none(),
+            &DocumentImageCache::new(),
+            fonts,
+        );
+    }
+
+    #[test]
+    fn a_face_declared_by_the_body_and_the_footer_is_loaded_once() {
+        let face = font_face_html("Brand", DEJAVU_PATH);
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&face, &mut fonts);
+        assert_eq!(fonts.len(), 1);
+
+        register_overlay_faces_into(None, Some(&face), &mut fonts);
+
+        assert_eq!(fonts.len(), 1);
+    }
+
+    #[test]
+    fn a_face_declared_by_the_header_and_the_footer_is_loaded_once() {
+        let face = font_face_html("Brand", DEJAVU_PATH);
+
+        let fonts = register_overlay_faces(Some(&face), Some(&face));
+
+        assert_eq!(fonts.len(), 1);
+        assert!(fonts.has_family("Brand"));
+    }
+
+    #[test]
+    fn a_footer_face_the_body_does_not_declare_is_added_after_the_body_faces() {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&font_face_html("Brand", DEJAVU_PATH), &mut fonts);
+
+        register_overlay_faces_into(
+            None,
+            Some(&font_face_html("FooterMono", DEJAVU_MONO_PATH)),
+            &mut fonts,
+        );
+
+        assert_eq!(fonts.len(), 2);
+        assert_eq!(fonts.declared_family(0), Some("Brand"));
+        assert_eq!(fonts.declared_family(1), Some("FooterMono"));
+    }
+
+    #[test]
+    fn a_footer_face_of_the_bodys_family_from_another_file_is_added_after_the_bodys() {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&font_face_html("Brand", DEJAVU_PATH), &mut fonts);
+
+        register_overlay_faces_into(
+            None,
+            Some(&font_face_html("Brand", DEJAVU_MONO_PATH)),
+            &mut fonts,
+        );
+
+        assert_eq!(fonts.len(), 2);
+        let index = fonts.select_for_char(
+            &["Brand".to_string()],
+            FontWeight::NORMAL,
+            FontStyle::Normal,
+            'A',
+        );
+        assert_eq!(index, Some(0), "the body's face still wins");
     }
 
     fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {

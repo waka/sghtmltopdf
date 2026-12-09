@@ -1609,7 +1609,7 @@ msgid "リモートURLの画像と外部CSS(`<link rel=\"stylesheet\">`)は、`-
 msgstr ""
 
 #: src/usage/cli/reference.md:183
-msgid "ヘッダー/フッターHTML内の`@font-face`は読み込みません。そこでしか使わないフォントは`--font`で明示してください"
+msgid "ヘッダー/フッターHTML内の`@font-face`(`<style>`と`<link rel=\"stylesheet\">`)も読み込みます。最初のページを書く前に1度だけ登録され、本文が同じ`@font-face`を宣言している場合は読み込み直しません。本文と同じ名前のフォントは本文のものが優先されます。リモートのフォントは`--allow-remote-assets`を付けたときだけ取得します"
 msgstr ""
 
 #: src/usage/cli/reference.md:185 src/migration/wkhtmltopdf.md:44

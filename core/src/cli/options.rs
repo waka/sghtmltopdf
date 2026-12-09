@@ -450,7 +450,7 @@ pub struct ConvertArgs {
     #[arg(long, action = ArgAction::SetTrue)]
     pub streaming: bool,
 
-    /// Allow http(s) fetches for <img src>, <link rel=stylesheet href> (header and footer HTML included) and url() in @font-face
+    /// Allow http(s) fetches for <img src>, <link rel=stylesheet href> and url() in @font-face, in the header and footer HTML too
     #[arg(long, action = ArgAction::SetTrue)]
     pub allow_remote_assets: bool,
 
