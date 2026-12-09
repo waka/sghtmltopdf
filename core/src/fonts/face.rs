@@ -7,7 +7,7 @@
 //! [`super::system::SystemFonts`] by full name or PostScript name.
 
 use std::hash::{DefaultHasher, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cssparser::UnicodeRange;
 
@@ -39,7 +39,7 @@ pub fn load_font_faces(
 ) -> Vec<LoadedFontFace> {
     font_faces
         .iter()
-        .filter_map(|rule| load_one(rule, fetcher, system))
+        .filter_map(|rule| load_one(rule, resolve_sources(rule, fetcher), fetcher, system))
         .collect()
 }
 
@@ -63,11 +63,12 @@ pub fn load_new_font_faces(
     let loaded: Vec<_> = font_faces
         .iter()
         .filter_map(|rule| {
-            let key = FontFaceKey::new(rule, fetcher);
+            let sources = resolve_sources(rule, fetcher);
+            let key = FontFaceKey::new(rule, &sources, fetcher.base_dir());
             if fonts.has_loaded_face(&key) {
                 return None;
             }
-            Some((key, load_one(rule, fetcher, system)?))
+            Some((key, load_one(rule, sources, fetcher, system)?))
         })
         .collect();
     for (key, face) in loaded {
@@ -124,19 +125,18 @@ impl Digest {
 }
 
 impl FontFaceKey {
-    fn new(rule: &FontFaceRule, fetcher: &ImageFetcher) -> Self {
-        let sources = rule
-            .src
+    fn new(rule: &FontFaceRule, sources: &[ResolvedSource<'_>], base_dir: &Path) -> Self {
+        let sources = sources
             .iter()
             .map(|src| match src {
-                FontFaceSource::Local(name) => SourceKey::Local(name.clone()),
-                FontFaceSource::Url(raw) => match fetcher.resolve(raw) {
+                ResolvedSource::Local(name) => SourceKey::Local(name.to_string()),
+                ResolvedSource::Url { raw, src } => match src {
                     Some(ImgSrc::LocalPath(path)) => SourceKey::Path {
-                        base_dir: fetcher.base_dir().to_path_buf(),
-                        path,
+                        base_dir: base_dir.to_path_buf(),
+                        path: path.clone(),
                     },
-                    Some(ImgSrc::RemoteUrl(url)) => SourceKey::Remote(url),
-                    Some(ImgSrc::DataUri { bytes, .. }) => SourceKey::Data(Digest::of(&bytes)),
+                    Some(ImgSrc::RemoteUrl(url)) => SourceKey::Remote(url.clone()),
+                    Some(ImgSrc::DataUri { bytes, .. }) => SourceKey::Data(Digest::of(bytes)),
                     None => SourceKey::Unresolved(Digest::of(raw.as_bytes())),
                 },
             })
@@ -155,21 +155,51 @@ impl FontFaceKey {
     }
 }
 
+/// One `src` entry of an `@font-face` rule, with a `url(...)` already resolved.
+///
+/// Resolving a `data:` URI decodes the whole font, so a rule's entries are resolved once and
+/// the result serves both its [`FontFaceKey`] and [`load_one`].
+enum ResolvedSource<'a> {
+    Local(&'a str),
+    Url {
+        /// The reference as written, for a key when it does not resolve.
+        raw: &'a str,
+        src: Option<ImgSrc>,
+    },
+}
+
+/// Resolve the `src` entries of `rule`, in order.
+fn resolve_sources<'a>(rule: &'a FontFaceRule, fetcher: &ImageFetcher) -> Vec<ResolvedSource<'a>> {
+    rule.src
+        .iter()
+        .map(|src| match src {
+            FontFaceSource::Local(name) => ResolvedSource::Local(name),
+            // Classification is left to the same `resolve` as `<img>`, `<link>` and `@import`
+            // (hard-coding `LocalPath` here would treat a `data:` URI as a file path and
+            // always fail).
+            FontFaceSource::Url(raw) => ResolvedSource::Url {
+                raw,
+                src: fetcher.resolve(raw),
+            },
+        })
+        .collect()
+}
+
 fn load_one(
     rule: &FontFaceRule,
+    sources: Vec<ResolvedSource<'_>>,
     fetcher: &ImageFetcher,
     system: &SystemFonts,
 ) -> Option<LoadedFontFace> {
-    for src in &rule.src {
+    for src in sources {
         let font = match src {
             // Loading goes through the same [`ImageFetcher`] as `<img>`, `<link>` and `@import`.
-            // Classification is left to the same `resolve` (hard-coding `LocalPath` here
-            // would treat a `data:` URI as a file path and always fail).
-            FontFaceSource::Url(raw) => fetcher
-                .resolve(raw)
-                .and_then(|src| fetcher.fetch(&src).ok())
+            // Taking the resolved source by value hands a `data:` URI's decoded bytes on to the
+            // font without a copy.
+            ResolvedSource::Url { src, .. } => src
+                .and_then(|src| fetcher.fetch_owned(src).ok())
                 .and_then(|bytes| Font::from_bytes(bytes, 0).ok()),
-            FontFaceSource::Local(name) => system.load_by_full_name(name),
+            ResolvedSource::Local(name) => system.load_by_full_name(name),
         };
         if let Some(font) = font {
             // Loaded, but with nothing to draw with (no outlines, no colour
@@ -500,7 +530,9 @@ mod tests {
         for uri in [good, broken] {
             assert!(uri.len() > 100_000, "premise: a large data URI");
             let rules = rule("Brand", vec![FontFaceSource::Url(uri)]);
-            let key = FontFaceKey::new(&rules, &fetcher());
+            let fetcher = fetcher();
+            let sources = resolve_sources(&rules, &fetcher);
+            let key = FontFaceKey::new(&rules, &sources, fetcher.base_dir());
             // Everything the key holds shows in its `Debug` output.
             assert!(format!("{key:?}").len() < 500);
         }
