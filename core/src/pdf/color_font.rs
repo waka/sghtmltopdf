@@ -88,55 +88,64 @@ impl FontPlan {
         alloc: &mut RefAllocator,
         color_font_counts: &[usize],
     ) -> Self {
-        let mut simple = Vec::with_capacity(fonts.len());
-        let mut color = Vec::with_capacity(fonts.len());
+        let mut plan = Self {
+            simple: Vec::with_capacity(fonts.len()),
+            color: Vec::with_capacity(fonts.len()),
+        };
         for (index, font) in fonts.fonts().iter().enumerate() {
-            simple.push(font.has_outlines().then(|| SimpleFont {
-                name: format!("F{index}"),
-                ids: FontIds {
-                    font_file: alloc.next(),
-                    descriptor: alloc.next(),
-                    cid_font: alloc.next(),
-                    type0_font: alloc.next(),
-                    to_unicode: alloc.next(),
-                    // `encode_pdf` uses `/CIDToGIDMap /Identity` and never
-                    // reads this, but allocate it so `FontIds` stays one type
-                    // shared with the streaming writer.
-                    cid_to_gid_map: alloc.next(),
-                },
-            }));
-            let count = color_font_counts
-                .get(index)
-                .copied()
-                .unwrap_or(0)
-                .min(MAX_COLOR_FONTS_PER_FACE);
-            color.push(
-                (0..count)
-                    .map(|ordinal| ColorFont {
-                        name: format!("C{index}_{ordinal}"),
-                        font: alloc.next(),
-                        to_unicode: alloc.next(),
-                    })
-                    .collect(),
-            );
+            let count = color_font_counts.get(index).copied().unwrap_or(0);
+            plan.push(index, font, alloc, count);
         }
-        Self { simple, color }
+        plan
+    }
+
+    /// Allocate the slots of one more font, which is `index` in the collection.
+    fn push(&mut self, index: usize, font: &Font, alloc: &mut RefAllocator, color_fonts: usize) {
+        debug_assert_eq!(index, self.simple.len(), "fonts are planned in order");
+        self.simple.push(font.has_outlines().then(|| SimpleFont {
+            name: format!("F{index}"),
+            ids: FontIds {
+                font_file: alloc.next(),
+                descriptor: alloc.next(),
+                cid_font: alloc.next(),
+                type0_font: alloc.next(),
+                to_unicode: alloc.next(),
+                // `encode_pdf` uses `/CIDToGIDMap /Identity` and never
+                // reads this, but allocate it so `FontIds` stays one type
+                // shared with the streaming writer.
+                cid_to_gid_map: alloc.next(),
+            },
+        }));
+        self.color.push(
+            (0..color_fonts.min(MAX_COLOR_FONTS_PER_FACE))
+                .map(|ordinal| ColorFont {
+                    name: format!("C{index}_{ordinal}"),
+                    font: alloc.next(),
+                    to_unicode: alloc.next(),
+                })
+                .collect(),
+        );
     }
 
     /// For streaming: reserve the upper bound for every font that could
     /// contribute colour glyphs.
     pub(super) fn upper_bound_counts(fonts: &FontCollection) -> Vec<usize> {
-        fonts
-            .fonts()
-            .iter()
-            .map(|font| {
-                if font.has_color_glyphs() {
-                    MAX_COLOR_FONTS_PER_FACE
-                } else {
-                    0
-                }
-            })
-            .collect()
+        fonts.fonts().iter().map(upper_bound_count).collect()
+    }
+
+    /// Allocate the slots of the fonts appended to the collection since this plan was made
+    /// (streaming reserves the upper bound for each, as [`Self::upper_bound_counts`] does).
+    ///
+    /// The collection is append-only, so the fonts already planned keep their index, and
+    /// so their object IDs and resource names, and a page already written stays valid.
+    pub(super) fn extend(&mut self, fonts: &FontCollection, alloc: &mut RefAllocator) {
+        debug_assert!(
+            fonts.len() >= self.simple.len(),
+            "a font collection only grows"
+        );
+        for (index, font) in fonts.fonts().iter().enumerate().skip(self.simple.len()) {
+            self.push(index, font, alloc, upper_bound_count(font));
+        }
     }
 
     pub(super) fn simple(&self, index: usize) -> Option<&SimpleFont> {
@@ -173,6 +182,16 @@ impl FontPlan {
             .flatten()
             .map(|f| (f.name.as_str(), f.font));
         simple.chain(color)
+    }
+}
+
+/// How many Type 3 fonts streaming reserves for `font`: the most it could need, or none for
+/// a font with no colour glyphs.
+fn upper_bound_count(font: &Font) -> usize {
+    if font.has_color_glyphs() {
+        MAX_COLOR_FONTS_PER_FACE
+    } else {
+        0
     }
 }
 

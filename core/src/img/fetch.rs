@@ -104,6 +104,11 @@ impl ImageFetcher {
         self
     }
 
+    /// The directory local relative references resolve against.
+    pub(crate) fn base_dir(&self) -> &Path {
+        &self.base_dir
+    }
+
     /// Resolve a raw reference value against `<base href>` and classify it as a URL or a path.
     /// Every fetch path goes through here.
     pub fn resolve(&self, raw: &str) -> Option<super::ImgSrc> {
