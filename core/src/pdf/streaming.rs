@@ -230,6 +230,20 @@ impl<S: Sink> StreamingPdfWriter<S> {
         self.body_page_ids.len()
     }
 
+    /// Give the fonts appended to `fonts` since the last call their object IDs and usage
+    /// slots. A font collection only grows, so the fonts the writer already knows keep their
+    /// index and the pages written so far stay valid.
+    ///
+    /// It makes the collection no longer have to be complete when the writer is created: a
+    /// font found while reading a later document is usable from the next page on. The IDs of
+    /// such a font are allocated here, so they follow the objects written so far. Nothing is
+    /// allocated when no font was appended, which keeps the output of a single document
+    /// unchanged.
+    fn sync_fonts(&mut self, fonts: &FontCollection) {
+        self.font_plan.extend(fonts, &mut self.alloc);
+        self.usages.resize_with(fonts.len(), FontUsage::default);
+    }
+
     pub(crate) fn extend_anchor_names(&mut self, names: HashMap<NodeId, String>) {
         self.links.anchor_names.extend(names);
     }
@@ -285,6 +299,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         fonts: &FontCollection,
         total_pages: Option<usize>,
     ) -> Result<(), S::Error> {
+        self.sync_fonts(fonts);
         // By default the page number is "the number of pages written so far, plus 1"
         // (1-based), but it can be given explicitly for a cover or a table of contents.
         // `None` means "a page with no number", drawing no margin boxes and no header/footer.
@@ -641,6 +656,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         fonts: &FontCollection,
         mut overlays_for_page: impl FnMut(usize, usize) -> Result<Vec<PageOverlay>, E>,
     ) -> Result<(), E> {
+        self.sync_fonts(fonts);
         let total = self.toc_page_ids.len() + self.body_page_ids.len();
         for (id, page_number) in std::mem::take(&mut self.deferred_decorations) {
             // Run the fallible callback even for CSS-only decorations so callers can cancel.
@@ -1508,6 +1524,63 @@ mod tests {
         assert!(
             pages.last().unwrap().contains(&"F1".to_string()),
             "the page with Japanese text must list the CJK font: {pages:?}"
+        );
+        assert_eq!(count_occurrences(&bytes, b"/FontFile2"), 2);
+        assert_eq!(count_occurrences(&bytes, b"/Subtype /Type0"), 2);
+        assert_xref_matches_objects(&bytes);
+    }
+
+    #[test]
+    fn streaming_writer_embeds_a_font_appended_to_the_collection_after_it_was_created() {
+        // Issue #173: with several documents in one PDF, a later document can bring a font
+        // (an `@font-face`) the first did not have. The writer is created before it exists.
+        // The font must be usable from the next page on, and the page already written must
+        // be left alone.
+        let mut fonts = test_fonts();
+        let settings = PageSettings::default();
+        let output = PdfOutputOptions {
+            compress: false,
+            ..PdfOutputOptions::default()
+        };
+        let mut writer = StreamingPdfWriter::with_options(
+            &fonts,
+            settings,
+            MemorySink::new(),
+            Vec::new(),
+            LinkSettings::default(),
+            output,
+            HashMap::new(),
+        )
+        .expect("new should not fail");
+
+        let latin = html::parse(b"<p>Hello</p>");
+        let styles = compute_styles(&latin, &user_agent_stylesheet(), &Stylesheet::default());
+        for page in &paginate_document(&latin, &styles, &fonts, &settings) {
+            writer
+                .write_page(page, &styles, &HashMap::new(), &fonts, None)
+                .expect("write_page should not fail");
+        }
+
+        fonts.push_font_face(
+            "Brand".to_string(),
+            None,
+            None,
+            Vec::new(),
+            Font::load_indexed(CJK_PATH, 0).expect("should load bundled CJK test font"),
+        );
+        let japanese = html::parse("<p>日本語</p>".as_bytes());
+        let styles = compute_styles(&japanese, &user_agent_stylesheet(), &Stylesheet::default());
+        for page in &paginate_document(&japanese, &styles, &fonts, &settings) {
+            writer
+                .write_page(page, &styles, &HashMap::new(), &fonts, None)
+                .expect("write_page should not fail");
+        }
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(
+            page_font_names(&bytes),
+            vec![vec!["F0".to_string()], vec!["F1".to_string()]],
+            "the first page keeps its font, and the appended font is listed from the second"
         );
         assert_eq!(count_occurrences(&bytes, b"/FontFile2"), 2);
         assert_eq!(count_occurrences(&bytes, b"/Subtype /Type0"), 2);

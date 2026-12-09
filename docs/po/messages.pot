@@ -1605,7 +1605,7 @@ msgid ""
 msgstr ""
 
 #: src/usage/cli/reference.md:182
-msgid "外部リソースは取得しません。ローカルファイル・リモートURLの画像と外部CSSは非対応です"
+msgid "リモートURLの画像と外部CSS(`<link rel=\"stylesheet\">`)は、`--allow-remote-assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイルは常に読みません"
 msgstr ""
 
 #: src/usage/cli/reference.md:183
@@ -6657,6 +6657,10 @@ msgstr ""
 
 #: src/supports/images.md:208
 msgid "既定では無効です。 `--allow-remote-assets`で明示的に有効化します。"
+msgstr ""
+
+#: src/supports/images.md:214
+msgid "ヘッダー/フッターのHTML内のリモート画像も、同じオプションで取得されます。"
 msgstr ""
 
 #: src/supports/images.md:215

@@ -5,12 +5,32 @@
 
 use cssparser::UnicodeRange;
 
+use std::collections::HashSet;
+
 use crate::style::{FontStyle, FontWeight};
 
+use super::face::{FontFaceKey, LoadedFontFace};
 use super::font::Font;
 
+/// The fonts a conversion can draw with, in registration order.
+///
+/// The collection is **append-only**: a font is never removed or replaced, so its index
+/// never changes once it is registered. The PDF writer relies on this. It names a font in a
+/// page's resources by index and allocates the font's objects once, so a font added while a
+/// later document is read can be used from that point on without touching the pages already
+/// written.
+///
+/// Selection also treats the order as the order of precedence, so a face added later never
+/// takes over from an earlier one with the same family, weight and style. It has no notion
+/// of documents. That is not enough once several are joined into one PDF (#173), where CSS
+/// is per document: if two declare `Brand` from different files, the second one's text
+/// would be drawn with the first one's face. Selection will then have to be limited to the
+/// faces the current document declared, plus those of `--font` and the system.
 pub struct FontCollection {
     fonts: Vec<Font>,
+    /// The `@font-face` rules loaded so far ([`super::load_new_font_faces`]), so that a rule
+    /// repeated by a later document is not loaded again.
+    loaded_faces: HashSet<FontFaceKey>,
     /// The family name declared in CSS for a font loaded from `@font-face` or from the
     /// system fonts. Entries that are `None` (fonts named explicitly with `--font` and the
     /// like) are matched on the font's own `name` table (`Font::family_name`).
@@ -35,6 +55,7 @@ impl FontCollection {
         let len = fonts.len();
         Self {
             fonts,
+            loaded_faces: HashSet::new(),
             declared_families: vec![None; len],
             declared_weights: vec![None; len],
             declared_styles: vec![None; len],
@@ -64,6 +85,24 @@ impl FontCollection {
         self.declared_styles.push(style);
         self.declared_unicode_ranges.push(unicode_range);
         self.auto_fallbacks.push(false);
+    }
+
+    /// Whether the `@font-face` rule `key` stands for was already added by
+    /// [`Self::push_loaded_face`].
+    pub(super) fn has_loaded_face(&self, key: &FontFaceKey) -> bool {
+        self.loaded_faces.contains(key)
+    }
+
+    /// Add a face loaded from the `@font-face` rule `key` stands for, and remember the rule.
+    pub(super) fn push_loaded_face(&mut self, key: FontFaceKey, face: LoadedFontFace) {
+        self.loaded_faces.insert(key);
+        self.push_font_face(
+            face.family,
+            Some(face.weight),
+            Some(face.style),
+            face.unicode_range,
+            face.font,
+        );
     }
 
     /// Add a fallback font found automatically from character coverage
@@ -410,6 +449,43 @@ mod tests {
         c: char,
     ) -> Option<usize> {
         collection.select_for_char(&[family.to_string()], weight, style, c)
+    }
+
+    #[test]
+    fn a_font_keeps_its_index_when_more_fonts_are_appended() {
+        // The collection is append-only (#173): the PDF writer names a font by its index, so
+        // appending (even a face of the same family) must not move or replace an earlier one.
+        let mut collection = FontCollection::new(vec![dejavu()]);
+        let first = collection
+            .get(0)
+            .unwrap()
+            .family_name_str()
+            .map(str::to_string);
+
+        collection.push_font_face("Brand".to_string(), None, None, Vec::new(), cjk());
+        collection.push_fallback_font_face("DejaVu Sans".to_string(), dejavu_bold());
+
+        assert_eq!(collection.len(), 3);
+        assert_eq!(
+            collection
+                .get(0)
+                .unwrap()
+                .family_name_str()
+                .map(str::to_string),
+            first
+        );
+        assert_eq!(collection.declared_family(1), Some("Brand"));
+        assert!(collection.is_bold(2));
+        assert!(!collection.is_bold(0));
+        // And selection still goes by registration order for the earlier face.
+        let index = select(
+            &collection,
+            "DejaVu Sans",
+            FontWeight::NORMAL,
+            FontStyle::Normal,
+            'A',
+        );
+        assert_eq!(index, Some(0));
     }
 
     #[test]

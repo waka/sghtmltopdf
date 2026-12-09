@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::fonts::{
-    load_font_faces, load_fonts_for_uncovered_chars, load_missing_system_fonts,
+    load_fonts_for_uncovered_chars, load_missing_system_fonts, load_new_font_faces,
     warn_font_cannot_render, warn_uncovered_chars, Font, FontCollection, SystemFonts,
 };
 use crate::html::{
@@ -1393,15 +1393,7 @@ impl<S: Sink> Engine<S> {
         let page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
 
         register_generic_fonts(&mut fonts, &options.generic_fonts)?;
-        for loaded in load_font_faces(&author.font_faces, &css_fetcher, &system_fonts) {
-            fonts.push_font_face(
-                loaded.family,
-                Some(loaded.weight),
-                Some(loaded.style),
-                loaded.unicode_range,
-                loaded.font,
-            );
-        }
+        load_new_font_faces(&author.font_faces, &css_fetcher, &system_fonts, &mut fonts);
         load_missing_system_fonts(&mut fonts, &styles, &system_fonts);
         // Top up from character coverage the characters a family name gives no clue about
         // (Japanese with no `font-family`, say). It need not come before `ensure_default_font`,
