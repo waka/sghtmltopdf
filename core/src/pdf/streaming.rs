@@ -20,7 +20,7 @@ use pdf_writer::types::TabOrder;
 use pdf_writer::writers::Catalog;
 use pdf_writer::{Chunk, Content, Filter, Finish, Name, Rect as PdfRect, Ref, TextStr};
 
-use crate::fonts::FontCollection;
+use crate::fonts::{FontCollection, FontView};
 use crate::html::NodeId;
 use crate::layout::{Page, PageSettings};
 use crate::sink::Sink;
@@ -64,6 +64,19 @@ pub(crate) struct DocumentSetup {
     /// The `<base href>` the document's relative links resolve against, or the one given
     /// from outside.
     pub(crate) base_href: Option<String>,
+    /// The fonts the document can use, for drawing its margin boxes, header and footer.
+    pub(crate) fonts: FontView,
+}
+
+/// The decorations of one page drawn at the end of the PDF, through a form the page refers
+/// to already.
+struct DeferredDecoration {
+    id: Ref,
+    page_number: usize,
+    /// Whether the page is the first of a document after the first (`@page :first`).
+    starts_document: bool,
+    /// The setup of the document the page belongs to.
+    document: Rc<DocumentSetup>,
 }
 
 /// A link annotation to write, held back until `finish` when its destination name depends
@@ -140,9 +153,10 @@ pub struct StreamingPdfWriter<S: Sink> {
     pending_page_number: Option<Option<usize>>,
     pending_page_role: PageRole,
     defer_overlays: bool,
-    /// Forward references only; no body layout or content is retained. With each form's ID
-    /// go the number of its page and the setup of the document the page belongs to.
-    deferred_decorations: Vec<(Ref, usize, Rc<DocumentSetup>)>,
+    /// Forward references only; no body layout or content is retained.
+    deferred_decorations: Vec<DeferredDecoration>,
+    /// Whether the next numbered page is the first of a document after the first.
+    document_starts: bool,
     /// The `id` of every anchor of every document so far, with its scope. Unlike
     /// `links.anchor_names` it outlives [`Self::begin_document`], as `finish` needs it.
     anchor_ids: HashSet<(DestinationScope, String)>,
@@ -210,6 +224,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             settings,
             page_rules,
             base_href: links.base_href.clone(),
+            fonts: fonts.view(),
         });
 
         let mut writer = Self {
@@ -245,6 +260,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             pending_page_role: PageRole::Body,
             defer_overlays: false,
             deferred_decorations: Vec::new(),
+            document_starts: false,
             tagger,
         };
         for (step, id) in alpha_gs_ids.into_iter().enumerate() {
@@ -314,6 +330,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
     /// the ones in use: the cover and the table of contents are drawn with the body's, as
     /// they always were.
     ///
+    /// In a scope other than the first, the next numbered page is the first of its document,
+    /// which `@page :first` matches as it does page number 1.
+    ///
     /// The rest runs across the documents: the page numbers and the total, the fonts, the
     /// images, and the destinations and bookmarks of the pages written.
     pub(crate) fn begin_document(
@@ -324,6 +343,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         tag_roles: Option<HashMap<NodeId, TagRole>>,
     ) {
         self.scope = scope;
+        self.document_starts = scope != DestinationScope::FIRST;
         self.links.anchor_names.clear();
         self.extend_anchor_names(ids);
         self.links.base_href.clone_from(&setup.base_href);
@@ -335,8 +355,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
     }
 
     pub(crate) fn shift_deferred_page_numbers(&mut self, offset: usize) -> Option<()> {
-        for (_, number, _) in &mut self.deferred_decorations {
-            *number = number.checked_add(offset)?;
+        for decoration in &mut self.deferred_decorations {
+            decoration.page_number = decoration.page_number.checked_add(offset)?;
         }
         Some(())
     }
@@ -391,13 +411,18 @@ impl<S: Sink> StreamingPdfWriter<S> {
             .flatten()
             .unwrap_or_else(|| self.page_ids.len() + 1);
 
+        let starts_document = numbered && std::mem::take(&mut self.document_starts);
         let document = Rc::clone(&self.document);
         let defer_margins = self.defer_overlays
             || (total_pages.is_none() && crate::style::rules_use_page_count(&document.page_rules));
         let decoration_id = (numbered && (defer_margins || self.defer_overlays)).then(|| {
             let id = self.alloc.next();
-            self.deferred_decorations
-                .push((id, page_number, Rc::clone(&document)));
+            self.deferred_decorations.push(DeferredDecoration {
+                id,
+                page_number,
+                starts_document,
+                document: Rc::clone(&document),
+            });
             id
         });
 
@@ -421,6 +446,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 fonts,
                 &document.page_rules,
                 page_number,
+                starts_document,
                 total_pages,
                 &mut self.usages,
             );
@@ -555,6 +581,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                         fonts,
                         &document.page_rules,
                         page_number,
+                        starts_document,
                         total_pages,
                         &text_fonts,
                     );
@@ -631,6 +658,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 if let Some(bookmark) = self.links.bookmarks.remove(&node) {
                     self.outline_entries.push(OutlineEntry {
                         bookmark,
+                        scope: self.scope,
                         page: page_id,
                         x: self.output.to_pt(x),
                         y: self.output.to_pt(y),
@@ -742,122 +770,30 @@ impl<S: Sink> StreamingPdfWriter<S> {
     /// Define the forward-referenced decorations, one page at a time, before font subsetting.
     /// The callback runs before every form, including CSS-only forms; an error stops output
     /// before that form is written and propagates unchanged to the caller. It is given the
-    /// page's number, the total and the settings of the page's document, to lay the overlays
-    /// out against.
+    /// fonts, with the view of the page's document in use, the page's number, the total and
+    /// the settings of that document, to lay the overlays out with.
     pub(crate) fn write_deferred_decorations<E: From<S::Error>>(
         &mut self,
-        fonts: &FontCollection,
-        mut overlays_for_page: impl FnMut(usize, usize, &PageSettings) -> Result<Vec<PageOverlay>, E>,
+        fonts: &mut FontCollection,
+        mut overlays_for_page: impl FnMut(
+            &FontCollection,
+            usize,
+            usize,
+            &PageSettings,
+        ) -> Result<Vec<PageOverlay>, E>,
     ) -> Result<(), E> {
         self.sync_fonts(fonts);
-        let total = self.toc_page_ids.len() + self.body_page_ids.len();
-        for (id, page_number, document) in std::mem::take(&mut self.deferred_decorations) {
+        let total = self.total_numbered_pages();
+        for decoration in std::mem::take(&mut self.deferred_decorations) {
+            fonts.use_view(&decoration.document.fonts);
             // Run the fallible callback even for CSS-only decorations so callers can cancel.
-            let overlays = overlays_for_page(page_number, total, &document.settings)?;
-            collect_margin_box_usage(
-                &document.settings,
+            let overlays = overlays_for_page(
                 fonts,
-                &document.page_rules,
-                page_number,
-                Some(total),
-                &mut self.usages,
-            );
-            let mut images = Vec::new();
-            for overlay in &overlays {
-                for b in &overlay.boxes {
-                    collect_usage(b, fonts, &mut self.usages);
-                    collect_image_uses(b, &overlay.background_images, &mut images);
-                }
-            }
-            // The fonts this form draws outline glyphs with, as in `write_page`: its
-            // `/Resources` must not list a font that ends up not embedded.
-            let outline_fonts_used: Vec<bool> = self
-                .usages
-                .iter_mut()
-                .map(FontUsage::take_outline_use)
-                .collect();
-            let mut image_refs = Vec::new();
-            for image in &images {
-                let Some((ids, is_new)) = ids_for_image(
-                    &mut self.alloc,
-                    &mut self.image_ids,
-                    &mut self.failed_svg_ids,
-                    image,
-                ) else {
-                    continue;
-                };
-                let root = ids.root;
-                let embedded = if is_new {
-                    embed_image_streaming_chunks(image, ids, self.output.grayscale)
-                } else {
-                    Vec::new()
-                };
-                for embed in &embedded {
-                    self.write_objects(&embed.chunk, &embed.offsets)?;
-                }
-                image_refs.push(root);
-            }
-            let mut content = Content::new();
-            let mut target = RenderTarget::new(&mut content, self.output.grayscale);
-            let text_fonts = TextFonts {
-                any_color: self.usages.iter().any(|u| u.color_font_count() > 0),
-                remaps: None,
-                plan: &self.font_plan,
-                usages: &self.usages,
-            };
-            for overlay in &overlays {
-                render_page_overlay(
-                    &mut target,
-                    overlay,
-                    fonts,
-                    &text_fonts,
-                    &self.alpha_gs_names,
-                    &self.image_ids,
-                );
-            }
-            render_margin_boxes(
-                &mut target,
-                &document.settings,
-                fonts,
-                &document.page_rules,
-                page_number,
-                Some(total),
-                &text_fonts,
-            );
-            let bytes = content.finish();
-            let bytes = if self.output.compress {
-                self.compressor
-                    .get_or_insert_with(StreamCompressor::new)
-                    .compress(&bytes)
-            } else {
-                bytes
-            };
-            let mut chunk = Chunk::new();
-            {
-                let mut form = chunk.form_xobject(id, &bytes);
-                form.bbox(PdfRect::new(
-                    0.0,
-                    0.0,
-                    document.settings.size.width,
-                    document.settings.size.height,
-                ));
-                if self.output.compress {
-                    form.filter(Filter::FlateDecode);
-                }
-                write_resources(
-                    form.resources(),
-                    &self.font_plan,
-                    Some(&outline_fonts_used),
-                    &image_refs,
-                    &[],
-                    &self.alpha_gs_names,
-                    &self.alpha_gs_ids,
-                );
-            }
-            if let Some(compressor) = &mut self.compressor {
-                compressor.recycle(bytes);
-            }
-            self.write_chunk(id, &chunk)?;
+                decoration.page_number,
+                total,
+                &decoration.document.settings,
+            )?;
+            self.write_decoration(fonts, &decoration, total, &overlays)?;
         }
         Ok(())
     }
@@ -884,10 +820,142 @@ impl<S: Sink> StreamingPdfWriter<S> {
         self.write_chunk(link.id, &chunk)
     }
 
+    /// The total that `counter(pages)` stands for: every page but the cover.
+    fn total_numbered_pages(&self) -> usize {
+        self.toc_page_ids.len() + self.body_page_ids.len()
+    }
+
+    /// Define the form of one page's deferred decorations: `overlays` and its margin boxes.
+    fn write_decoration(
+        &mut self,
+        fonts: &FontCollection,
+        decoration: &DeferredDecoration,
+        total: usize,
+        overlays: &[PageOverlay],
+    ) -> Result<(), S::Error> {
+        let DeferredDecoration {
+            id,
+            page_number,
+            starts_document,
+            ref document,
+        } = *decoration;
+        collect_margin_box_usage(
+            &document.settings,
+            fonts,
+            &document.page_rules,
+            page_number,
+            starts_document,
+            Some(total),
+            &mut self.usages,
+        );
+        let mut images = Vec::new();
+        for overlay in overlays {
+            for b in &overlay.boxes {
+                collect_usage(b, fonts, &mut self.usages);
+                collect_image_uses(b, &overlay.background_images, &mut images);
+            }
+        }
+        // The fonts this form draws outline glyphs with, as in `write_page`: its
+        // `/Resources` must not list a font that ends up not embedded.
+        let outline_fonts_used: Vec<bool> = self
+            .usages
+            .iter_mut()
+            .map(FontUsage::take_outline_use)
+            .collect();
+        let mut image_refs = Vec::new();
+        for image in &images {
+            let Some((ids, is_new)) = ids_for_image(
+                &mut self.alloc,
+                &mut self.image_ids,
+                &mut self.failed_svg_ids,
+                image,
+            ) else {
+                continue;
+            };
+            let root = ids.root;
+            let embedded = if is_new {
+                embed_image_streaming_chunks(image, ids, self.output.grayscale)
+            } else {
+                Vec::new()
+            };
+            for embed in &embedded {
+                self.write_objects(&embed.chunk, &embed.offsets)?;
+            }
+            image_refs.push(root);
+        }
+        let mut content = Content::new();
+        let mut target = RenderTarget::new(&mut content, self.output.grayscale);
+        let text_fonts = TextFonts {
+            any_color: self.usages.iter().any(|u| u.color_font_count() > 0),
+            remaps: None,
+            plan: &self.font_plan,
+            usages: &self.usages,
+        };
+        for overlay in overlays {
+            render_page_overlay(
+                &mut target,
+                overlay,
+                fonts,
+                &text_fonts,
+                &self.alpha_gs_names,
+                &self.image_ids,
+            );
+        }
+        render_margin_boxes(
+            &mut target,
+            &document.settings,
+            fonts,
+            &document.page_rules,
+            page_number,
+            starts_document,
+            Some(total),
+            &text_fonts,
+        );
+        let bytes = content.finish();
+        let bytes = if self.output.compress {
+            self.compressor
+                .get_or_insert_with(StreamCompressor::new)
+                .compress(&bytes)
+        } else {
+            bytes
+        };
+        let mut chunk = Chunk::new();
+        {
+            let mut form = chunk.form_xobject(id, &bytes);
+            form.bbox(PdfRect::new(
+                0.0,
+                0.0,
+                document.settings.size.width,
+                document.settings.size.height,
+            ));
+            if self.output.compress {
+                form.filter(Filter::FlateDecode);
+            }
+            write_resources(
+                form.resources(),
+                &self.font_plan,
+                Some(&outline_fonts_used),
+                &image_refs,
+                &[],
+                &self.alpha_gs_names,
+                &self.alpha_gs_ids,
+            );
+        }
+        if let Some(compressor) = &mut self.compressor {
+            compressor.recycle(bytes);
+        }
+        self.write_chunk(id, &chunk)
+    }
+
     /// Write out every remaining object (font embedding, the page tree, the catalog, the xref
     /// and the trailer) and call `sink.finish()`.
     pub fn finish(mut self, fonts: &FontCollection) -> Result<S::Output, S::Error> {
-        self.write_deferred_decorations(fonts, |_, _, _| Ok::<_, S::Error>(Vec::new()))?;
+        // Margin boxes still waiting for the total, if the caller has not drawn them.
+        self.sync_fonts(fonts);
+        let total = self.total_numbered_pages();
+        for decoration in std::mem::take(&mut self.deferred_decorations) {
+            self.write_decoration(fonts, &decoration, total, &[])?;
+        }
         self.compressor = None;
         let usages = std::mem::take(&mut self.usages);
         for (index, font) in fonts.fonts().iter().enumerate() {
@@ -1190,8 +1258,9 @@ mod tests {
                 .unwrap();
         }
         let mut seen = Vec::new();
+        let mut fonts = fonts;
         writer
-            .write_deferred_decorations(&fonts, |page, total, _| {
+            .write_deferred_decorations(&mut fonts, |_, page, total, _| {
                 seen.push((page, total));
                 Ok::<_, std::io::Error>(Vec::new())
             })
@@ -1349,10 +1418,15 @@ mod tests {
                 .count(),
             12
         );
-        let deferred = writer.deferred_decorations.clone();
+        let deferred: Vec<usize> = writer
+            .deferred_decorations
+            .iter()
+            .map(|decoration| decoration.page_number)
+            .collect();
+        let mut fonts = fonts;
         let mut callbacks = 0;
         writer
-            .write_deferred_decorations(&fonts, |_, _, _| {
+            .write_deferred_decorations(&mut fonts, |_, _, _, _| {
                 callbacks += 1;
                 Ok::<_, std::io::Error>(Vec::new())
             })
@@ -1365,7 +1439,7 @@ mod tests {
             usages: &writer.usages,
         };
         let mut expected = Vec::new();
-        for (_, number, _) in &deferred {
+        for number in &deferred {
             let mut content = Content::new();
             render_margin_boxes(
                 &mut RenderTarget::new(&mut content, false),
@@ -1373,6 +1447,7 @@ mod tests {
                 &fonts,
                 &author.page_rules,
                 *number,
+                false,
                 Some(12),
                 &text_fonts,
             );
@@ -1428,6 +1503,7 @@ mod tests {
         let fonts = test_fonts();
         let settings = PageSettings::default();
         let pages = paginate_document(&dom, &styles, &fonts, &settings);
+        let mut fonts = fonts;
         for fail_at in [1, 2] {
             let mut writer = StreamingPdfWriter::new(
                 &fonts,
@@ -1444,7 +1520,7 @@ mod tests {
             }
             let before = writer.offsets.len();
             let mut calls = 0;
-            let result = writer.write_deferred_decorations(&fonts, |_, _, _| {
+            let result = writer.write_deferred_decorations(&mut fonts, |_, _, _, _| {
                 calls += 1;
                 if calls == fail_at {
                     Err(crate::engine::EngineError::<std::io::Error>::TimedOut)
@@ -1733,6 +1809,7 @@ mod tests {
                 settings,
                 page_rules: Vec::new(),
                 base_href: None,
+                fonts: fonts.view(),
             });
             writer.begin_document(scope, setup, ids, None);
             for page in &paginate_document(&dom, &styles, &fonts, &settings) {
@@ -1816,6 +1893,7 @@ mod tests {
             settings,
             page_rules: author.page_rules,
             base_href: None,
+            fonts: test_fonts().view(),
         });
         TestDocument {
             dom,
@@ -1895,6 +1973,7 @@ mod tests {
             fonts,
             &document.setup.page_rules,
             number,
+            false,
             total,
             &text_fonts,
         );
@@ -1980,8 +2059,9 @@ mod tests {
 
         // The header and footer HTML of each page is laid out against that page's settings.
         let mut asked = Vec::new();
+        let mut fonts = fonts;
         writer
-            .write_deferred_decorations(&fonts, |page, total, settings| {
+            .write_deferred_decorations(&mut fonts, |_, page, total, settings| {
                 asked.push((page, total, *settings));
                 Ok::<_, std::io::Error>(Vec::new())
             })
@@ -2176,6 +2256,7 @@ mod tests {
             settings,
             page_rules: Vec::new(),
             base_href: None,
+            fonts: fonts.view(),
         });
         writer.begin_document(DestinationScope::new(1), setup, HashMap::new(), None);
         writer.extend_anchor_names(

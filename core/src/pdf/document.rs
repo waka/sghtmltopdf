@@ -473,6 +473,7 @@ pub fn encode_pdf_with_options(
                 if let Some(bookmark) = pending_bookmarks.remove(&node) {
                     outline_entries.push(OutlineEntry {
                         bookmark,
+                        scope: DestinationScope::FIRST,
                         page: page_id,
                         x: output.to_pt(x),
                         y: output.to_pt(y),
@@ -720,13 +721,6 @@ impl DestinationScope {
     pub(crate) const FIRST: Self = Self(0);
 
     /// The scope of the document at `index` (0-based) among the documents of a PDF.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the documents after the first get theirs once a PDF can have several (#173)"
-        )
-    )]
     pub(crate) fn new(index: u32) -> Self {
         Self(index)
     }
@@ -5326,12 +5320,14 @@ fn shape_margin_boxes_for_page(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
+    starts_document: bool,
     total_pages: Option<usize>,
 ) -> Vec<ShapedMarginBox> {
     if page_rules.is_empty() {
         return Vec::new();
     }
-    let is_first = page_number == 1;
+    // `:first` is page number 1, and the first page of each document after the first (#173).
+    let is_first = page_number == 1 || starts_document;
     let is_left = page_number.is_multiple_of(2);
     let resolved = resolve_page_rules(page_rules, is_first, is_left);
 
@@ -5370,11 +5366,18 @@ pub(super) fn render_margin_boxes(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
+    starts_document: bool,
     total_pages: Option<usize>,
     text_fonts: &TextFonts<'_>,
 ) {
-    for shaped in shape_margin_boxes_for_page(settings, fonts, page_rules, page_number, total_pages)
-    {
+    for shaped in shape_margin_boxes_for_page(
+        settings,
+        fonts,
+        page_rules,
+        page_number,
+        starts_document,
+        total_pages,
+    ) {
         let mut line = shaped.line;
         line.rect.x = match shaped.h_align {
             HAlign::Left => shaped.rect.x,
@@ -5397,11 +5400,18 @@ pub(super) fn collect_margin_box_usage(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
+    starts_document: bool,
     total_pages: Option<usize>,
     usages: &mut [FontUsage],
 ) {
-    for shaped in shape_margin_boxes_for_page(settings, fonts, page_rules, page_number, total_pages)
-    {
+    for shaped in shape_margin_boxes_for_page(
+        settings,
+        fonts,
+        page_rules,
+        page_number,
+        starts_document,
+        total_pages,
+    ) {
         collect_line_usage(&shaped.line, fonts, usages);
     }
 }

@@ -218,7 +218,10 @@ fn engine_error(e: EngineError<io::Error>) -> ConvertError {
     match e {
         EngineError::Io(e) => ConvertError::Input(format!("failed to write the PDF: {e}")),
         EngineError::Font(msg) => ConvertError::Input(msg),
-        EngineError::UnsupportedInStreamingMode(msg) => ConvertError::Render(msg.to_string()),
+        EngineError::UnsupportedInStreamingMode(msg)
+        | EngineError::UnsupportedWithSeveralDocuments(msg) => {
+            ConvertError::Render(msg.to_string())
+        }
         // This is a problem with the input HTML, so treat it as an input error (server mode
         // then returns 400: "the HTML you sent is invalid", not "the server broke").
         e @ EngineError::DepthLimitExceeded { .. } => ConvertError::Input(e.to_string()),
