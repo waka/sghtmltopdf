@@ -368,8 +368,8 @@ fn overlay_area(settings: &PageSettings, top: bool) -> (PageSettings, Rect) {
 
 /// Lay one header/footer HTML out against the margin area and turn it into a [`PageOverlay`].
 ///
-/// Embedded images use the same layout pipeline as body images. External
-/// resources remain disabled by `overlay_fetcher`.
+/// Embedded images use the same layout pipeline as body images. Remote resources follow
+/// `overlay_fetcher`; local files are never read.
 fn layout_overlay(
     html: &str,
     fonts: &FontCollection,
@@ -413,10 +413,29 @@ fn layout_overlay(
     })
 }
 
-/// The fetcher for the header/footer HTML. It fetches no external resources.
-/// Embedded `data:` images are allowed; local files and remote URLs are not.
-fn overlay_fetcher() -> ImageFetcher {
-    ImageFetcher::new(PathBuf::from("."), false).with_local_access(false, Vec::new())
+/// The fetcher for the header/footer HTML. `data:` URIs are always allowed, remote URLs
+/// only with `allow_remote_assets`, and local files never.
+pub(crate) fn overlay_fetcher(allow_remote_assets: bool) -> ImageFetcher {
+    ImageFetcher::new(PathBuf::from("."), allow_remote_assets).with_local_access(false, Vec::new())
+}
+
+/// Register the `@font-face` rules declared by the header/footer HTML (inline `<style>` or
+/// `<link>` stylesheets) in the document's fonts. The PDF writer fixes its font set before
+/// the first page, so this has to run once up front rather than while an overlay is laid
+/// out. The families are visible to the whole document, as the body's own are.
+pub(crate) fn load_overlay_font_faces(
+    html: &HeaderFooterHtml,
+    allow_remote_assets: bool,
+    system_fonts: &SystemFonts,
+    cache: &DocumentImageCache,
+    fonts: &mut FontCollection,
+) {
+    let fetcher = overlay_fetcher(allow_remote_assets);
+    for template in [&html.header, &html.footer].into_iter().flatten() {
+        let dom = crate::html::parse(template.as_bytes());
+        let author = extract_author_stylesheet(&dom, &fetcher, cache);
+        load_new_font_faces(&author.font_faces, &fetcher, system_fonts, fonts);
+    }
 }
 
 /// Keep decoded images alive across page-dependent overlay layouts so PDF
@@ -425,6 +444,8 @@ fn overlay_fetcher() -> ImageFetcher {
 struct OverlayCache {
     pages: Option<Vec<PageOverlay>>,
     images: Option<ImageAssetCache>,
+    /// Fetched stylesheets, kept so a remote `<link>` is not fetched again for every page.
+    stylesheets: DocumentImageCache,
 }
 
 /// Build the header/footer overlays to composite onto this page.
@@ -435,8 +456,7 @@ fn build_page_overlays(
     settings: &PageSettings,
     page_number: usize,
     total_pages: Option<usize>,
-    fetcher: &ImageFetcher,
-    cache: &DocumentImageCache,
+    allow_remote_assets: bool,
     cached: &mut OverlayCache,
     load_images: bool,
 ) -> Vec<PageOverlay> {
@@ -449,12 +469,13 @@ fn build_page_overlays(
 
     let images = if load_images {
         Some(cached.images.get_or_insert_with(|| {
-            ImageAssetCache::with_fetcher(overlay_fetcher())
+            ImageAssetCache::with_fetcher(overlay_fetcher(allow_remote_assets))
                 .with_svg_fonts(SvgFontDb::from_collection(fonts))
         }))
     } else {
         None
     };
+    let fetcher = overlay_fetcher(allow_remote_assets);
     let mut overlays = Vec::new();
     for (template, top) in [(&html.header, true), (&html.footer, false)] {
         let Some(template) = template else { continue };
@@ -464,8 +485,8 @@ fn build_page_overlays(
             fonts,
             settings,
             top,
-            fetcher,
-            cache,
+            &fetcher,
+            &cached.stylesheets,
             images.as_deref(),
         ) {
             overlays.push(overlay);
@@ -838,7 +859,7 @@ fn collect_bookmarks(
 }
 
 /// Lay out an independent HTML document (a cover or TOC) into a list of pages.
-/// It fetches no external resources (the same constraint as the header/footer).
+/// It fetches no remote resources and reads no local files.
 fn render_standalone_document(
     html: &str,
     fonts: &FontCollection,
@@ -846,7 +867,8 @@ fn render_standalone_document(
 ) -> Vec<crate::layout::Page> {
     let dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
-    let author = extract_author_stylesheet(&dom, &overlay_fetcher(), &DocumentImageCache::new());
+    let author =
+        extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
     let styles = compute_styles(&dom, &ua, &author);
     paginate_document(&dom, &styles, fonts, settings)
 }
@@ -884,7 +906,7 @@ fn build_toc_pages<E>(
         let dom = crate::html::parse(html.as_bytes());
         let ua = user_agent_stylesheet();
         let author =
-            extract_author_stylesheet(&dom, &overlay_fetcher(), &DocumentImageCache::new());
+            extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
         let styles = compute_styles(&dom, &ua, &author);
         let pages = paginate_document(&dom, &styles, fonts, settings);
 
@@ -1371,6 +1393,14 @@ impl<S: Sink> Engine<S> {
         // order of the faces easier to read.
         load_fonts_for_uncovered_chars(&mut fonts, &dom, &styles, &system_fonts);
         ensure_default_font(&mut fonts, &system_fonts)?;
+        let mut overlay_cache = OverlayCache::default();
+        load_overlay_font_faces(
+            &options.header_footer_html,
+            options.allow_remote_assets,
+            &system_fonts,
+            &overlay_cache.stylesheets,
+            &mut fonts,
+        );
         // Warn if any character remains undrawable even after topping up.
         warn_uncovered_chars(&fonts, &dom, &styles, &mut HashSet::new());
 
@@ -1521,7 +1551,6 @@ impl<S: Sink> Engine<S> {
         // body's, so the body's bookmarks are registered only after them.
         writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
 
-        let mut overlay_cache = OverlayCache::default();
         for (index, page) in pages.iter().enumerate() {
             check_deadline(options.deadline)?;
             let page_number = numbering.displayed_body_page(index)?;
@@ -1532,8 +1561,7 @@ impl<S: Sink> Engine<S> {
                     &page_settings,
                     page_number,
                     total_pages,
-                    &overlay_fetcher(),
-                    &DocumentImageCache::new(),
+                    options.allow_remote_assets,
                     &mut overlay_cache,
                     options.content.load_images,
                 );
@@ -1611,6 +1639,7 @@ fn apply_page_rule_settings_override(base: PageSettings, page_rules: &[PageRule]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::img::ImgSrc;
     use crate::layout::paginate_document;
     use crate::pdf::write_document;
     use crate::sink::MemorySink;
@@ -2256,6 +2285,183 @@ mod tests {
             assert!(
                 text.contains(&format!("/{} [{} 0 R /XYZ", heading.anchor, page_id)),
                 "heading destinations must resolve to body pages, not cover/TOC DOM IDs"
+            );
+        }
+    }
+
+    const DEJAVU_MONO_PATH: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/DejaVuSansMono.ttf"
+    );
+
+    fn font_face_html(family: &str, path: &str) -> String {
+        use base64::Engine as _;
+        let bytes = std::fs::read(path).unwrap();
+        let uri = base64::engine::general_purpose::STANDARD.encode(bytes);
+        format!(
+            "<style>@font-face {{ font-family: {family}; src: url(data:font/ttf;base64,{uri}); }}</style>"
+        )
+    }
+
+    fn register_body_faces(html: &str, fonts: &mut FontCollection) {
+        let fetcher = ImageFetcher::new(PathBuf::from("."), false);
+        let dom = crate::html::parse(html.as_bytes());
+        let author = extract_author_stylesheet(&dom, &fetcher, &DocumentImageCache::new());
+        load_new_font_faces(&author.font_faces, &fetcher, &SystemFonts::none(), fonts);
+    }
+
+    fn register_overlay_faces(header: Option<&str>, footer: Option<&str>) -> FontCollection {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_overlay_faces_into(header, footer, &mut fonts);
+        fonts
+    }
+
+    fn register_overlay_faces_into(
+        header: Option<&str>,
+        footer: Option<&str>,
+        fonts: &mut FontCollection,
+    ) {
+        let html = HeaderFooterHtml {
+            header: header.map(str::to_string),
+            footer: footer.map(str::to_string),
+            ..HeaderFooterHtml::default()
+        };
+        load_overlay_font_faces(
+            &html,
+            false,
+            &SystemFonts::none(),
+            &DocumentImageCache::new(),
+            fonts,
+        );
+    }
+
+    #[test]
+    fn a_face_declared_by_the_body_and_the_footer_is_loaded_once() {
+        let face = font_face_html("Brand", DEJAVU_PATH);
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&face, &mut fonts);
+        assert_eq!(fonts.len(), 1);
+
+        register_overlay_faces_into(None, Some(&face), &mut fonts);
+
+        assert_eq!(fonts.len(), 1);
+    }
+
+    #[test]
+    fn a_face_declared_by_the_header_and_the_footer_is_loaded_once() {
+        let face = font_face_html("Brand", DEJAVU_PATH);
+
+        let fonts = register_overlay_faces(Some(&face), Some(&face));
+
+        assert_eq!(fonts.len(), 1);
+        assert!(fonts.has_family("Brand"));
+    }
+
+    #[test]
+    fn a_footer_face_the_body_does_not_declare_is_added_after_the_body_faces() {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&font_face_html("Brand", DEJAVU_PATH), &mut fonts);
+
+        register_overlay_faces_into(
+            None,
+            Some(&font_face_html("FooterMono", DEJAVU_MONO_PATH)),
+            &mut fonts,
+        );
+
+        assert_eq!(fonts.len(), 2);
+        assert_eq!(fonts.declared_family(0), Some("Brand"));
+        assert_eq!(fonts.declared_family(1), Some("FooterMono"));
+    }
+
+    #[test]
+    fn a_footer_face_of_the_bodys_family_from_another_file_is_added_after_the_bodys() {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&font_face_html("Brand", DEJAVU_PATH), &mut fonts);
+
+        register_overlay_faces_into(
+            None,
+            Some(&font_face_html("Brand", DEJAVU_MONO_PATH)),
+            &mut fonts,
+        );
+
+        assert_eq!(fonts.len(), 2);
+        let index = fonts.select_for_char(
+            &["Brand".to_string()],
+            FontWeight::NORMAL,
+            FontStyle::Normal,
+            'A',
+        );
+        assert_eq!(index, Some(0), "the body's face still wins");
+    }
+
+    fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {
+        let mut options = EngineOptions {
+            mode,
+            fonts: vec![font_spec()],
+            allow_remote_assets,
+            header_footer_html: HeaderFooterHtml {
+                footer: Some("<p><img src=\"http://127.0.0.1:9/logo.png\"></p>".into()),
+                placeholders: HeaderFooterPlaceholders {
+                    page_token: "[page]".into(),
+                    total_pages_token: "[topage]".into(),
+                },
+                ..HeaderFooterHtml::default()
+            },
+            ..EngineOptions::default()
+        };
+        options.content.load_images = true;
+        options.content.abort_on_media_error = true;
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine.feed(b"<p>body</p>").unwrap();
+        match engine.finish() {
+            Err(EngineError::MediaLoad(message)) => message,
+            other => panic!("expected a media error, got {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[test]
+    fn overlay_fetcher_refuses_remote_urls_unless_allowed() {
+        let remote = ImgSrc::RemoteUrl("https://example.com/a.css".to_string());
+        let refused = overlay_fetcher(false)
+            .fetch(&remote)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("disabled by default"), "{refused}");
+        let attempted = overlay_fetcher(true).fetch(&remote);
+        assert!(
+            !attempted.is_err_and(|e| e.to_string().contains("disabled by default")),
+            "an allowed fetch must reach the network layer"
+        );
+    }
+
+    #[test]
+    fn overlay_fetcher_never_reads_local_files_and_always_allows_data_uris() {
+        for allow_remote in [false, true] {
+            let fetcher = overlay_fetcher(allow_remote);
+            assert!(fetcher.fetch(&ImgSrc::LocalPath("x.png".into())).is_err());
+            let data = fetcher.resolve("data:text/plain;base64,aGk=").unwrap();
+            assert_eq!(fetcher.fetch(&data).unwrap(), b"hi");
+        }
+    }
+
+    #[test]
+    fn header_footer_remote_images_are_refused_by_default_in_both_modes() {
+        for mode in [Mode::Batch, Mode::Streaming] {
+            let message = footer_image_error(false, mode);
+            assert!(
+                message.contains("disabled by default"),
+                "{mode:?}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn header_footer_remote_images_are_attempted_with_allow_remote_assets() {
+        for mode in [Mode::Batch, Mode::Streaming] {
+            let message = footer_image_error(true, mode);
+            assert!(
+                !message.contains("disabled by default"),
+                "{mode:?}: {message}"
             );
         }
     }
