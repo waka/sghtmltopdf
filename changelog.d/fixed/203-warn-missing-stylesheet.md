@@ -1,0 +1,1 @@
+The Ruby `sghtmltopdf_stylesheet_link_tag` helper logs a warning to `Rails.logger` for each stylesheet it cannot find (#203). It skipped them without a word, so a broken asset lookup shipped unstyled PDFs with nothing in the log. A missing stylesheet is still skipped and the PDF still renders.

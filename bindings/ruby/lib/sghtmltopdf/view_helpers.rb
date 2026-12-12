@@ -12,6 +12,9 @@ module Sghtmltopdf
   end
   private_constant :ResolvedAsset
 
+  # Raised in strict mode for a stylesheet the helper cannot find.
+  class MissingStylesheetError < Error; end
+
   # Action View helpers.
   #
   # Rendering a PDF never goes through an HTTP server, so a URL such as
@@ -45,15 +48,25 @@ module Sghtmltopdf
     end
 
     # Expands the CSS itself into a `<style>`. Takes several sources; any that
-    # cannot be found are skipped silently (rendering still goes ahead).
+    # cannot be found are skipped with a warning in the Rails log (rendering
+    # still goes ahead).
+    #
+    # In strict mode a source that cannot be found raises
+    # [MissingStylesheetError] instead. `strict:` turns it on or off for one
+    # call; left out, the `raise_on_missing_stylesheet` setting decides.
     #
     # The file is not copied verbatim: its `url()`s are pointed at files the
     # engine can read and its `@import`s are spliced in, see
     # [#inline_stylesheet].
-    def sghtmltopdf_stylesheet_link_tag(*sources)
+    def sghtmltopdf_stylesheet_link_tag(*sources, strict: nil)
+      strict = Sghtmltopdf.config[:raise_on_missing_stylesheet] if strict.nil?
+
       css = sources.flatten.filter_map do |source|
-        asset = resolve_sghtmltopdf_asset(with_extension(source, ".css"))
-        inline_stylesheet(asset) if asset
+        name = with_extension(source, ".css")
+        asset = resolve_sghtmltopdf_asset(name)
+        next inline_stylesheet(asset) if asset
+
+        missing_stylesheet(name, strict)
       end
       return "".html_safe if css.empty?
 
@@ -96,6 +109,17 @@ module Sghtmltopdf
     end
 
     private
+
+    # Raises in strict mode. Otherwise the PDF renders without the stylesheet,
+    # so the log is the only place a broken lookup shows up short of reading the
+    # PDF (#203). Returns `nil`, which drops the source from the `<style>`.
+    def missing_stylesheet(name, strict)
+      message = "[sghtmltopdf] stylesheet #{name.inspect} not found in public/ or the asset pipeline"
+      raise MissingStylesheetError, message if strict
+
+      ::Rails.logger&.warn("#{message}; skipped")
+      nil
+    end
 
     def resolve_sghtmltopdf_asset(source)
       path = source.to_s

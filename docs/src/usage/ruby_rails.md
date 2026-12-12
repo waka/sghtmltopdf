@@ -83,6 +83,7 @@ CLIには無い、gemが解釈するキーです。
 | `server_open_timeout` | 5 | 接続のタイムアウト(秒) |
 | `server_read_timeout` | 120 | 応答のタイムアウト(秒) |
 | `chunk_size` | 65536 | ブロック付き`render`で1回に渡すバイト数の目安(ローカル変換のみ) |
+| `raise_on_missing_stylesheet` | `false` | `sghtmltopdf_stylesheet_link_tag`が見つけられないスタイルシートを読み飛ばさず例外にする |
 
 Railsのレンダラ(`render pdf:`)では、これに加えて`disposition`・`filename`・`status`・`show_as_html`を解釈します。
 
@@ -194,6 +195,21 @@ Railtieが次の既定値を入れます。
 `sghtmltopdf_stylesheet_link_tag`はCSSの中身を`<style>`へ展開します。
 このとき中身をそのまま写すのではなく、`url()`の参照先をエンジンが読める形へ指し直し、`@import`を再帰的に取り込みます。
 Sprocketsではコンパイル済みのCSSを使うため、SCSSの`@import`、変数、ネストはアプリケーション側のSassプロセッサで解決してから埋め込みます。
+
+見つからないスタイルシートは読み飛ばし、Railsのログへ警告を出します(PDFのレンダリングは続行します)。
+スタイルの当たっていないPDFができたときは、まずログを確認してください。
+
+読み飛ばさずに`Sghtmltopdf::MissingStylesheetError`を投げるストリクトモードもあります。
+CIやエラートラッカーでアセットの解決失敗に気づけます。
+設定の`raise_on_missing_stylesheet`で全体を切り替えるか、呼び出しごとに`strict:`で指定します。
+
+```ruby
+Sghtmltopdf.configure { |c| c.raise_on_missing_stylesheet = !Rails.env.development? }
+```
+
+```erb
+<%= sghtmltopdf_stylesheet_link_tag "pdf", strict: true %>
+```
 
 指し直しが必要なのは、アセットパイプラインがprecompile時に`url()`を`asset_path`で書き換えるためです。
 `asset_host`を設定していればHTTPSの絶対URLになり(Sprocketsの場合)、そうでなければダイジェスト付きの`/assets/…`になります。
