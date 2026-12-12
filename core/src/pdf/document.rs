@@ -555,6 +555,7 @@ pub fn encode_pdf_with_options(
         write_link_annotation(
             pdf.annotation(*id),
             area,
+            DestinationScope::FIRST,
             links.annotation_base_href(),
             output.scale,
             None,
@@ -625,10 +626,12 @@ fn with_file_identifier(mut bytes: Vec<u8>) -> Vec<u8> {
 }
 
 /// Write one `/Link` annotation. An internal anchor (`#id`) writes a named destination
-/// (`/Dest`), and an external link a `/URI` action.
+/// (`/Dest`) in `scope`, the scope of the document the link is in, and an external link a
+/// `/URI` action.
 pub(super) fn write_link_annotation(
     mut annotation: pdf_writer::writers::Annotation<'_>,
     area: &LinkArea,
+    scope: DestinationScope,
     base_href: Option<&str>,
     scale: f32,
     struct_parent: Option<i32>,
@@ -653,7 +656,7 @@ pub(super) fn write_link_annotation(
         // target does not exist, the name never appears in `/Dests` and a viewer simply does
         // nothing on a click.
         Some(id) => {
-            let name = anchor_destination_name(id);
+            let name = scope.destination_name(id);
             annotation.pair(Name(b"Dest"), Name(name.as_bytes()));
         }
         None => {
@@ -675,16 +678,54 @@ pub(super) fn write_link_annotation(
 /// with `_`, and a prefix is added (a collision merely resolves "destinations of the same
 /// name to the first one" and breaks nothing).
 pub fn anchor_destination_name(id: &str) -> String {
-    let mut name = String::with_capacity(id.len() + 2);
-    name.push_str("a_");
-    for ch in id.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-            name.push(ch);
-        } else {
-            name.push('_');
-        }
+    DestinationScope::FIRST.destination_name(id)
+}
+
+/// The namespace of the named destinations of one document in a PDF (#173).
+///
+/// Element ids repeat between documents, and so would the destination names made from them.
+/// Each document gets a scope, and its destinations and the `#id` links inside it are named
+/// within it, so a link stays in its own document. The first scope names a destination
+/// `a_<id>`, as a PDF of a single document always did; scope `n` names it `a<n>_<id>`. A
+/// scope's prefix (`a_`, `a1_`, `a2_`...) is never the start of another scope's, so names
+/// from different scopes never collide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) struct DestinationScope(u32);
+
+impl DestinationScope {
+    /// The scope of the first document, and of a PDF of one document.
+    pub(crate) const FIRST: Self = Self(0);
+
+    /// The scope of the document at `index` (0-based) among the documents of a PDF.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the documents after the first get theirs once a PDF can have several (#173)"
+        )
+    )]
+    pub(crate) fn new(index: u32) -> Self {
+        Self(index)
     }
-    name
+
+    /// The name of the destination of the element with this `id` in this scope. See
+    /// [`anchor_destination_name`] for how `id` is made into a name.
+    pub(crate) fn destination_name(self, id: &str) -> String {
+        let mut name = String::with_capacity(id.len() + 4);
+        name.push('a');
+        if self != Self::FIRST {
+            name.push_str(&self.0.to_string());
+        }
+        name.push('_');
+        for ch in id.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                name.push(ch);
+            } else {
+                name.push('_');
+            }
+        }
+        name
+    }
 }
 
 /// Take the result of [`crate::layout::paginate_document`] all the way through to writing it to `sink`.
@@ -7720,6 +7761,42 @@ mod tests {
         assert_eq!(internal_anchor_target("#section-1"), Some("section-1"));
         assert_eq!(internal_anchor_target("#"), None);
         assert_eq!(internal_anchor_target("https://example.com/#frag"), None);
+    }
+
+    #[test]
+    fn the_first_scope_names_a_destination_as_a_single_document_always_did() {
+        for id in ["sec1", "sec 1", "日本語", "a-b_c", "__sgtoc_0"] {
+            assert_eq!(
+                DestinationScope::FIRST.destination_name(id),
+                anchor_destination_name(id)
+            );
+        }
+        assert_eq!(anchor_destination_name("sec1"), "a_sec1");
+    }
+
+    #[test]
+    fn a_later_scope_puts_its_number_in_the_prefix() {
+        assert_eq!(DestinationScope::new(1).destination_name("sec1"), "a1_sec1");
+        assert_eq!(
+            DestinationScope::new(12).destination_name("sec 1"),
+            "a12_sec_1"
+        );
+    }
+
+    #[test]
+    fn no_two_scopes_name_a_destination_alike() {
+        // Ids that look like the number of a scope, or of a prefix, are the awkward ones.
+        let ids = ["x", "1_x", "11_x", "_x", "", "a", "a_x", "1", "11"];
+        let mut seen = HashSet::new();
+        for scope in (0..120).map(DestinationScope::new) {
+            for id in ids {
+                let name = scope.destination_name(id);
+                assert!(
+                    seen.insert(name.clone()),
+                    "{name} came out twice (scope {scope:?}, id {id:?})"
+                );
+            }
+        }
     }
 
     #[test]
