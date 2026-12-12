@@ -99,6 +99,21 @@ fn an_internal_anchor_becomes_a_named_destination() {
     assert!(count_occurrences(&bytes, b"/Dests") >= 1);
 }
 
+/// An `href` is examined for the `javascript:` scheme, which is 11 bytes long. A non-ASCII
+/// character across that byte must not crash the link (#202).
+#[test]
+fn a_link_to_a_non_ascii_id_resolves() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let bytes = build_pdf(
+            r##"<meta charset="utf-8"><p><a href="#はじめに">jump</a></p>
+                <h2 id="はじめに">Intro</h2>"##,
+            mode,
+        );
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a_____"), 1);
+        assert_eq!(count_occurrences(&bytes, b"/a_____ ["), 1);
+    }
+}
+
 #[test]
 fn a_forward_reference_to_a_later_page_resolves() {
     // A link from the table of contents into the body. The destination is on a later page than the link.

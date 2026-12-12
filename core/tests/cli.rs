@@ -1666,6 +1666,62 @@ fn toc_adds_pages_and_links_to_every_heading() {
     assert!(count_occurrences(&with, b"/Dests") > 0);
 }
 
+/// Each entry of the table of contents links to its heading (#202): the link's `/Dest` is a
+/// name `/Dests` defines, made from the heading's `id` (or `__sgtoc_N`) as for any `#id`
+/// link, and it points at the page the heading is on.
+#[test]
+fn every_toc_link_names_the_destination_of_its_heading() {
+    let html = r#"<html><head><meta charset="utf-8"></head><body>
+        <h1 id="sec1">With an id</h1>
+        <h2 style="break-before: page">Without an id</h2>
+        <h1 style="break-before: page" id="sec 3">A space in the id</h1>
+        <h1 style="break-before: page" id="はじめに">A non-ASCII id</h1>
+        <h1 style="break-before: page" id="q&amp;&quot;&lt;x">Markup characters in the id</h1>
+    </body></html>"#;
+    let expected = ["a_sec1", "a___sgtoc_1", "a_sec_3", "a_____", "a_q___x"];
+
+    for (mode, name) in [
+        (None, "toc-dests-batch"),
+        (Some("--streaming"), "toc-dests-streaming"),
+    ] {
+        let mut args = vec!["--toc", "--no-pdf-compression"];
+        args.extend(mode);
+        let bytes = run_cli_with(html, &args, name);
+        let text = String::from_utf8_lossy(&bytes);
+
+        // The document has no links of its own, so these are the TOC's.
+        let links: Vec<&str> = text
+            .split("/Dest /")
+            .skip(1)
+            .map(|rest| {
+                rest.split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(links, expected, "{name}");
+
+        // The page objects in reading order: the TOC's, then one for each heading.
+        let kids = text.split("/Kids [").nth(1).unwrap();
+        let pages: Vec<&str> = kids
+            .split(']')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .step_by(3)
+            .collect();
+        assert_eq!(pages.len(), 1 + expected.len(), "{name}");
+
+        assert!(text.contains("/Dests"), "{name}");
+        for (link, page) in links.iter().zip(&pages[1..]) {
+            assert!(
+                text.contains(&format!("/{link} [{page} 0 R /XYZ")),
+                "{name}: /Dests must send /{link} to its heading's page"
+            );
+        }
+    }
+}
+
 #[test]
 fn disable_toc_links_drops_the_link_annotations() {
     let bytes = run_cli_with(

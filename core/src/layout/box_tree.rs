@@ -1176,7 +1176,13 @@ fn link_href(dom: &Dom, node: NodeId) -> Option<Rc<str>> {
         .find(|attr| &*attr.name.local == "href")
         .map(|attr| attr.value.trim())
         .filter(|href| !href.is_empty())?;
-    if href.len() >= 11 && href[..11].eq_ignore_ascii_case("javascript:") {
+    // Compared as bytes: byte 11 may be inside a character of the `href` (#202).
+    let scheme = b"javascript:";
+    if href
+        .as_bytes()
+        .get(..scheme.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    {
         return None;
     }
     Some(Rc::from(href))
