@@ -248,25 +248,28 @@ impl<S: Sink> StreamingPdfWriter<S> {
         self.usages.resize_with(fonts.len(), FontUsage::default);
     }
 
-    /// Add anchors to the document being written (see [`Self::begin_document`]).
-    pub(crate) fn extend_anchor_names(&mut self, names: HashMap<NodeId, String>) {
-        self.links.anchor_names.extend(names);
+    /// Add anchors to the document being written: the `id` of each element that a `#id` link
+    /// can point at. Their destinations are named in the document's scope
+    /// (see [`Self::begin_document`]).
+    pub(crate) fn extend_anchor_names(&mut self, ids: HashMap<NodeId, String>) {
+        let scope = self.scope;
+        self.links.anchor_names.extend(
+            ids.into_iter()
+                .map(|(node, id)| (node, scope.destination_name(&id))),
+        );
     }
 
     /// Start a document: the pages written from now on belong to it, until the next call.
     ///
     /// A `NodeId` only means something within its own document, so the anchors of the
-    /// document before are dropped, and `anchor_names` (the destination names of the new
-    /// document's anchors, made with `scope`) takes their place. The `#id` links of its pages
-    /// are named within `scope`. Writing a cover or a table of contents between two pages of
-    /// the body, or the other way round, does not mix their anchors up.
-    pub(crate) fn begin_document(
-        &mut self,
-        scope: DestinationScope,
-        anchor_names: HashMap<NodeId, String>,
-    ) {
+    /// document before are dropped, and `ids` (those of the new document's anchors, as in
+    /// [`Self::extend_anchor_names`]) take their place. Both the destinations and the `#id`
+    /// links of its pages are named within `scope`. Writing a cover or a table of contents
+    /// between two pages of the body, or the other way round, does not mix their anchors up.
+    pub(crate) fn begin_document(&mut self, scope: DestinationScope, ids: HashMap<NodeId, String>) {
         self.scope = scope;
-        self.links.anchor_names = anchor_names;
+        self.links.anchor_names.clear();
+        self.extend_anchor_names(ids);
     }
 
     pub(crate) fn shift_deferred_page_numbers(&mut self, offset: usize) -> Option<()> {
@@ -1629,11 +1632,10 @@ mod tests {
             let scope = DestinationScope::new(index as u32);
             let dom = html::parse(src.as_bytes());
             let styles = compute_styles(&dom, &user_agent_stylesheet(), &Stylesheet::default());
-            let names = crate::html::collect_anchor_targets(&dom)
+            let ids = crate::html::collect_anchor_targets(&dom)
                 .into_iter()
-                .map(|(node, id)| (node, scope.destination_name(&id)))
                 .collect();
-            writer.begin_document(scope, names);
+            writer.begin_document(scope, ids);
             for page in &paginate_document(&dom, &styles, &fonts, &settings) {
                 writer
                     .write_page(page, &styles, &HashMap::new(), &fonts, None)
@@ -1692,6 +1694,46 @@ mod tests {
         assert_eq!(count_occurrences(&bytes, b"/Dest /a_x\n"), 1);
         assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x\n"), 1);
         assert_eq!(count_occurrences(&bytes, b"/Dest /a2_x\n"), 1);
+    }
+
+    #[test]
+    fn anchors_added_later_are_named_in_the_scope_of_their_document() {
+        // #173: the streaming engine adds the anchors it parses after the document began.
+        // Their destinations are named in the same scope as the links that point at them.
+        let fonts = test_fonts();
+        let settings = PageSettings::default();
+        let mut writer = StreamingPdfWriter::with_options(
+            &fonts,
+            settings,
+            MemorySink::new(),
+            Vec::new(),
+            LinkSettings::default(),
+            PdfOutputOptions {
+                compress: false,
+                ..PdfOutputOptions::default()
+            },
+            HashMap::new(),
+        )
+        .expect("new should not fail");
+        let dom = html::parse(r##"<h1 id="x y">Head</h1><p><a href="#x y">up</a></p>"##.as_bytes());
+        let styles = compute_styles(&dom, &user_agent_stylesheet(), &Stylesheet::default());
+
+        writer.begin_document(DestinationScope::new(1), HashMap::new());
+        writer.extend_anchor_names(
+            crate::html::collect_anchor_targets(&dom)
+                .into_iter()
+                .collect(),
+        );
+        for page in &paginate_document(&dom, &styles, &fonts, &settings) {
+            writer
+                .write_page(page, &styles, &HashMap::new(), &fonts, None)
+                .expect("write_page should not fail");
+        }
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+        let page = &page_object_ids(&bytes)[0];
+
+        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/a1_x_y [{page} 0 R /XYZ")));
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x_y\n"), 1);
     }
 
     #[test]

@@ -689,7 +689,7 @@ pub fn anchor_destination_name(id: &str) -> String {
 /// `a_<id>`, as a PDF of a single document always did; scope `n` names it `a<n>_<id>`. A
 /// scope's prefix (`a_`, `a1_`, `a2_`...) is never the start of another scope's, so names
 /// from different scopes never collide.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct DestinationScope(u32);
 
 impl DestinationScope {

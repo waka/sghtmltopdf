@@ -32,8 +32,8 @@ use crate::layout::{
     StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
-    anchor_destination_name, DestinationScope, ImageAssetCache, LinkSettings, PageRole,
-    PreparedImage, StreamingPdfWriter, SvgFontDb,
+    DestinationScope, ImageAssetCache, LinkSettings, PageRole, PreparedImage, StreamingPdfWriter,
+    SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -385,9 +385,8 @@ impl<S: Sink> Engine<S> {
         // written", so elements parsed later are covered too (what is collected here is not a
         // list of `id`s but the mapping of which node has which name).
 
-        let anchor_names: HashMap<NodeId, String> = collect_anchor_targets(&self.parser.dom())
+        let anchor_ids: HashMap<NodeId, String> = collect_anchor_targets(&self.parser.dom())
             .into_iter()
-            .map(|(node, id)| (node, anchor_destination_name(&id)))
             .collect();
 
         let page_width = page_settings.content_width();
@@ -448,7 +447,7 @@ impl<S: Sink> Engine<S> {
                     .map_err(EngineError::Io)?;
             }
         }
-        writer.begin_document(DestinationScope::FIRST, anchor_names);
+        writer.begin_document(DestinationScope::FIRST, anchor_ids);
         // With a TOC, every body page number moves by the TOC's length, which is only known
         // at the end, so the HTML header/footer is drawn then as well.
         writer.defer_page_overlays(
@@ -736,13 +735,13 @@ impl<S: Sink> Engine<S> {
         let own_node = item_box.node;
         let item_style = own_node.and_then(|node| state.styles.get(&node).cloned());
         // The anchors parsed after the streaming state was set up are only visible here. A TOC
-        // heading with an `id` links to that name, so they are read before the headings.
+        // heading with an `id` links to the name made from it, so they are read before the
+        // headings.
         let mut anchors: HashMap<NodeId, String> = {
             let dom = parser.dom();
             nodes
                 .iter()
                 .flat_map(|&node| collect_anchor_targets_in_subtree(&dom, node))
-                .map(|(node, id)| (node, anchor_destination_name(&id)))
                 .collect()
         };
         let mut pages = Vec::new();

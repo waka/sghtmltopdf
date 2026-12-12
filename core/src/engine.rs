@@ -605,11 +605,12 @@ fn checked_page_count_add<E>(
 /// Pick out the `h1` to `h6` from the body's pages and collect their page numbers and anchor names.
 ///
 /// A heading with no `id` is given an automatic `__sgtoc_<serial>`, which is added to
-/// `anchor_names`.
+/// `anchor_ids`. [`TocHeading::anchor`] is the destination name of the heading's `id` in the
+/// first scope, where the body is written.
 fn collect_headings<'a>(
     dom: &Dom,
     pages: impl IntoIterator<Item = &'a [LaidOutBox]>,
-    anchor_names: &mut HashMap<NodeId, String>,
+    anchor_ids: &mut HashMap<NodeId, String>,
     serial_start: usize,
 ) -> Vec<(NodeId, TocHeading)> {
     fn heading_level(dom: &Dom, node: NodeId) -> Option<u8> {
@@ -700,15 +701,11 @@ fn collect_headings<'a>(
         .into_iter()
         .enumerate()
         .map(|(i, (node, level, body_page))| {
-            let anchor = match anchor_names.get(&node) {
-                Some(existing) => existing.clone(),
-                None => {
-                    // A heading with no `id` is given an automatic destination name.
-                    let name = anchor_destination_name(&format!("__sgtoc_{}", serial_start + i));
-                    anchor_names.insert(node, name.clone());
-                    name
-                }
-            };
+            // A heading with no `id` is given an automatic one.
+            let id = anchor_ids
+                .entry(node)
+                .or_insert_with(|| format!("__sgtoc_{}", serial_start + i));
+            let anchor = anchor_destination_name(id);
             let mut title = String::new();
             text_of(dom, node, &mut title);
             (
@@ -1351,10 +1348,8 @@ impl<S: Sink> Engine<S> {
         let mut styles = compute_styles(&dom, &ua, &author);
         apply_content_options(&mut styles, &options.content);
         // The candidate destinations for `<a href="#id">`.
-        let mut anchor_names: HashMap<NodeId, String> = collect_anchor_targets(&dom)
-            .into_iter()
-            .map(|(node, id)| (node, anchor_destination_name(&id)))
-            .collect();
+        let mut anchor_ids: HashMap<NodeId, String> =
+            collect_anchor_targets(&dom).into_iter().collect();
         let root_properties = root_custom_properties(&dom, &ua, &author);
         let page_rules = page_rules_with_extra(
             options.extra_page_css.as_deref(),
@@ -1415,7 +1410,7 @@ impl<S: Sink> Engine<S> {
         check_deadline(options.deadline)?;
 
         // For the cover and TOC, the body's pages are settled before the writer is created,
-        // because the anchor names assigned automatically to headings have to go into `LinkSettings`.
+        // because the `id`s assigned automatically to headings have to be given to the writer.
         let pages = paginate_document_with_absolutes(
             &mut dom,
             &styles,
@@ -1425,12 +1420,12 @@ impl<S: Sink> Engine<S> {
         );
 
         // Collecting the headings for the table of contents. A heading with no `id` is given
-        // an automatic destination name, which is added to `anchor_names`.
+        // an automatic `id`, which is added to `anchor_ids`.
         let headings = if options.toc.enabled {
             collect_headings(
                 &dom,
                 pages.iter().map(|page| page.boxes.as_slice()),
-                &mut anchor_names,
+                &mut anchor_ids,
                 0,
             )
             .into_iter()
@@ -1522,7 +1517,7 @@ impl<S: Sink> Engine<S> {
                 .map_err(EngineError::Io)?;
         }
 
-        writer.begin_document(DestinationScope::FIRST, anchor_names);
+        writer.begin_document(DestinationScope::FIRST, anchor_ids);
         // The cover and the TOC are separate documents whose `NodeId`s would collide with the
         // body's, so the body's bookmarks are registered only after them.
         writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
