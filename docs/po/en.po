@@ -2054,11 +2054,13 @@ msgstr ""
 
 #: src/usage/cli/reference.md:182
 msgid ""
-"外部リソースは取得しません。ローカルファイル・リモートURLの画像と外部CSSは非"
-"対応です"
+"リモートURLの画像と外部CSS(`<link rel=\"stylesheet\">`)は、`--allow-remote-"
+"assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイル"
+"は常に読みません"
 msgstr ""
-"No external resources are fetched. Images from local files or remote URLs, "
-"and external CSS, are not supported"
+"Images from remote URLs and external CSS (`<link rel=\"stylesheet\">`) are "
+"fetched only with `--allow-remote-assets`; without it nothing is fetched. "
+"Local files are never read"
 
 #: src/usage/cli/reference.md:183
 msgid ""
@@ -8801,6 +8803,11 @@ msgstr "Fetching remote images"
 msgid "既定では無効です。 `--allow-remote-assets`で明示的に有効化します。"
 msgstr ""
 "This is off by default. Turn it on explicitly with `--allow-remote-assets`."
+
+#: src/supports/images.md:214
+msgid "ヘッダー/フッターのHTML内のリモート画像も、同じオプションで取得されます。"
+msgstr ""
+"Remote images in the header and footer HTML are fetched with the same option."
 
 #: src/supports/images.md:215
 msgid ""

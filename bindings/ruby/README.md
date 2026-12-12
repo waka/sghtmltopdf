@@ -68,7 +68,8 @@ option; an empty string is an explicitly empty header or footer. Either HTML
 form takes precedence over simple text options for that side.
 
 Content uses the same placeholder expansion and margin clipping as file input.
-Embedded `data:` images are supported; external resources remain blocked.
+Embedded `data:` images are supported. Remote `http(s)` images and stylesheets are fetched
+only when `allow_remote_assets` is on; local files are never read.
 With server delegation, markup travels in URL query parameters, so URL length
 limits may apply and request logs may contain the markup.
 
