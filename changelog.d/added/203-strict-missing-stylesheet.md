@@ -1,0 +1,1 @@
+An opt-in strict mode for the Ruby `sghtmltopdf_stylesheet_link_tag` helper (#203). With `config.raise_on_missing_stylesheet = true`, or `strict: true` on one call, a stylesheet that cannot be found raises `Sghtmltopdf::MissingStylesheetError` instead of being skipped. `strict: false` turns it off for one call.

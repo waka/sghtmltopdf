@@ -14,7 +14,9 @@ module Sghtmltopdf
 
     # The keys interpreted on the Ruby side alone. They are not conversion options, so they
     # appear in neither the argv nor the query.
-    TRANSPORT_KEYS = %i[server_url server_open_timeout server_read_timeout chunk_size].freeze
+    RUBY_ONLY_KEYS = %i[
+      server_url server_open_timeout server_read_timeout chunk_size raise_on_missing_stylesheet
+    ].freeze
 
     # Alias keys (values are the canonical names). The CLI accepts `--allow` as an
     # alias of `--allow-path`, but the Ruby side must not carry both keys around.
@@ -137,7 +139,7 @@ module Sghtmltopdf
     def each_pair(options, &block)
       options.each do |key, value|
         key = canonical_key(key)
-        next if TRANSPORT_KEYS.include?(key)
+        next if RUBY_ONLY_KEYS.include?(key)
 
         pairs_for(key, value).each(&block)
       end

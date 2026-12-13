@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "rails_helper"
+require "stringio"
 require "tmpdir"
 
 # Confirm a PDF comes back from a controller of the dummy Rails app (spec/dummy).
@@ -403,6 +404,93 @@ RSpec.describe "a Rails controller", type: :rails do
       def inline(css, name: "main")
         File.write(@dir.join("#{name}.css"), css)
         view.sghtmltopdf_stylesheet_link_tag("css-fixtures/#{name}")
+      end
+
+      # Everything written to the Rails log while the block runs, one line per entry.
+      def logged
+        io = StringIO.new
+        original = Rails.logger
+        Rails.logger = Logger.new(io)
+        yield
+        io.string.lines
+      ensure
+        Rails.logger = original
+      end
+
+      # #203: a stylesheet that is silently dropped ships an unstyled PDF, so each
+      # one that cannot be found is named in the log, and rendering still goes ahead.
+      it "warns about each stylesheet it cannot find and inlines the others" do
+        File.write(@dir.join("main.css"), "h1 { color: red; }")
+        html = nil
+
+        lines = logged do
+          html = view.sghtmltopdf_stylesheet_link_tag(
+            "css-fixtures/absent", "css-fixtures/main", "css-fixtures/gone.css"
+          )
+        end
+
+        expect(html).to include("h1 { color: red; }")
+        expect(lines).to match([
+          a_string_including("WARN", "[sghtmltopdf]", %("css-fixtures/absent.css")),
+          a_string_including("WARN", "[sghtmltopdf]", %("css-fixtures/gone.css"))
+        ])
+      end
+
+      it "still returns an empty string when no stylesheet is found" do
+        html = nil
+
+        lines = logged { html = view.sghtmltopdf_stylesheet_link_tag("css-fixtures/absent") }
+
+        expect(html).to eq("")
+        expect(lines).to match([a_string_including("WARN", %("css-fixtures/absent.css"))])
+      end
+
+      it "logs nothing when every stylesheet is found" do
+        lines = logged { inline("h1 { color: red; }") }
+
+        expect(lines).to be_empty
+      end
+
+      # #203: strict mode is opt-in, so that a test run or an error tracker catches a
+      # missing stylesheet instead of a customer's PDF. It raises instead of skipping.
+      describe "strict mode" do
+        it "raises for a missing stylesheet when the setting is on" do
+          Sghtmltopdf.configure { |c| c.raise_on_missing_stylesheet = true }
+          File.write(@dir.join("main.css"), "h1 { color: red; }")
+
+          expect { view.sghtmltopdf_stylesheet_link_tag("css-fixtures/main", "css-fixtures/absent") }
+            .to raise_error(Sghtmltopdf::MissingStylesheetError, %r{"css-fixtures/absent\.css"})
+        end
+
+        it "raises an Sghtmltopdf::Error for a missing stylesheet with strict: true" do
+          expect { view.sghtmltopdf_stylesheet_link_tag("css-fixtures/absent", strict: true) }
+            .to raise_error(Sghtmltopdf::Error, %r{"css-fixtures/absent\.css"})
+        end
+
+        it "lets strict: false skip with a warning although the setting is on" do
+          Sghtmltopdf.configure { |c| c.raise_on_missing_stylesheet = true }
+          html = nil
+
+          lines = logged do
+            html = view.sghtmltopdf_stylesheet_link_tag("css-fixtures/absent", strict: false)
+          end
+
+          expect(html).to eq("")
+          expect(lines).to match([a_string_including("WARN", %("css-fixtures/absent.css"))])
+        end
+
+        it "inlines the stylesheets as usual when all of them are found" do
+          Sghtmltopdf.configure { |c| c.raise_on_missing_stylesheet = true }
+
+          expect(inline("h1 { color: red; }")).to include("h1 { color: red; }")
+        end
+
+        # The setting belongs to the helper: the converter rejects options it does not know.
+        it "does not hand the setting to the converter" do
+          Sghtmltopdf.configure { |c| c.raise_on_missing_stylesheet = true }
+
+          expect(Sghtmltopdf.render("<p>Hello</p>")).to start_with("%PDF")
+        end
       end
 
       it "points an absolute URL with asset_host back at the local file" do

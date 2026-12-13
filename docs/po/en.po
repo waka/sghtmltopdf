@@ -3835,6 +3835,14 @@ msgstr ""
 "Roughly how many bytes each call of the block receives in `render`; local "
 "conversion only"
 
+#: src/usage/ruby_rails.md:86
+msgid ""
+"`sghtmltopdf_stylesheet_link_tag`が見つけられないスタイルシートを読み飛ばさず"
+"例外にする"
+msgstr ""
+"Raise for a stylesheet `sghtmltopdf_stylesheet_link_tag` cannot find instead "
+"of skipping it"
+
 #: src/usage/ruby_rails.md:87
 msgid ""
 "Railsのレンダラ(`render pdf:`)では、これに加えて`disposition`・`filename`・"
@@ -4178,6 +4186,28 @@ msgstr ""
 "the engine can read, and every `@import` is spliced in. With Sprockets it "
 "uses the compiled CSS, so SCSS `@import`s, variables, and nesting are "
 "resolved by the application's Sass processor before the CSS is embedded."
+
+#: src/usage/ruby_rails.md:198
+msgid ""
+"見つからないスタイルシートは読み飛ばし、Railsのログへ警告を出します(PDFのレン"
+"ダリングは続行します)。 スタイルの当たっていないPDFができたときは、まずログを"
+"確認してください。"
+msgstr ""
+"A stylesheet that cannot be found is skipped with a warning in the Rails log "
+"(the PDF still renders). If a PDF comes out unstyled, check the log first."
+
+#: src/usage/ruby_rails.md:202
+msgid ""
+"読み飛ばさずに`Sghtmltopdf::MissingStylesheetError`を投げるストリクトモードも"
+"あります。 CIやエラートラッカーでアセットの解決失敗に気づけます。 設定の"
+"`raise_on_missing_stylesheet`で全体を切り替えるか、呼び出しごとに`strict:`で"
+"指定します。"
+msgstr ""
+"There is also a strict mode, which raises "
+"`Sghtmltopdf::MissingStylesheetError` instead of skipping, so that a failed "
+"asset lookup shows up in CI or in your error tracker. Switch it on for the "
+"whole application with the `raise_on_missing_stylesheet` setting, or choose "
+"per call with `strict:`."
 
 #: src/usage/ruby_rails.md:198
 msgid ""

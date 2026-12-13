@@ -166,6 +166,35 @@ RSpec.describe "an app with an asset pipeline" do
     expect(lines).to eq(%w[true true])
   end
 
+  # #203: a pipeline raises on an asset it does not have, which the lookup rescues.
+  # The stylesheet that gets dropped as a result must still be named in the log,
+  # and in strict mode in the error raised instead.
+  %w[propshaft dartsass-sprockets].each do |pipeline|
+    it "raises in strict mode for a stylesheet #{pipeline} cannot find" do
+      lines = in_pipeline_app(<<~'RUBY', pipeline: pipeline)
+        begin
+          view.sghtmltopdf_stylesheet_link_tag("no-such-sheet", strict: true)
+        rescue Sghtmltopdf::MissingStylesheetError => e
+          puts e.message.include?('"no-such-sheet.css"')
+        end
+      RUBY
+
+      expect(lines).to eq(%w[true])
+    end
+
+    it "warns about a stylesheet #{pipeline} cannot find" do
+      lines = in_pipeline_app(<<~'RUBY', pipeline: pipeline)
+        require "stringio"
+        log = StringIO.new
+        Rails.logger = Logger.new(log)
+        puts view.sghtmltopdf_stylesheet_link_tag("no-such-sheet").empty?
+        puts log.string.include?('[sghtmltopdf] stylesheet "no-such-sheet.css" not found')
+      RUBY
+
+      expect(lines).to eq(%w[true true])
+    end
+  end
+
   context "with Sprockets and Dart Sass" do
     it "uses compiled CSS with Sass modules, variables and nested selectors resolved" do
       lines = in_pipeline_app(<<~'RUBY', pipeline: "dartsass-sprockets")
