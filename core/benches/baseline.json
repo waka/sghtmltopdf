@@ -491,7 +491,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 23,
-      "pdf_bytes": 176342
+      "pdf_bytes": 176254
     },
     {
       "name": "cli/report_header_footer_html",
