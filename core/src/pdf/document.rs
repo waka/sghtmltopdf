@@ -49,7 +49,7 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect as PdfRect, Ref, TextStr};
 use super::outline::{collect_bookmark_positions, write_outline, Bookmark, OutlineEntry};
 use crate::fonts::{Font, FontCollection};
 use crate::html::NodeId;
-use crate::img::resolve_against_base_href;
+use crate::img::{percent_decode, resolve_against_base_href};
 use crate::layout::{
     resolve_border, shape_standalone_line, EdgeSizes, EmphasisMark, FragmentPosition, LaidOutBox,
     LaidOutContent, LaidOutTable, LaidOutTableRow, Layout, LineBox, Page, PageSettings, Rect,
@@ -551,11 +551,13 @@ pub fn encode_pdf_with_options(
 
     // Write the annotations themselves. An internal anchor only references a named
     // destination, so which page the target is on (a forward reference or not) does not matter.
+    let anchors: HashSet<&str> = links.anchor_names.values().map(String::as_str).collect();
     for (id, area) in &link_annotations {
         write_link_annotation(
             pdf.annotation(*id),
             area,
             DestinationScope::FIRST,
+            |id| anchors.contains(anchor_destination_name(id).as_str()),
             links.annotation_base_href(),
             output.scale,
             None,
@@ -627,11 +629,13 @@ fn with_file_identifier(mut bytes: Vec<u8>) -> Vec<u8> {
 
 /// Write one `/Link` annotation. An internal anchor (`#id`) writes a named destination
 /// (`/Dest`) in `scope`, the scope of the document the link is in, and an external link a
-/// `/URI` action.
+/// `/URI` action. `is_anchor` tells whether an element has an `id` (see
+/// [`link_destination_name`]).
 pub(super) fn write_link_annotation(
     mut annotation: pdf_writer::writers::Annotation<'_>,
     area: &LinkArea,
     scope: DestinationScope,
+    is_anchor: impl Fn(&str) -> bool,
     base_href: Option<&str>,
     scale: f32,
     struct_parent: Option<i32>,
@@ -656,7 +660,7 @@ pub(super) fn write_link_annotation(
         // target does not exist, the name never appears in `/Dests` and a viewer simply does
         // nothing on a click.
         Some(id) => {
-            let name = scope.destination_name(id);
+            let name = link_destination_name(scope, id, is_anchor);
             annotation.pair(Name(b"Dest"), Name(name.as_bytes()));
         }
         None => {
@@ -669,6 +673,26 @@ pub(super) fn write_link_annotation(
                 .uri(pdf_writer::Str(uri.as_bytes()));
         }
     }
+}
+
+/// The name of the destination that a link to `#fragment` asks for in `scope`, following
+/// "the indicated part" of the HTML Standard: that of the element whose `id` is the fragment
+/// as written, and if there is none, that of the element whose `id` is the fragment
+/// percent-decoded and read as UTF-8. `is_anchor` tells whether an element has an `id`.
+/// When neither does, the name is that of the fragment as written.
+fn link_destination_name(
+    scope: DestinationScope,
+    fragment: &str,
+    is_anchor: impl Fn(&str) -> bool,
+) -> String {
+    if fragment.contains('%') && !is_anchor(fragment) {
+        let decoded = percent_decode(fragment);
+        let decoded = String::from_utf8_lossy(&decoded);
+        if is_anchor(&decoded) {
+            return scope.destination_name(&decoded);
+        }
+    }
+    scope.destination_name(fragment)
 }
 
 /// Build the name used for the PDF named destination from an anchor's `id`.
