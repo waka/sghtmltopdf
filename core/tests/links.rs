@@ -109,8 +109,66 @@ fn a_link_to_a_non_ascii_id_resolves() {
                 <h2 id="はじめに">Intro</h2>"##,
             mode,
         );
-        assert_eq!(count_occurrences(&bytes, b"/Dest /a_____"), 1);
-        assert_eq!(count_occurrences(&bytes, b"/a_____ ["), 1);
+        let name = "a_#E3#81#AF#E3#81#98#E3#82#81#E3#81#AB";
+        assert_eq!(
+            count_occurrences(&bytes, format!("/Dest /{name}").as_bytes()),
+            1
+        );
+        assert_eq!(
+            count_occurrences(&bytes, format!("/{name} [").as_bytes()),
+            1
+        );
+    }
+}
+
+/// Ids are distinct when any character differs (HTML Standard, 3.2.6), so each `#id` link
+/// reaches its own element, also when the ids differ only in characters that a PDF name
+/// can't hold as they are (#207).
+#[test]
+fn links_to_ids_that_differ_only_in_punctuation_or_script_reach_their_own_elements() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let bytes = build_pdf(
+            r##"<meta charset="utf-8">
+                <p><a href="#はじめに">1</a> <a href="#おわりに">2</a>
+                   <a href="#sec 3">3</a> <a href="#sec_3">4</a> <a href="#sec#203">5</a></p>
+                <h2 style="break-before: page" id="はじめに">Intro</h2>
+                <h2 style="break-before: page" id="おわりに">Outro</h2>
+                <h2 style="break-before: page" id="sec 3">A space</h2>
+                <h2 style="break-before: page" id="sec_3">An underscore</h2>
+                <h2 style="break-before: page" id="sec#203">What the space is written as</h2>"##,
+            mode,
+        );
+        let text = String::from_utf8_lossy(&bytes);
+
+        // The names the links ask for, in the order of the links.
+        let names: Vec<&str> = text
+            .split("/Dest /")
+            .skip(1)
+            .map(|rest| {
+                rest.split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(names.len(), 5);
+
+        // The page objects in reading order: the links', then one for each heading.
+        let kids = text.split("/Kids [").nth(1).unwrap();
+        let pages: Vec<&str> = kids
+            .split(']')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .step_by(3)
+            .collect();
+        assert_eq!(pages.len(), 6);
+
+        for (name, page) in names.iter().zip(&pages[1..]) {
+            assert!(
+                text.contains(&format!("/{name} [{page} 0 R /XYZ")),
+                "/{name} must be sent to its own heading's page"
+            );
+        }
     }
 }
 

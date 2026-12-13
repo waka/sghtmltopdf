@@ -1732,8 +1732,8 @@ mod tests {
         let bytes = writer.finish(&fonts).expect("finish should not fail");
         let page = &page_object_ids(&bytes)[0];
 
-        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/a1_x_y [{page} 0 R /XYZ")));
-        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x_y\n"), 1);
+        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/a1_x#20y [{page} 0 R /XYZ")));
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x#20y\n"), 1);
     }
 
     #[test]

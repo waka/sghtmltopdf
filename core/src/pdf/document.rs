@@ -673,10 +673,9 @@ pub(super) fn write_link_annotation(
 
 /// Build the name used for the PDF named destination from an anchor's `id`.
 ///
-/// Using the `id` value directly as a name object would require escaping spaces, `#` and
-/// delimiters. Only ASCII alphanumerics plus `-`/`_` are kept, everything else is replaced
-/// with `_`, and a prefix is added (a collision merely resolves "destinations of the same
-/// name to the first one" and breaks nothing).
+/// The `id` is kept whole after a prefix, so ids that differ have names that differ (#207).
+/// Writing the name object escapes what PDF syntax cannot hold (spaces, `#`, delimiters and
+/// non-ASCII bytes) as `#xx`; `pdf_writer::Name` does that.
 pub fn anchor_destination_name(id: &str) -> String {
     DestinationScope::FIRST.destination_name(id)
 }
@@ -717,13 +716,7 @@ impl DestinationScope {
             name.push_str(&self.0.to_string());
         }
         name.push('_');
-        for ch in id.chars() {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                name.push(ch);
-            } else {
-                name.push('_');
-            }
-        }
+        name.push_str(id);
         name
     }
 }
@@ -7779,14 +7772,28 @@ mod tests {
         assert_eq!(DestinationScope::new(1).destination_name("sec1"), "a1_sec1");
         assert_eq!(
             DestinationScope::new(12).destination_name("sec 1"),
-            "a12_sec_1"
+            "a12_sec 1"
         );
     }
 
     #[test]
     fn no_two_scopes_name_a_destination_alike() {
         // Ids that look like the number of a scope, or of a prefix, are the awkward ones.
-        let ids = ["x", "1_x", "11_x", "_x", "", "a", "a_x", "1", "11"];
+        let ids = [
+            "x",
+            "1_x",
+            "11_x",
+            "_x",
+            "",
+            "a",
+            "a_x",
+            "1",
+            "11",
+            "sec 1",
+            "sec_1",
+            "はじめに",
+            "おわりに",
+        ];
         let mut seen = HashSet::new();
         for scope in (0..120).map(DestinationScope::new) {
             for id in ids {
@@ -7800,11 +7807,12 @@ mod tests {
     }
 
     #[test]
-    fn destination_names_are_sanitised_for_pdf_names() {
-        assert_eq!(anchor_destination_name("sec1"), "a_sec1");
-        assert_eq!(anchor_destination_name("sec 1"), "a_sec_1");
-        assert_eq!(anchor_destination_name("日本語"), "a____");
-        assert_eq!(anchor_destination_name("a-b_c"), "a_a-b_c");
+    fn a_destination_name_keeps_every_character_of_the_id() {
+        // #207: a name that drops characters is shared by ids that differ only in them.
+        // Escaping for the PDF syntax is left to the writing of the name object.
+        for id in ["sec1", "sec 1", "日本語", "a-b_c", "q&\"<x#/%"] {
+            assert_eq!(anchor_destination_name(id), format!("a_{id}"));
+        }
     }
 
     #[test]
