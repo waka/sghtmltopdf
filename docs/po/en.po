@@ -2054,19 +2054,27 @@ msgstr ""
 
 #: src/usage/cli/reference.md:182
 msgid ""
-"外部リソースは取得しません。ローカルファイル・リモートURLの画像と外部CSSは非"
-"対応です"
+"リモートURLの画像と外部CSS(`<link rel=\"stylesheet\">`)は、`--allow-remote-"
+"assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイル"
+"は常に読みません"
 msgstr ""
-"No external resources are fetched. Images from local files or remote URLs, "
-"and external CSS, are not supported"
+"Images from remote URLs and external CSS (`<link rel=\"stylesheet\">`) are "
+"fetched only with `--allow-remote-assets`; without it nothing is fetched. "
+"Local files are never read"
 
 #: src/usage/cli/reference.md:183
 msgid ""
-"ヘッダー/フッターHTML内の`@font-face`は読み込みません。そこでしか使わないフォ"
-"ントは`--font`で明示してください"
+"ヘッダー/フッターHTML内の`@font-face`(`<style>`と`<link rel=\"stylesheet\">`)"
+"も読み込みます。最初のページを書く前に1度だけ登録され、本文が同じ`@font-"
+"face`を宣言している場合は読み込み直しません。本文と同じ名前のフォントは本文の"
+"ものが優先されます。リモートのフォントは`--allow-remote-assets`を付けたときだ"
+"け取得します"
 msgstr ""
-"`@font-face` inside the header or footer HTML is not loaded. Name any font "
-"used only there with `--font`"
+"`@font-face` inside the header or footer HTML (`<style>` and `<link "
+"rel=\"stylesheet\">`) is loaded too. It is registered once, before the first "
+"page, and is not loaded again when the body declares the same `@font-face`. A "
+"font of the same name as one in the body is the body's. Remote fonts are "
+"fetched only with `--allow-remote-assets`"
 
 #: src/usage/cli/reference.md:185 src/migration/wkhtmltopdf.md:44
 msgid "表紙と目次"
@@ -8801,6 +8809,11 @@ msgstr "Fetching remote images"
 msgid "既定では無効です。 `--allow-remote-assets`で明示的に有効化します。"
 msgstr ""
 "This is off by default. Turn it on explicitly with `--allow-remote-assets`."
+
+#: src/supports/images.md:214
+msgid "ヘッダー/フッターのHTML内のリモート画像も、同じオプションで取得されます。"
+msgstr ""
+"Remote images in the header and footer HTML are fetched with the same option."
 
 #: src/supports/images.md:215
 msgid ""
