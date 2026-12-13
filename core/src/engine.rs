@@ -35,9 +35,8 @@ use crate::layout::{
     LaidOutBox, LaidOutContent, PageSettings, Rect,
 };
 use crate::pdf::{
-    anchor_destination_name, collect_tag_roles, Bookmark, DestinationScope, ImageAssetCache,
-    LinkSettings, PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter,
-    SvgFontDb,
+    collect_tag_roles, Bookmark, DestinationScope, ImageAssetCache, LinkSettings, PageOverlay,
+    PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -528,7 +527,9 @@ pub struct TocHeading {
     /// The 0-based page number within the body. The displayed number is
     /// `body_page + 1 + the TOC page count + page_offset`.
     pub body_page: usize,
-    /// The named destination to link to.
+    /// The heading's `id`, or `__sgtoc_N` for a heading without one. Link to the heading
+    /// with `href="#<anchor>"`, as to any element. It is the value as the document has it,
+    /// so escape it for the HTML.
     pub anchor: String,
 }
 
@@ -605,8 +606,7 @@ fn checked_page_count_add<E>(
 /// Pick out the `h1` to `h6` from the body's pages and collect their page numbers and anchor names.
 ///
 /// A heading with no `id` is given an automatic `__sgtoc_<serial>`, which is added to
-/// `anchor_ids`. [`TocHeading::anchor`] is the destination name of the heading's `id` in the
-/// first scope, where the body is written.
+/// `anchor_ids`.
 fn collect_headings<'a>(
     dom: &Dom,
     pages: impl IntoIterator<Item = &'a [LaidOutBox]>,
@@ -705,7 +705,7 @@ fn collect_headings<'a>(
             let id = anchor_ids
                 .entry(node)
                 .or_insert_with(|| format!("__sgtoc_{}", serial_start + i));
-            let anchor = anchor_destination_name(id);
+            let anchor = id.clone();
             let mut title = String::new();
             text_of(dom, node, &mut title);
             (
@@ -1613,7 +1613,7 @@ fn apply_page_rule_settings_override(base: PageSettings, page_rules: &[PageRule]
 mod tests {
     use super::*;
     use crate::layout::paginate_document;
-    use crate::pdf::write_document;
+    use crate::pdf::{anchor_destination_name, write_document};
     use crate::sink::MemorySink;
 
     const DEJAVU_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
@@ -2173,7 +2173,8 @@ mod tests {
             assert!(
                 text.contains(&format!(
                     "/{} [{} 0 R /XYZ",
-                    headings[0].anchor, body_page_id
+                    anchor_destination_name(&headings[0].anchor),
+                    body_page_id
                 )),
                 "duplicate destinations must still resolve to the first heading"
             );
@@ -2255,7 +2256,11 @@ mod tests {
         );
         for (heading, page_id) in headings.iter().zip(&ids[4..]) {
             assert!(
-                text.contains(&format!("/{} [{} 0 R /XYZ", heading.anchor, page_id)),
+                text.contains(&format!(
+                    "/{} [{} 0 R /XYZ",
+                    anchor_destination_name(&heading.anchor),
+                    page_id
+                )),
                 "heading destinations must resolve to body pages, not cover/TOC DOM IDs"
             );
         }

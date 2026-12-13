@@ -15,7 +15,7 @@ pub struct TocEntry {
     pub title: String,
     /// Page number to display.
     pub page: usize,
-    /// Named destination to link to.
+    /// The `id` of the element to link to.
     pub anchor: String,
     /// Destination name attached to this entry itself, for `--enable-toc-back-links`.
     pub back_anchor: Option<String>,
