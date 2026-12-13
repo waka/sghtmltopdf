@@ -31,8 +31,8 @@ use super::document::{
     alpha_gs_resource_name, collect_anchor_positions, collect_image_uses, collect_link_areas,
     collect_margin_box_usage, collect_opacity_uses, collect_usage, form_resource_name, render_box,
     render_header_footer_rules, render_margin_boxes, render_page_overlay, write_document_info,
-    write_link_annotation, write_resources, LinkSettings, PageOverlay, RefAllocator, RenderTarget,
-    TextFonts, ALPHA_STEPS,
+    write_link_annotation, write_resources, DestinationScope, LinkSettings, PageOverlay,
+    RefAllocator, RenderTarget, TextFonts, ALPHA_STEPS,
 };
 use super::file_id::{id_entry, FileIdHasher};
 use super::font::{embed_font_streaming_chunks, FontUsage, StreamCompressor};
@@ -92,8 +92,11 @@ pub struct StreamingPdfWriter<S: Sink> {
     /// (21 steps of 0.05). Allocated once for the whole document, as in batch mode (`encode_pdf`).
     alpha_gs_ids: Vec<Ref>,
     alpha_gs_names: Vec<String>,
-    /// The settings for generating link annotations.
+    /// The settings for generating link annotations. `anchor_names` is the table of the
+    /// document being written ([`Self::begin_document`]).
     links: LinkSettings,
+    /// The scope of the destination names of the document being written.
+    scope: DestinationScope,
     /// The positions of the anchors found on the pages written so far
     /// (name, page Ref, x, y). Written out as the `/Dests` dictionary in `finish`.
     destinations: Vec<(String, Ref, f32, f32)>,
@@ -194,6 +197,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             alpha_gs_ids: alpha_gs_ids.clone(),
             alpha_gs_names,
             links,
+            scope: DestinationScope::FIRST,
             destinations: Vec::new(),
             outline_entries: Vec::new(),
             compressor: None,
@@ -244,12 +248,28 @@ impl<S: Sink> StreamingPdfWriter<S> {
         self.usages.resize_with(fonts.len(), FontUsage::default);
     }
 
-    pub(crate) fn extend_anchor_names(&mut self, names: HashMap<NodeId, String>) {
-        self.links.anchor_names.extend(names);
+    /// Add anchors to the document being written: the `id` of each element that a `#id` link
+    /// can point at. Their destinations are named in the document's scope
+    /// (see [`Self::begin_document`]).
+    pub(crate) fn extend_anchor_names(&mut self, ids: HashMap<NodeId, String>) {
+        let scope = self.scope;
+        self.links.anchor_names.extend(
+            ids.into_iter()
+                .map(|(node, id)| (node, scope.destination_name(&id))),
+        );
     }
 
-    pub(crate) fn replace_anchor_names(&mut self, names: HashMap<NodeId, String>) {
-        self.links.anchor_names = names;
+    /// Start a document: the pages written from now on belong to it, until the next call.
+    ///
+    /// A `NodeId` only means something within its own document, so the anchors of the
+    /// document before are dropped, and `ids` (those of the new document's anchors, as in
+    /// [`Self::extend_anchor_names`]) take their place. Both the destinations and the `#id`
+    /// links of its pages are named within `scope`. Writing a cover or a table of contents
+    /// between two pages of the body, or the other way round, does not mix their anchors up.
+    pub(crate) fn begin_document(&mut self, scope: DestinationScope, ids: HashMap<NodeId, String>) {
+        self.scope = scope;
+        self.links.anchor_names.clear();
+        self.extend_anchor_names(ids);
     }
 
     pub(crate) fn shift_deferred_page_numbers(&mut self, offset: usize) -> Option<()> {
@@ -572,6 +592,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             write_link_annotation(
                 chunk.annotation(id),
                 area,
+                self.scope,
                 self.links.annotation_base_href(),
                 self.output.scale,
                 struct_parent,
@@ -1009,6 +1030,7 @@ mod tests {
     use crate::fonts::Font;
     use crate::html;
     use crate::layout::{paginate_document, paginate_streaming};
+    use crate::pdf::DestinationScope;
     use crate::sink::MemorySink;
     use crate::style::{compute_styles, parse_stylesheet, user_agent_stylesheet, Stylesheet};
 
@@ -1585,6 +1607,133 @@ mod tests {
         assert_eq!(count_occurrences(&bytes, b"/FontFile2"), 2);
         assert_eq!(count_occurrences(&bytes, b"/Subtype /Type0"), 2);
         assert_xref_matches_objects(&bytes);
+    }
+
+    /// Write `documents`, each as its own document in scope `index`, to one uncompressed PDF.
+    /// Every document is parsed on its own, so the same HTML gives the same `NodeId`s.
+    fn stream_documents(documents: &[&str]) -> Vec<u8> {
+        let fonts = test_fonts();
+        let settings = PageSettings::default();
+        let output = PdfOutputOptions {
+            compress: false,
+            ..PdfOutputOptions::default()
+        };
+        let mut writer = StreamingPdfWriter::with_options(
+            &fonts,
+            settings,
+            MemorySink::new(),
+            Vec::new(),
+            LinkSettings::default(),
+            output,
+            HashMap::new(),
+        )
+        .expect("new should not fail");
+        for (index, src) in documents.iter().enumerate() {
+            let scope = DestinationScope::new(index as u32);
+            let dom = html::parse(src.as_bytes());
+            let styles = compute_styles(&dom, &user_agent_stylesheet(), &Stylesheet::default());
+            let ids = crate::html::collect_anchor_targets(&dom)
+                .into_iter()
+                .collect();
+            writer.begin_document(scope, ids);
+            for page in &paginate_document(&dom, &styles, &fonts, &settings) {
+                writer
+                    .write_page(page, &styles, &HashMap::new(), &fonts, None)
+                    .expect("write_page should not fail");
+            }
+        }
+        writer.finish(&fonts).expect("finish should not fail")
+    }
+
+    /// The object ids of the pages, in order.
+    fn page_object_ids(pdf: &[u8]) -> Vec<String> {
+        let text = String::from_utf8_lossy(pdf);
+        let kids = text
+            .split("/Kids [")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .expect("the page tree lists its pages");
+        kids.split_whitespace()
+            .step_by(3)
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn documents_that_repeat_an_id_get_a_destination_each() {
+        // #173: the same `id` in two documents of one PDF. Each is a destination of its own
+        // document, on its own page, rather than the second being dropped as a duplicate of
+        // the first.
+        let bytes = stream_documents(&[
+            r##"<h1 id="x">First</h1><p><a href="#x">up</a></p>"##,
+            r##"<h1 id="x">Second</h1><p><a href="#x">up</a></p>"##,
+        ]);
+        let text = String::from_utf8_lossy(&bytes);
+        let pages = page_object_ids(&bytes);
+        assert_eq!(pages.len(), 2);
+
+        assert!(
+            text.contains(&format!("/a_x [{} 0 R /XYZ", pages[0])),
+            "the first document's x is on its page"
+        );
+        assert!(
+            text.contains(&format!("/a1_x [{} 0 R /XYZ", pages[1])),
+            "the second document's x is on its page"
+        );
+    }
+
+    #[test]
+    fn a_link_stays_in_its_own_document() {
+        // Each document links to its own `#x`, not to the first one that was written.
+        let bytes = stream_documents(&[
+            r##"<h1 id="x">First</h1><p><a href="#x">up</a></p>"##,
+            r##"<h1 id="x">Second</h1><p><a href="#x">up</a></p>"##,
+            r##"<h1 id="x">Third</h1><p><a href="#x">up</a></p>"##,
+        ]);
+
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a_x\n"), 1);
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x\n"), 1);
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a2_x\n"), 1);
+    }
+
+    #[test]
+    fn anchors_added_later_are_named_in_the_scope_of_their_document() {
+        // #173: the streaming engine adds the anchors it parses after the document began.
+        // Their destinations are named in the same scope as the links that point at them.
+        let fonts = test_fonts();
+        let settings = PageSettings::default();
+        let mut writer = StreamingPdfWriter::with_options(
+            &fonts,
+            settings,
+            MemorySink::new(),
+            Vec::new(),
+            LinkSettings::default(),
+            PdfOutputOptions {
+                compress: false,
+                ..PdfOutputOptions::default()
+            },
+            HashMap::new(),
+        )
+        .expect("new should not fail");
+        let dom = html::parse(r##"<h1 id="x y">Head</h1><p><a href="#x y">up</a></p>"##.as_bytes());
+        let styles = compute_styles(&dom, &user_agent_stylesheet(), &Stylesheet::default());
+
+        writer.begin_document(DestinationScope::new(1), HashMap::new());
+        writer.extend_anchor_names(
+            crate::html::collect_anchor_targets(&dom)
+                .into_iter()
+                .collect(),
+        );
+        for page in &paginate_document(&dom, &styles, &fonts, &settings) {
+            writer
+                .write_page(page, &styles, &HashMap::new(), &fonts, None)
+                .expect("write_page should not fail");
+        }
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+        let page = &page_object_ids(&bytes)[0];
+
+        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/a1_x_y [{page} 0 R /XYZ")));
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x_y\n"), 1);
     }
 
     #[test]

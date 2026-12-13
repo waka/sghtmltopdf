@@ -32,8 +32,8 @@ use crate::layout::{
     StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
-    anchor_destination_name, ImageAssetCache, LinkSettings, PageRole, PreparedImage,
-    StreamingPdfWriter, SvgFontDb,
+    DestinationScope, ImageAssetCache, LinkSettings, PageRole, PreparedImage, StreamingPdfWriter,
+    SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -385,9 +385,8 @@ impl<S: Sink> Engine<S> {
         // written", so elements parsed later are covered too (what is collected here is not a
         // list of `id`s but the mapping of which node has which name).
 
-        let anchor_names: HashMap<NodeId, String> = collect_anchor_targets(&self.parser.dom())
+        let anchor_ids: HashMap<NodeId, String> = collect_anchor_targets(&self.parser.dom())
             .into_iter()
-            .map(|(node, id)| (node, anchor_destination_name(&id)))
             .collect();
 
         let page_width = page_settings.content_width();
@@ -435,9 +434,10 @@ impl<S: Sink> Engine<S> {
         )
         .map_err(EngineError::Io)?;
         // The cover is a separate document whose `NodeId`s would collide with the body's
-        // anchors, so they are set aside while it is written.
+        // anchors. It has none that anything links to, and is in the first scope, as it always
+        // was: its `#id` links go to the body's destinations.
         if let Some(html) = &self.options.cover_html {
-            writer.replace_anchor_names(HashMap::new());
+            writer.begin_document(DestinationScope::FIRST, HashMap::new());
             for page in render_standalone_document(html, &fonts, &page_settings) {
                 check_deadline(self.options.deadline)?;
                 writer.set_next_page_role(PageRole::Cover);
@@ -447,7 +447,7 @@ impl<S: Sink> Engine<S> {
                     .map_err(EngineError::Io)?;
             }
         }
-        writer.replace_anchor_names(anchor_names);
+        writer.begin_document(DestinationScope::FIRST, anchor_ids);
         // With a TOC, every body page number moves by the TOC's length, which is only known
         // at the end, so the HTML header/footer is drawn then as well.
         writer.defer_page_overlays(
@@ -735,13 +735,13 @@ impl<S: Sink> Engine<S> {
         let own_node = item_box.node;
         let item_style = own_node.and_then(|node| state.styles.get(&node).cloned());
         // The anchors parsed after the streaming state was set up are only visible here. A TOC
-        // heading with an `id` links to that name, so they are read before the headings.
+        // heading with an `id` links to the name made from it, so they are read before the
+        // headings.
         let mut anchors: HashMap<NodeId, String> = {
             let dom = parser.dom();
             nodes
                 .iter()
                 .flat_map(|&node| collect_anchor_targets_in_subtree(&dom, node))
-                .map(|(node, id)| (node, anchor_destination_name(&id)))
                 .collect()
         };
         let mut pages = Vec::new();
@@ -1002,8 +1002,8 @@ impl<S: Sink> Engine<S> {
                     )?;
                     writer.defer_page_overlays(false);
                     // The TOC is a separate document whose `NodeId`s must not alias the
-                    // body's anchors or bookmarks.
-                    writer.replace_anchor_names(HashMap::new());
+                    // body's anchors or bookmarks. Like the cover, it is in the first scope.
+                    writer.begin_document(DestinationScope::FIRST, HashMap::new());
                     writer.clear_bookmarks();
                     let total = numbering.total_pages()?;
                     for (index, page) in toc_pages.iter().enumerate() {

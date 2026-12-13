@@ -12,6 +12,7 @@ mod svg;
 mod tagging;
 mod xmp;
 
+pub(crate) use document::DestinationScope;
 pub use document::{
     anchor_destination_name, encode_pdf, encode_pdf_with_anchors, encode_pdf_with_options,
     write_document, write_document_with_options, LinkSettings, PageOverlay,
