@@ -6660,7 +6660,7 @@ msgid "既定では無効です。 `--allow-remote-assets`で明示的に有効�
 msgstr ""
 
 #: src/supports/images.md:214
-msgid "ヘッダー/フッターのHTML内のリモート画像も、同じオプションで取得されます。"
+msgid "ヘッダー/フッターのHTML内のリモート画像とスタイルシートも、同じオプションで取得されます。"
 msgstr ""
 
 #: src/supports/images.md:215

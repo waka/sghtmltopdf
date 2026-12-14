@@ -427,6 +427,8 @@ struct OverlayCache {
     images: Option<ImageAssetCache>,
     /// Fetched stylesheets, kept so a remote `<link>` is not fetched again for every page.
     stylesheets: DocumentImageCache,
+    /// The stylesheet fetcher, built once so its connection pool is reused across pages.
+    fetcher: Option<ImageFetcher>,
 }
 
 /// Build the header/footer overlays to composite onto this page.
@@ -456,7 +458,9 @@ fn build_page_overlays(
     } else {
         None
     };
-    let fetcher = overlay_fetcher(allow_remote_assets);
+    let fetcher = cached
+        .fetcher
+        .get_or_insert_with(|| overlay_fetcher(allow_remote_assets));
     let mut overlays = Vec::new();
     for (template, top) in [(&html.header, true), (&html.footer, false)] {
         let Some(template) = template else { continue };
@@ -466,7 +470,7 @@ fn build_page_overlays(
             fonts,
             settings,
             top,
-            &fetcher,
+            fetcher,
             &cached.stylesheets,
             images.as_deref(),
         ) {
@@ -2290,7 +2294,7 @@ mod tests {
 
     #[test]
     fn overlay_fetcher_refuses_remote_urls_unless_allowed() {
-        let remote = ImgSrc::RemoteUrl("https://example.com/a.css".to_string());
+        let remote = ImgSrc::RemoteUrl("http://127.0.0.1:9/a.css".to_string());
         let refused = overlay_fetcher(false)
             .fetch(&remote)
             .unwrap_err()
@@ -2299,7 +2303,7 @@ mod tests {
         let attempted = overlay_fetcher(true).fetch(&remote);
         assert!(
             !attempted.is_err_and(|e| e.to_string().contains("disabled by default")),
-            "an allowed fetch must reach the network layer"
+            "an allowed fetch must reach the resolver, which blocks the loopback address offline"
         );
     }
 

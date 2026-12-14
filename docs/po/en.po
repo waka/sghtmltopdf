@@ -8805,9 +8805,9 @@ msgstr ""
 "This is off by default. Turn it on explicitly with `--allow-remote-assets`."
 
 #: src/supports/images.md:214
-msgid "ヘッダー/フッターのHTML内のリモート画像も、同じオプションで取得されます。"
+msgid "ヘッダー/フッターのHTML内のリモート画像とスタイルシートも、同じオプションで取得されます。"
 msgstr ""
-"Remote images in the header and footer HTML are fetched with the same option."
+"Remote images and stylesheets in the header and footer HTML are fetched with the same option."
 
 #: src/supports/images.md:215
 msgid ""
