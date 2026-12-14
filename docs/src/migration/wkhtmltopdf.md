@@ -75,7 +75,7 @@ HTMLでヘッダーを作る場合も、HTMLのテキストとして`[page]`が�
 * XSLT: `--xsl-style-sheet`・`--dump-default-toc-xsl`(目次は内蔵テンプレート + CSSで代替)
 * 画像の再エンコード: `--image-quality`・`--image-dpi`
 * ネットワーク: `--proxy`・`--cookie`・`--custom-header`・`--username`/`--password`・`--ssl-*`
-* WebKit固有: `--disable-smart-shrinking`・`--viewport-size`・`--lowquality`・`--print-media-type`(常に印刷メディア扱い)
+* WebKit固有: `--viewport-size`・`--lowquality`・`--print-media-type`(常に印刷メディア扱い)
 * PDFフォーム: `--enable-forms`
 
 ## HTML/CSS側で必要になる調整

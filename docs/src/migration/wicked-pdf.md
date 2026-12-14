@@ -64,6 +64,7 @@ CLIのフラグ名をそのままキーにした平坦なHashを使う(`_`が`-`
 | `title:` | 同じ | PDFのメタデータ |
 | `user_style_sheet:` | 同じ | パスの配列も可 |
 | `no_pdf_compression: true` | 同じ | |
+| `disable_smart_shrinking: true` | 同じ | 先に指定した`enable_smart_shrinking`を打ち消すだけで、ほかは何も変わらない(既定で縮小しない)。wkhtmltopdfの既定の縮小を再現するには`enable_smart_shrinking: true` |
 | `cover: "shared/cover"` | `cover: <ファイルパス>` | テンプレート名ではなくHTMLファイルのパス(後述) |
 | `toc: {}` | `toc: true` | 見た目は`toc_header_text:`などで調整 |
 | `header: {left:, center:, right:}` | `header_left:` / `header_center:` / `header_right:` | |
@@ -73,7 +74,6 @@ CLIのフラグ名をそのままキーにした平坦なHashを使う(`_`が`-`
 | `disable_javascript` / `javascript_delay` / `window_status` | — | JSは実行しない(設計上の非目標) |
 | `print_media_type` | — | 常に`print`メディア扱い |
 | `lowquality` / `viewport_size` | — | WebKit固有 |
-| `disable_smart_shrinking` | — | 不要(既定で縮小しない)。wkhtmltopdfの既定の縮小を再現するには`enable_smart_shrinking: true` |
 | `exe_path` / `wkhtmltopdf` | — | 外部プロセスを使わない |
 | `extra` | — | 生のコマンドライン文字列は受けない。個別のキーで指定する |
 

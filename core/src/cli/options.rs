@@ -260,8 +260,13 @@ pub struct ConvertArgs {
     /// Lay the page out wider and draw it smaller, as wkhtmltopdf's smart shrinking does: at
     /// least 1.25 times wider, and as wide as the content when that is wider, at most twice
     /// (not available with --streaming)
-    #[arg(long, action = ArgAction::SetTrue)]
+    #[arg(long, action = ArgAction::SetTrue, overrides_with = "disable_smart_shrinking")]
     pub enable_smart_shrinking: bool,
+
+    /// Do not use smart shrinking (the default; accepted so wkhtmltopdf command lines keep
+    /// working). With both, the last one wins, as in wkhtmltopdf
+    #[arg(long, action = ArgAction::SetTrue, overrides_with = "enable_smart_shrinking")]
+    pub disable_smart_shrinking: bool,
 
     /// Convert fill and stroke colours to grayscale
     #[arg(short = 'g', long, action = ArgAction::SetTrue)]
