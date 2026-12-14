@@ -42,6 +42,7 @@
 * フォントはTTF / OTFのみ。WOFF / WOFF2は非対応です
 * カラーフォントは埋め込みビットマップ(`CBDT`/`CBLC`・`sbix`)と`COLR`/`CPAL` v0のみ。COLRv1(グラデーション)とOpenType SVGは非対応です。絵文字は[フォント](../supports/fonts.md#絵文字)を参照してください
 * `--grayscale`を指定しても、JPEGとCMYK画像・SVGはカラーのまま残ります
+* `--enable-smart-shrinking`では、表紙・目次・ヘッダー・フッターも本文と同じ縮尺で描きます。wkhtmltopdfはそれぞれを別々に縮小します
 
 ## CSSの主な制限
 

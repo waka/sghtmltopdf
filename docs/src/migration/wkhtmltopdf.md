@@ -12,6 +12,7 @@ Railsでwicked_pdf経由で使っている場合は[wicked_pdfからの移行](w
 |---|---|---|
 | CLIオプションとCSSの`@page` | CLIが勝つ | `@page`が勝つ(CLIは初期値) |
 | マージンの既定値 | 四辺10mm | 四辺1in(96px) |
+| 縮小 | 既定で有効(ページを1.25倍以上に広げて組み、縮小して描く) | 既定で無効(`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小) |
 | 表紙・目次の指定 | 位置引数(`cover a.html toc`) | `--cover <PATH>` / `--toc` |
 | 複数HTMLの結合 | できる | できない(入力は1つ) |
 | ヘッダー/フッターのページ変数 | JavaScriptで差し込み | プレースホルダ置換(JSは実行しない) |

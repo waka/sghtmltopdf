@@ -257,6 +257,12 @@ pub struct ConvertArgs {
     #[arg(long, value_name = "FACTOR", default_value_t = 1.0)]
     pub zoom: f32,
 
+    /// Lay the page out wider and draw it smaller, as wkhtmltopdf's smart shrinking does: at
+    /// least 1.25 times wider, and as wide as the content when that is wider, at most twice
+    /// (not available with --streaming)
+    #[arg(long, action = ArgAction::SetTrue)]
+    pub enable_smart_shrinking: bool,
+
     /// Convert fill and stroke colours to grayscale
     #[arg(short = 'g', long, action = ArgAction::SetTrue)]
     pub grayscale: bool,

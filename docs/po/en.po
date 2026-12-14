@@ -1718,6 +1718,22 @@ msgstr "1.0"
 msgid "拡大率。`--dpi`の係数に掛かる"
 msgstr "A scale factor, multiplied into the `--dpi` factor"
 
+#: src/usage/cli/reference.md:93 src/migration/wkhtmltopdf-options.md:107
+#: src/usage/cli/streaming.md:20
+msgid "`--enable-smart-shrinking`"
+msgstr "`--enable-smart-shrinking`"
+
+#: src/usage/cli/reference.md:93
+msgid ""
+"wkhtmltopdfと同じく、ページを広げて組み、縮小して描く。ページ幅は常に1.25倍"
+"以上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・ヘッダー・フ"
+"ッターも同じ縮尺で描く。`--streaming`とは併用できない"
+msgstr ""
+"Lay the page out wider and draw it smaller, as wkhtmltopdf does: always at "
+"least 1.25 times wider, and as wide as the content when that is wider, at "
+"most twice as wide. The cover, the table of contents and the header and "
+"footer are drawn at the same scale. It cannot be combined with `--streaming`"
+
 #: src/usage/cli/reference.md:93
 msgid "`-g`, `--grayscale`"
 msgstr "`-g`, `--grayscale`"
@@ -2487,6 +2503,12 @@ msgstr "`<style>` or `<link rel=\"stylesheet\">` after `<body>`"
 #: src/usage/cli/streaming.md:19
 msgid "既に書き出したページへ遡って適用できない"
 msgstr "It cannot be applied retroactively to pages that are already written"
+
+#: src/usage/cli/streaming.md:20
+msgid "文書全体の幅を測ってから組み直すため、ページを書き出しながらでは使えない"
+msgstr ""
+"It measures the width of the whole document before laying it out again, so "
+"it cannot run while pages are being written"
 
 #: src/usage/cli/streaming.md:21
 msgid "警告のうえ続行するもの"
@@ -9476,6 +9498,20 @@ msgid "四辺1in(96px)"
 msgstr "1in (96px) on all four sides"
 
 #: src/migration/wkhtmltopdf.md:15
+msgid "縮小"
+msgstr "Shrinking"
+
+#: src/migration/wkhtmltopdf.md:15
+msgid "既定で有効(ページを1.25倍以上に広げて組み、縮小して描く)"
+msgstr ""
+"On by default: the page is laid out at least 1.25 times wider and drawn "
+"smaller"
+
+#: src/migration/wkhtmltopdf.md:15
+msgid "既定で無効(`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小)"
+msgstr "Off by default (`--enable-smart-shrinking` shrinks as wkhtmltopdf does)"
+
+#: src/migration/wkhtmltopdf.md:15
 msgid "表紙・目次の指定"
 msgstr "Specifying a cover and a table of contents"
 
@@ -10345,12 +10381,21 @@ msgid "`--run-script <js>`"
 msgstr "`--run-script <js>`"
 
 #: src/migration/wkhtmltopdf-options.md:107
-msgid "`--disable-smart-shrinking` / `--enable-smart-shrinking`"
-msgstr "`--disable-smart-shrinking`, `--enable-smart-shrinking`"
+msgid ""
+"wkhtmltopdfと同じく縮小する(ページ幅を1.25〜2倍に広げて組む)。表紙・目次・ヘ"
+"ッダー・フッターも同じ縮尺になる。`--streaming`とは併用できない"
+msgstr ""
+"Shrinks as wkhtmltopdf does, laying the page out 1.25 to 2 times wider. The "
+"cover, the table of contents and the header and footer get the same scale. "
+"It cannot be combined with `--streaming`"
 
-#: src/migration/wkhtmltopdf-options.md:107
-msgid "WebKit固有の縮小戦略"
-msgstr "A shrinking strategy specific to WebKit"
+#: src/migration/wkhtmltopdf-options.md:108
+msgid "`--disable-smart-shrinking`"
+msgstr "`--disable-smart-shrinking`"
+
+#: src/migration/wkhtmltopdf-options.md:108
+msgid "既定で縮小しないため不要"
+msgstr "Not needed: nothing is shrunk by default"
 
 #: src/migration/wkhtmltopdf-options.md:108
 msgid "`--ssl-crt-path` / `--ssl-key-password` / `--ssl-key-path`"
@@ -10863,12 +10908,24 @@ msgid "常に`print`メディア扱い"
 msgstr "Print media is always assumed"
 
 #: src/migration/wicked-pdf.md:75
-msgid "`lowquality` / `viewport_size` / `disable_smart_shrinking`"
-msgstr "`lowquality`, `viewport_size`, `disable_smart_shrinking`"
+msgid "`lowquality` / `viewport_size`"
+msgstr "`lowquality`, `viewport_size`"
 
 #: src/migration/wicked-pdf.md:75
 msgid "WebKit固有"
 msgstr "Specific to WebKit"
+
+#: src/migration/wicked-pdf.md:76
+msgid "`disable_smart_shrinking`"
+msgstr "`disable_smart_shrinking`"
+
+#: src/migration/wicked-pdf.md:76
+msgid ""
+"不要(既定で縮小しない)。wkhtmltopdfの既定の縮小を再現するには"
+"`enable_smart_shrinking: true`"
+msgstr ""
+"Not needed: nothing is shrunk by default. To get wkhtmltopdf's default "
+"shrinking, use `enable_smart_shrinking: true`"
 
 #: src/migration/wicked-pdf.md:76
 msgid "`exe_path` / `wkhtmltopdf`"
@@ -11345,6 +11402,15 @@ msgstr ""
 #: src/appendix/limitations.md:44
 msgid "`--grayscale`を指定しても、JPEGとCMYK画像・SVGはカラーのまま残ります"
 msgstr "Even with `--grayscale`, JPEG and CMYK images and SVG stay in colour"
+
+#: src/appendix/limitations.md:45
+msgid ""
+"`--enable-smart-shrinking`では、表紙・目次・ヘッダー・フッターも本文と同じ縮"
+"尺で描きます。wkhtmltopdfはそれぞれを別々に縮小します"
+msgstr ""
+"With `--enable-smart-shrinking`, the cover, the table of contents and the "
+"header and footer are drawn at the same scale as the body. wkhtmltopdf "
+"shrinks each of them on its own"
 
 #: src/appendix/limitations.md:46
 msgid "CSSの主な制限"

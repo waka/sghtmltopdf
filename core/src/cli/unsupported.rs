@@ -37,6 +37,11 @@ const REASONS: &[Reason] = &[
         ],
     },
     Reason {
+        message: "Smart shrinking is off unless --enable-smart-shrinking is given,\n  \
+                  so there is nothing to disable. Drop the option",
+        options: &["--disable-smart-shrinking"],
+    },
+    Reason {
         message: "XSLT is not supported.\n  \
                   The look of the table of contents can be changed with options such as\n  \
                   --toc-header-text and with CSS passed via --user-style-sheet",
@@ -75,8 +80,6 @@ const REASONS: &[Reason] = &[
                   (sghtmltopdf always renders for print media and has no\n  \
                   concept of a viewport)",
         options: &[
-            "--disable-smart-shrinking",
-            "--enable-smart-shrinking",
             "--viewport-size",
             "--lowquality",
             "--print-media-type",

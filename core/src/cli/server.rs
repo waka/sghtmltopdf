@@ -33,6 +33,7 @@ const ALLOWED_QUERY_KEYS: &[&str] = &[
     "margin-right",
     "zoom",
     "dpi",
+    "enable-smart-shrinking",
     "page-offset",
     "minimum-font-size",
     // Output appearance
