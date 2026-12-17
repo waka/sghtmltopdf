@@ -2912,6 +2912,10 @@ type CornerRadiusPx = (f32, f32);
 /// fragments pagination produced ([`FragmentPosition`]). On a continuing fragment
 /// (`Middle`, the top of a `Last`, the bottom of a `First`), the radius of any corner
 /// touching that edge is set to 0, so an edge that has no border is not rounded.
+///
+/// A percentage radius resolves against the border box, and radii too large for it are
+/// scaled down together ([`fit_radii`]), so `50%` draws a circle or ellipse and
+/// `border-radius: 9999px` draws a pill on any box.
 fn effective_radii(
     layout: &Layout,
     style: &ComputedStyle,
@@ -2929,29 +2933,60 @@ fn effective_radii(
         layout.fragment,
         FragmentPosition::Whole | FragmentPosition::Last
     );
-    let px = |r: CornerRadius| (r.horizontal.0, r.vertical.0);
+    let border_box = layout.border_box();
+    let px = |r: CornerRadius| r.resolve_px(border_box.width, border_box.height);
+    let radii = fit_radii(
+        (
+            px(style.border_top_left_radius),
+            px(style.border_top_right_radius),
+            px(style.border_bottom_right_radius),
+            px(style.border_bottom_left_radius),
+        ),
+        border_box.width,
+        border_box.height,
+    );
+    let keep = |keep: bool, radius: CornerRadiusPx| if keep { radius } else { (0.0, 0.0) };
     (
-        if apply_top {
-            px(style.border_top_left_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_top {
-            px(style.border_top_right_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_bottom {
-            px(style.border_bottom_right_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_bottom {
-            px(style.border_bottom_left_radius)
-        } else {
-            (0.0, 0.0)
-        },
+        keep(apply_top, radii.0),
+        keep(apply_top, radii.1),
+        keep(apply_bottom, radii.2),
+        keep(apply_bottom, radii.3),
     )
+}
+
+/// Scale every radius by one factor so that no two adjacent corners overlap along a side
+/// (CSS Backgrounds 3, 5.5): the factor is the smallest of side / sum of the two radii on
+/// it, capped at 1. Negative radii count as 0. Clamping each radius to half its side on its
+/// own would draw a pill (`9999px` on a wide, short box) as an ellipse.
+fn fit_radii(
+    (tl, tr, br, bl): (
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+    ),
+    width: f32,
+    height: f32,
+) -> (
+    CornerRadiusPx,
+    CornerRadiusPx,
+    CornerRadiusPx,
+    CornerRadiusPx,
+) {
+    let positive = |(rx, ry): CornerRadiusPx| (rx.max(0.0), ry.max(0.0));
+    let (tl, tr, br, bl) = (positive(tl), positive(tr), positive(br), positive(bl));
+    let factor = [
+        (width, tl.0 + tr.0),
+        (height, tr.1 + br.1),
+        (width, bl.0 + br.0),
+        (height, tl.1 + bl.1),
+    ]
+    .into_iter()
+    .filter(|&(_, sum)| sum > 0.0)
+    .map(|(side, sum)| side.max(0.0) / sum)
+    .fold(1.0_f32, f32::min);
+    let scale = |(rx, ry): CornerRadiusPx| (rx * factor, ry * factor);
+    (scale(tl), scale(tr), scale(br), scale(bl))
 }
 
 /// The number of alpha quantisation steps (21 steps of 0.05).
@@ -6045,6 +6080,39 @@ mod tests {
     }
 
     #[test]
+    fn fit_radii_scale_all_corners_together_when_two_overlap() {
+        // A pill: 9999px on an 80 x 24 box becomes 12px on every corner, not an ellipse.
+        let huge = (9999.0, 9999.0);
+        let (tl, tr, br, bl) = fit_radii((huge, huge, huge, huge), 80.0, 24.0);
+        for corner in [tl, tr, br, bl] {
+            assert!((corner.0 - 12.0).abs() < 0.01 && (corner.1 - 12.0).abs() < 0.01);
+        }
+        // Radii that already fit are left alone, even one longer than half its side.
+        let radii = ((90.0, 10.0), (10.0, 10.0), (10.0, 10.0), (90.0, 10.0));
+        assert_eq!(fit_radii(radii, 100.0, 100.0), radii);
+        // Only the side that overflows sets the factor (0.5), and it applies to all corners.
+        let (tl, tr, br, bl) = fit_radii(
+            ((60.0, 8.0), (40.0, 8.0), (4.0, 4.0), (4.0, 4.0)),
+            50.0,
+            100.0,
+        );
+        assert_eq!(
+            [tl, tr, br, bl],
+            [(30.0, 4.0), (20.0, 4.0), (2.0, 2.0), (2.0, 2.0)]
+        );
+        // A negative radius counts as 0.
+        assert_eq!(
+            fit_radii(
+                ((-5.0, -5.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)),
+                10.0,
+                10.0
+            )
+            .0,
+            (0.0, 0.0)
+        );
+    }
+
+    #[test]
     fn spread_radii_grow_a_box_shadow_shape_as_the_spec_describes() {
         let radii = ((0.0, 0.0), (10.0, 10.0), (2.0, 6.0), (8.0, 8.0));
         let (tl, tr, br, bl) = spread_radii(radii, 4.0);
@@ -6286,6 +6354,41 @@ mod tests {
             !text.contains(" re\n"),
             "rounded box should not use a plain rectangle"
         );
+    }
+
+    /// The decompressed content stream of one `.box` styled with `box_css`.
+    fn content_stream_of_box(box_css: &str) -> Vec<u8> {
+        let ua = user_agent_stylesheet();
+        let fonts = test_fonts();
+        let settings = PageSettings::default();
+        let dom = html::parse(br#"<div class="box"></div>"#);
+        let author = parse_stylesheet(&format!(".box {{ {box_css} }}"));
+        let styles = compute_styles(&dom, &ua, &author);
+        let pages = paginate_document(&dom, &styles, &fonts, &settings);
+        decompressed_stream_bytes(&encode_pdf(
+            &pages,
+            &styles,
+            &HashMap::new(),
+            &fonts,
+            &settings,
+        ))
+    }
+
+    #[test]
+    fn percentage_and_infinite_border_radius_draw_curved_paths() {
+        for radius in ["50%", "9999px", "calc(infinity * 1px)"] {
+            let stream = content_stream_of_box(&format!(
+                "width: 80px; height: 24px; background-color: rgb(0, 0, 255); border-radius: {radius};"
+            ));
+            assert!(
+                count_occurrences(&stream, b" c\n") >= 4,
+                "border-radius: {radius} should round the corners"
+            );
+            assert!(
+                !String::from_utf8_lossy(&stream).contains(" re\n"),
+                "border-radius: {radius} should not draw a plain rectangle"
+            );
+        }
     }
 
     /// Paginate a rounded, bordered box three pages tall onto 400x200 pages with no page

@@ -678,25 +678,49 @@ impl SpecifiedLength {
 }
 
 /// The computed value of one corner of `border-radius` (horizontal radius, vertical
-/// radius). A true circle has horizontal = vertical.
+/// radius). A true circle has horizontal = vertical. Each radius is `px + percent * basis`,
+/// where the basis is the border box's width (horizontal) or height (vertical), known only
+/// at paint time; `*_percent` is a ratio (50% = 0.5) and 0 for a plain length.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CornerRadius {
     pub horizontal: Length,
     pub vertical: Length,
+    pub horizontal_percent: f32,
+    pub vertical_percent: f32,
+}
+
+impl CornerRadius {
+    /// The radii in px for a border box `width` x `height`, as (horizontal, vertical).
+    pub fn resolve_px(self, width: f32, height: f32) -> (f32, f32) {
+        (
+            self.horizontal.0 + self.horizontal_percent * width,
+            self.vertical.0 + self.vertical_percent * height,
+        )
+    }
 }
 
 /// The specified value of one corner of `border-radius` straight from the parser.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpecifiedCornerRadius {
-    pub horizontal: SpecifiedLength,
-    pub vertical: SpecifiedLength,
+    pub horizontal: SpecifiedLengthPercentage,
+    pub vertical: SpecifiedLengthPercentage,
 }
 
 impl SpecifiedCornerRadius {
     pub fn resolve(self, font_size: f32, root_font_size: f32) -> CornerRadius {
+        let split =
+            |value: SpecifiedLengthPercentage| match value.resolve(font_size, root_font_size) {
+                LengthPercentage::Length(px) => (Length(px), 0.0),
+                LengthPercentage::Percentage(fraction) => (Length(0.0), fraction),
+                LengthPercentage::Calc { px, percent } => (Length(px), percent),
+            };
+        let (horizontal, horizontal_percent) = split(self.horizontal);
+        let (vertical, vertical_percent) = split(self.vertical);
         CornerRadius {
-            horizontal: self.horizontal.resolve(font_size, root_font_size),
-            vertical: self.vertical.resolve(font_size, root_font_size),
+            horizontal,
+            vertical,
+            horizontal_percent,
+            vertical_percent,
         }
     }
 }
