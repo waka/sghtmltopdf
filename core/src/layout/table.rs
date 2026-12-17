@@ -1502,6 +1502,13 @@ mod tests {
         lines[0].rect.y
     }
 
+    fn first_line_height(cell: &LaidOutBox) -> f32 {
+        let super::super::block::LaidOutContent::Inline(lines) = &cell.content else {
+            panic!("expected inline content");
+        };
+        lines[0].rect.height
+    }
+
     /// Walk `b`'s content and return the `LaidOutTable` of the first nested table found.
     fn find_nested_table(b: &LaidOutBox) -> Option<&LaidOutTable> {
         match &b.content {
@@ -1844,6 +1851,37 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_height_smaller_than_its_content_is_a_minimum() {
+        // CSS 2.1 section 17.5.3: a cell's `height` is a minimum. A 16px line with 8px of
+        // padding above and below needs 32px, whatever smaller height the cell asks for.
+        for height in ["height: 0", "box-sizing: border-box; height: 16px"] {
+            let table = layout_table_html(
+                "<table><tr><td>a</td></tr><tr><td>b</td></tr></table>",
+                &format!(
+                    "table {{ border-collapse: collapse; }} \
+                     td {{ padding: 8px; line-height: 16px; }} \
+                     tr:first-child td {{ {height}; }}"
+                ),
+                700.0,
+            );
+            let super::super::block::LaidOutContent::Table(laid_table) = &table.content else {
+                panic!("expected a laid-out table");
+            };
+            let first = laid_table.rows[0].cells[0].layout.border_box();
+            let second = laid_table.rows[1].cells[0].layout.border_box();
+            assert_eq!(
+                first.height, 32.0,
+                "{height}: the cell should fit its content"
+            );
+            assert_eq!(
+                second.y,
+                first.y + 32.0,
+                "{height}: the next row should start below the content"
+            );
+        }
+    }
+
+    #[test]
     fn cells_in_the_same_row_are_placed_side_by_side() {
         let table = layout_table_html(
             "<table><tr><td>a</td><td>b</td><td>c</td></tr></table>",
@@ -2088,9 +2126,11 @@ mod tests {
             "the tallest cell defines the row height so its own content shouldn't shift: {}",
             first_line_y(&cells[1])
         );
+        // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
+        let line_height = first_line_height(&cells[0]);
         assert!(
-            (first_line_y(&cells[0]) - 70.0).abs() < 0.5,
-            "the shorter cell's content should be pushed down by the full deficit(80-10=70px): {}",
+            (first_line_y(&cells[0]) - (80.0 - line_height)).abs() < 0.5,
+            "the shorter cell's line should end at the bottom of the row (80-{line_height}px): {}",
             first_line_y(&cells[0])
         );
     }
@@ -2110,9 +2150,11 @@ mod tests {
             "the tallest cell defines the row height so its own content shouldn't shift: {}",
             first_line_y(&cells[1])
         );
+        // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
+        let line_height = first_line_height(&cells[0]);
         assert!(
-            (first_line_y(&cells[0]) - 35.0).abs() < 0.5,
-            "the shorter cell's content should be pushed down by half the deficit((80-10)/2=35px): {}",
+            (first_line_y(&cells[0]) - (80.0 - line_height) / 2.0).abs() < 0.5,
+            "the shorter cell's line should be centred in the row ((80-{line_height})/2px): {}",
             first_line_y(&cells[0])
         );
     }
@@ -2162,16 +2204,17 @@ mod tests {
             700.0,
         );
         let cells = row_cells(&table, 0);
-        let nested_top_y = find_nested_table(&cells[1])
+        let nested_cell = find_nested_table(&cells[1])
             .expect("expected the outer cell to contain a nested table")
             .rows[0]
             .cells[0]
             .layout
-            .border_box()
-            .y;
+            .border_box();
+        // The 10px cell is as tall as the nested table, since a cell's `height` is a minimum.
+        let nested_bottom = nested_cell.y + nested_cell.height;
         assert!(
-            (nested_top_y - 70.0).abs() < 0.5,
-            "content without a baseline should fall back to bottom alignment (deficit=80-10=70px): {nested_top_y}"
+            (nested_bottom - 80.0).abs() < 0.5,
+            "content without a baseline should fall back to bottom alignment (ending at 80px): {nested_bottom}"
         );
     }
 
