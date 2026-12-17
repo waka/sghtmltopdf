@@ -4441,6 +4441,50 @@ mod tests {
     }
 
     #[test]
+    fn border_radius_accepts_percentages_and_keeps_them_for_the_paint_pass() {
+        let dom = html::parse(br#"<div>a</div>"#);
+        let div = find(&dom, dom.document(), "div").expect("div not found");
+
+        let styles = compute_styles(
+            &dom,
+            &Stylesheet::default(),
+            &parse_stylesheet(
+                "div { border-radius: 50% 10px / 25% 4px; border-bottom-left-radius: 20%; }",
+            ),
+        );
+        let style = &styles[&div];
+        let top_left = style.border_top_left_radius;
+        assert_eq!(
+            (top_left.horizontal_percent, top_left.vertical_percent),
+            (0.5, 0.25)
+        );
+        assert_eq!((top_left.horizontal.0, top_left.vertical.0), (0.0, 0.0));
+        // A box 200 wide and 100 high: 50% across, 25% down.
+        assert_eq!(top_left.resolve_px(200.0, 100.0), (100.0, 25.0));
+        let top_right = style.border_top_right_radius;
+        assert_eq!(top_right.resolve_px(200.0, 100.0), (10.0, 4.0));
+        // The longhand takes one percentage for both axes.
+        assert_eq!(
+            style.border_bottom_left_radius.resolve_px(200.0, 100.0),
+            (40.0, 20.0)
+        );
+    }
+
+    #[test]
+    fn border_radius_accepts_tailwind_rounded_full() {
+        let dom = html::parse(br#"<div>a</div>"#);
+        let div = find(&dom, dom.document(), "div").expect("div not found");
+
+        let styles = compute_styles(
+            &dom,
+            &Stylesheet::default(),
+            &parse_stylesheet("div { border-radius: calc(infinity * 1px); }"),
+        );
+        let corner = styles[&div].border_top_left_radius;
+        assert!(corner.horizontal.0 > 1.0e6 && corner.vertical.0 > 1.0e6);
+    }
+
+    #[test]
     fn border_corner_radius_longhand_accepts_one_or_two_lengths() {
         let dom = html::parse(br#"<div>a</div>"#);
         let div = find(&dom, dom.document(), "div").expect("div not found");

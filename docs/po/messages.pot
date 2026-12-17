@@ -4325,7 +4325,7 @@ msgstr ""
 
 #: src/supports/properties.md:55
 msgid ""
-"1〜4値+`/`区切りの楕円構文に対応。パーセンテージ指定は非対応(`<length>`のみ)。4辺の太さ・スタイル・色が揃っていない場合は角丸を諦めて直線4辺へフォールバックする。`groove`/`ridge`/`inset`/`outset`との併用も同様にフォールバック。背景画像、`overflow`のクリップ、`<img>`の画像も角丸に沿ってクリップする(CSS "
+"1〜4値+`/`区切りの楕円構文に対応。パーセンテージ指定はborder boxの幅(水平半径)・高さ(垂直半径)を基準に解決する。半径が辺に収まらないときは、CSS Backgrounds 3 § 5.5どおり全隅を同じ比率で縮める(`9999px`で両端が半円のピル形になる)。4辺の太さ・スタイル・色が揃っていない場合は角丸を諦めて直線4辺へフォールバックする。`groove`/`ridge`/`inset`/`outset`との併用も同様にフォールバック。背景画像、`overflow`のクリップ、`<img>`の画像も角丸に沿ってクリップする(CSS "
 "Backgrounds 3 § 5.3)"
 msgstr ""
 
@@ -4334,7 +4334,7 @@ msgid "`border-top-left-radius`ほか3隅"
 msgstr ""
 
 #: src/supports/properties.md:56
-msgid "`<length>{1,2}`(水平/垂直半径)。制約は`border-radius`と同じ"
+msgid "`<length-percentage>{1,2}`(水平/垂直半径)。制約は`border-radius`と同じ"
 msgstr ""
 
 #: src/supports/properties.md:57
