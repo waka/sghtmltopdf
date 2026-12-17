@@ -835,18 +835,19 @@ fn collect_bookmarks(
     bookmarks
 }
 
-/// Lay out an independent HTML document (a cover or TOC) into a list of pages.
+/// Lay out an independent HTML document (a cover or TOC) into a list of pages, with the style
+/// map that drawing them needs.
 /// It fetches no external resources (the same constraint as the header/footer).
 fn render_standalone_document(
     html: &str,
     fonts: &FontCollection,
     settings: &PageSettings,
-) -> Vec<crate::layout::Page> {
+) -> (Vec<crate::layout::Page>, HashMap<NodeId, Rc<ComputedStyle>>) {
     let dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
     let author = extract_author_stylesheet(&dom, &overlay_fetcher(), &DocumentImageCache::new());
     let styles = compute_styles(&dom, &ua, &author);
-    paginate_document(&dom, &styles, fonts, settings)
+    (paginate_document(&dom, &styles, fonts, settings), styles)
 }
 
 /// The table of contents' own laid-out pages and style map. The TOC is an independent
@@ -1436,9 +1437,9 @@ impl<S: Sink> Engine<S> {
         };
 
         // The cover page is assembled first, as an independent document.
-        let cover_pages = match &options.cover_html {
+        let (cover_pages, cover_styles) = match &options.cover_html {
             Some(html) => render_standalone_document(html, &fonts, &page_settings),
-            None => Vec::new(),
+            None => (Vec::new(), HashMap::new()),
         };
 
         // The table of contents shifts the body's page numbers by its own page count, so it
@@ -1492,7 +1493,6 @@ impl<S: Sink> Engine<S> {
 
         // The write order is cover, then TOC, then body. Page numbers do not count the cover
         // and start from `1 + --page-offset` at the TOC.
-        let empty_styles: HashMap<NodeId, Rc<ComputedStyle>> = HashMap::new();
         let empty_images: HashMap<NodeId, Rc<PreparedImage>> = HashMap::new();
 
         // The cover and the TOC are separate documents with no anchors of their own that
@@ -1505,7 +1505,7 @@ impl<S: Sink> Engine<S> {
             writer.set_next_page_role(PageRole::Cover);
             writer.set_next_page_number(None);
             writer
-                .write_page(page, &empty_styles, &empty_images, &fonts, total_pages)
+                .write_page(page, &cover_styles, &empty_images, &fonts, total_pages)
                 .map_err(EngineError::Io)?;
         }
 
