@@ -1037,6 +1037,12 @@ fn place_split<T>(
             forced_page_start = true;
         }
 
+        // A float is placed with `shift_reference` too, so this comes before the split.
+        if forced_page_start {
+            shift_reference = item_extent(item).0 - *cursor;
+            forced_page_start = false;
+        }
+
         if is_float(item) {
             // A float takes no part in the flow, so it leaves the shared
             // `cursor` alone. Seeding a temporary cursor from `shift_reference`
@@ -1055,10 +1061,6 @@ fn place_split<T>(
             // space the collapse removed: a top margin hoisted out of a first
             // child is added once per ancestor level, and two collapsed sibling
             // margins are both added.
-            if forced_page_start {
-                shift_reference = item_extent(item).0 - *cursor;
-                forced_page_start = false;
-            }
             // `break-after: avoid` (or `break-before: avoid` on the next item): the item fits
             // here, but the start of what follows it does not, so the two would be parted.
             // Move the item to the next page with it, unless the page holds nothing yet (the
