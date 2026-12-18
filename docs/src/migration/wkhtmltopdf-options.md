@@ -104,7 +104,7 @@ PDFのアウトライン(ブックマーク)自体が非対応のため、この
 | `--print-media-type` / `--no-print-media-type` | ❌ 非対応 | 常に印刷メディア扱い |
 | `-p, --proxy <proxy>` / `--proxy-hostname-lookup` | ❌ 非対応 | プロキシ非対応 |
 | `--run-script <js>` | ❌ 非対応 | JS非対応 |
-| `--disable-smart-shrinking` / `--enable-smart-shrinking` | ❌ 非対応 | WebKit固有の縮小戦略 |
+| `--disable-smart-shrinking` / `--enable-smart-shrinking` | ✅ 対応 | 既定では縮小しない。`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小する(ページ幅を1.25〜2倍に広げて組む)。両方指定すると、後に指定したほうが有効。表紙・目次・ヘッダー・フッターも同じ縮尺になる。`--streaming`とは併用できない |
 | `--ssl-crt-path` / `--ssl-key-password` / `--ssl-key-path` | ❌ 非対応 | クライアント証明書はスコープ外 |
 | `--stop-slow-scripts` / `--no-stop-slow-scripts` | ❌ 非対応 | JS非対応 |
 | `--disable-toc-back-links` / `--enable-toc-back-links` | ✅ 対応 | 見出し→目次への逆リンク |

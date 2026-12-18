@@ -371,6 +371,13 @@ impl<S: Sink> Engine<S> {
                  To use it, drop --streaming",
             ));
         }
+        if self.options.smart_shrinking {
+            return Err(EngineError::UnsupportedInStreamingMode(
+                "smart shrinking cannot be used in streaming mode\n  \
+                 (it measures the whole document before laying it out again, and streaming writes pages as it goes).\n  \
+                 To use it, drop --streaming",
+            ));
+        }
 
         let body_border = resolve_border(&body_style);
         if has_visible_decoration(&body_style, &body_border) {

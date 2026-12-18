@@ -1,0 +1,1 @@
+`--disable-smart-shrinking` is accepted (#209). It turns off an earlier `--enable-smart-shrinking`, as in wkhtmltopdf, and otherwise changes nothing, since nothing is shrunk by default. It was refused as an unsupported WebKit option.

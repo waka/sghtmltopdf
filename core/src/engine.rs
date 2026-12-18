@@ -32,7 +32,7 @@ use crate::html::{
 use crate::img::{DocumentImageCache, ImageFetcher};
 use crate::layout::{
     paginate_document, paginate_document_with_absolutes, resolve_background_images, EdgeSizes,
-    LaidOutBox, LaidOutContent, PageSettings, Rect,
+    LaidOutBox, LaidOutContent, Page, PageSettings, Rect,
 };
 use crate::pdf::{
     collect_tag_roles, Bookmark, DestinationScope, DocumentSetup, ImageAssetCache, LinkSettings,
@@ -43,7 +43,7 @@ use crate::style::{
     compute_styles, extract_author_stylesheet, resolve_page_rule_variables, resolve_page_rules,
     root_custom_properties, rules_use_page_count, user_agent_stylesheet, BookmarkLabelPart,
     BookmarkState, ComputedStyle, CustomProperties, Display, LengthPercentageOrAuto, PageRule,
-    RgbaColor, Stylesheet,
+    Position, RgbaColor, Stylesheet,
 };
 use crate::style::{FontStyle, FontWeight};
 
@@ -231,6 +231,12 @@ pub struct EngineOptions {
     /// It is checked per chunk fed, per top-level element and per page written. It never
     /// looks inside a single layout call, so an overrun is noticed at worst one such interval late.
     pub deadline: Option<std::time::Instant>,
+    /// Lay the document out on a wider page and draw it smaller, as wkhtmltopdf's smart
+    /// shrinking does (`--enable-smart-shrinking`): at least 1.25 times wider, and as wide as
+    /// the content when that is wider, at most twice as wide. The cover, the table of contents
+    /// and the header and footer are drawn at the same scale. Not available in streaming mode,
+    /// which writes pages before the whole document is known.
+    pub smart_shrinking: bool,
 }
 
 /// The permission settings for local file references.
@@ -1369,7 +1375,7 @@ impl<S: Sink> Engine<S> {
             &author.page_rules,
             &root_properties,
         );
-        let page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
+        let mut page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
 
         register_generic_fonts(&mut fonts, &options.generic_fonts)?;
         load_new_font_faces(&author.font_faces, &css_fetcher, &system_fonts, &mut fonts);
@@ -1422,15 +1428,44 @@ impl<S: Sink> Engine<S> {
         // `paginate_document_streaming` (which frees incrementally).
         check_deadline(options.deadline)?;
 
+        // Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always
+        // on a page at least 1.25 times wider, drawn smaller to keep the paper size, then once
+        // more on a page as wide as its content when that is wider, at most twice as wide in
+        // all, whatever `--zoom` or `--dpi`. Content that is still wider, such as a box wider
+        // than the page area, is cut: measuring again would shrink it on every pass.
+        if options.smart_shrinking {
+            page_settings = scaled_page_settings(&page_settings, SMART_SHRINKING_MIN_FACTOR);
+            output.scale /= SMART_SHRINKING_MIN_FACTOR;
+        }
         // For the cover and TOC, the body's pages are settled before the writer is created,
         // because the `id`s assigned automatically to headings have to be given to the writer.
-        let pages = paginate_document_with_absolutes(
+        let mut pages = paginate_document_with_absolutes(
             &mut dom,
             &styles,
             &fonts,
             &page_settings,
             &image_cache,
         );
+        if options.smart_shrinking {
+            let overflow = (content_right_edge(&dom, &pages, &styles)
+                / page_settings.content_width())
+            .min(SMART_SHRINKING_MAX_FACTOR / SMART_SHRINKING_MIN_FACTOR);
+            if overflow > 1.0 {
+                check_deadline(options.deadline)?;
+                page_settings = scaled_page_settings(&page_settings, overflow);
+                output.scale /= overflow;
+                // The first layout's pages are let go of before the second one is made, so the
+                // two are never held at once.
+                drop(pages);
+                pages = paginate_document_with_absolutes(
+                    &mut dom,
+                    &styles,
+                    &fonts,
+                    &page_settings,
+                    &image_cache,
+                );
+            }
+        }
 
         // Collecting the headings for the table of contents. A heading with no `id` is given
         // an automatic `id`, which is added to `anchor_ids`.
@@ -1588,6 +1623,114 @@ impl<S: Sink> Engine<S> {
 
         writer.finish(&fonts).map_err(EngineError::Io)
     }
+}
+
+/// The least factor by which smart shrinking widens the page: WebKit's minimum shrink factor
+/// for printing, which wkhtmltopdf uses.
+const SMART_SHRINKING_MIN_FACTOR: f32 = 1.25;
+/// The greatest factor by which smart shrinking widens the page: WebKit's maximum shrink factor
+/// for printing.
+const SMART_SHRINKING_MAX_FACTOR: f32 = 2.0;
+
+/// The right edge of the laid-out content furthest to the right on any page, relative to the
+/// left edge of the page area: boxes, table cells, grid and flex items, the inline-blocks and
+/// images of lines, and the text of lines, which can run past their box (`white-space: nowrap`,
+/// an unbreakable word). What a box with `overflow` other than `visible` clips is not drawn
+/// past it, so only that box counts. The root element's `overflow` applies to the viewport, and
+/// so does the body's when the root's is `visible` (CSS Overflow 3, section 3.3): printing does
+/// not clip the viewport. A fixed box does not count.
+fn content_right_edge(
+    dom: &Dom,
+    pages: &[Page],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> f32 {
+    fn walk(
+        dom: &Dom,
+        b: &LaidOutBox,
+        styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+        edge: &mut f32,
+    ) {
+        let style = b.node.and_then(|node| styles.get(&node));
+        // A fixed box is placed against each page, not in the flow, so it does not count, as in
+        // wkhtmltopdf.
+        if style.is_some_and(|style| style.position == Position::Fixed) {
+            return;
+        }
+        let border_box = b.layout.border_box();
+        if border_box.width > 0.0 {
+            *edge = edge.max(border_box.x + border_box.width);
+        }
+        let applies_to_viewport = b
+            .node
+            .filter(|node| node.pseudo_element_of().is_none())
+            .is_some_and(|node| match &dom.node(node).data {
+                NodeData::Element { name, .. } if &*name.local == "html" => true,
+                NodeData::Element { name, .. } if &*name.local == "body" => dom
+                    .parent(node)
+                    .and_then(|root| styles.get(&root))
+                    .is_none_or(|root| !root.overflow.clips()),
+                _ => false,
+            });
+        if style.is_some_and(|style| style.overflow.clips()) && !applies_to_viewport {
+            return;
+        }
+        match &b.content {
+            LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
+                for child in children {
+                    walk(dom, child, styles, edge);
+                }
+            }
+            LaidOutContent::Grid(grid) => {
+                for item in grid.rows.iter().flat_map(|row| &row.items) {
+                    walk(dom, item, styles, edge);
+                }
+            }
+            LaidOutContent::Table(table) => {
+                if let Some(caption) = &table.caption {
+                    walk(dom, caption, styles, edge);
+                }
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        walk(dom, cell, styles, edge);
+                    }
+                }
+            }
+            LaidOutContent::Inline(lines) => {
+                for line in lines {
+                    for run in &line.runs {
+                        *edge = edge.max(line.rect.x + run.x_offset + run.width);
+                    }
+                    for atomic in &line.atomics {
+                        walk(dom, &atomic.content, styles, edge);
+                    }
+                }
+            }
+            LaidOutContent::Image(_) => {}
+        }
+    }
+
+    let mut edge = 0.0;
+    for page in pages {
+        for b in &page.boxes {
+            walk(dom, b, styles, &mut edge);
+        }
+    }
+    edge
+}
+
+/// `settings` with the page and its margins `factor` times larger, so that drawn at `1 / factor`
+/// of the scale the page keeps its paper size.
+fn scaled_page_settings(settings: &PageSettings, factor: f32) -> PageSettings {
+    let mut scaled = *settings;
+    scaled.size.width *= factor;
+    scaled.size.height *= factor;
+    scaled.margin = EdgeSizes {
+        top: settings.margin.top * factor,
+        right: settings.margin.right * factor,
+        bottom: settings.margin.bottom * factor,
+        left: settings.margin.left * factor,
+    };
+    scaled
 }
 
 /// Return the `PageSettings` with the `size`/`margin` declarations of the `@page` rules
