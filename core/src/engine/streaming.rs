@@ -458,12 +458,13 @@ impl<S: Sink> Engine<S> {
                 HashMap::new(),
                 None,
             );
-            for page in render_standalone_document(html, &fonts, &page_settings) {
+            let (pages, styles) = render_standalone_document(html, &fonts, &page_settings);
+            for page in pages {
                 check_deadline(self.options.deadline)?;
                 writer.set_next_page_role(PageRole::Cover);
                 writer.set_next_page_number(None);
                 writer
-                    .write_page(&page, &HashMap::new(), &HashMap::new(), &fonts, None)
+                    .write_page(&page, &styles, &HashMap::new(), &fonts, None)
                     .map_err(EngineError::Io)?;
             }
         }
