@@ -2049,17 +2049,8 @@ mod tests {
 
         let mut cached = OverlayCache::default();
         let mut header_for = |settings: &PageSettings| {
-            let overlays = build_page_overlays(
-                &html,
-                &fonts,
-                settings,
-                1,
-                None,
-                &overlay_fetcher(),
-                &DocumentImageCache::new(),
-                &mut cached,
-                false,
-            );
+            let overlays =
+                build_page_overlays(&html, &fonts, settings, 1, None, false, &mut cached, false);
             let clip = overlays[0].clip;
             (clip.x, clip.width, clip.height)
         };
