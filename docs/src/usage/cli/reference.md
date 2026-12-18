@@ -179,7 +179,7 @@ sghtmltopdf report.html --header-html header.html --footer-html footer.html
 
 * 余白に入りきらない分はクリップされます(マージンは自動で広がりません)。ただしフッターは上余白より下の全体でクリップされるため、負のマージンなどで下余白より上に引き上げた部分は本文領域の上に描かれます(ヘッダーの余白には描かれません)。`[page]`/`[topage]`と組み合わせると、最終ページだけ署名欄などを本文の下に表示できます
 * `data:` URLの埋め込み画像を`<img>`と`background-image`で使用できます(PNG / JPEG / WebP / SVG。SVGは`svg` featureが必要)。`--no-images`も適用されます
-* 外部リソースは取得しません。ローカルファイル・リモートURLの画像と外部CSSは非対応です
+* リモートURLの画像と外部CSS(`<link rel="stylesheet">`)は、`--allow-remote-assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイルは常に読みません
 * ヘッダー/フッターHTML内の`@font-face`は読み込みません。そこでしか使わないフォントは`--font`で明示してください
 
 ## 表紙と目次
