@@ -13,7 +13,7 @@
 //! Form XObjects defined only after the page count is known. No objects are rewritten,
 //! so a single final xref suffices even for non-seekable sinks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use pdf_writer::types::TabOrder;
@@ -29,10 +29,11 @@ use crate::style::{ComputedStyle, PageRule};
 use super::color_font::{write_color_fonts, FontPlan};
 use super::document::{
     alpha_gs_resource_name, collect_anchor_positions, collect_image_uses, collect_link_areas,
-    collect_margin_box_usage, collect_opacity_uses, collect_usage, form_resource_name, render_box,
-    render_header_footer_rules, render_margin_boxes, render_page_overlay, write_document_info,
-    write_link_annotation, write_resources, DestinationScope, LinkSettings, PageOverlay,
-    RefAllocator, RenderTarget, TextFonts, ALPHA_STEPS,
+    collect_margin_box_usage, collect_opacity_uses, collect_usage, form_resource_name,
+    internal_anchor_target, render_box, render_header_footer_rules, render_margin_boxes,
+    render_page_overlay, write_document_info, write_link_annotation, write_resources,
+    DestinationScope, LinkArea, LinkSettings, PageOverlay, RefAllocator, RenderTarget, TextFonts,
+    ALPHA_STEPS,
 };
 use super::file_id::{id_entry, FileIdHasher};
 use super::font::{embed_font_streaming_chunks, FontUsage, StreamCompressor};
@@ -63,6 +64,15 @@ pub(crate) struct DocumentSetup {
     /// The `<base href>` the document's relative links resolve against, or the one given
     /// from outside.
     pub(crate) base_href: Option<String>,
+}
+
+/// A link annotation to write, held back until `finish` when its destination name depends
+/// on anchors that may still be added.
+struct DeferredLink {
+    id: Ref,
+    area: LinkArea,
+    scope: DestinationScope,
+    struct_parent: Option<i32>,
 }
 
 /// A writer emitting the PDF bytes to a `Sink` as each page is settled.
@@ -133,6 +143,13 @@ pub struct StreamingPdfWriter<S: Sink> {
     /// Forward references only; no body layout or content is retained. With each form's ID
     /// go the number of its page and the setup of the document the page belongs to.
     deferred_decorations: Vec<(Ref, usize, Rc<DocumentSetup>)>,
+    /// The `id` of every anchor of every document so far, with its scope. Unlike
+    /// `links.anchor_names` it outlives [`Self::begin_document`], as `finish` needs it.
+    anchor_ids: HashSet<(DestinationScope, String)>,
+    /// The destination names of the table the writer was created with, which has no ids.
+    given_names: HashSet<String>,
+    /// The links whose destination name depends on anchors that may still be added.
+    deferred_links: Vec<DeferredLink>,
     /// Present when writing a tagged PDF (`PdfOutputOptions::tagged`).
     tagger: Option<Tagger>,
 }
@@ -214,6 +231,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
             failed_svg_ids: HashMap::new(),
             alpha_gs_ids: alpha_gs_ids.clone(),
             alpha_gs_names,
+            anchor_ids: HashSet::new(),
+            given_names: links.anchor_names.values().cloned().collect(),
+            deferred_links: Vec::new(),
             links,
             scope: DestinationScope::FIRST,
             destinations: Vec::new(),
@@ -270,11 +290,11 @@ impl<S: Sink> StreamingPdfWriter<S> {
     /// can point at. Their destinations are named in the document's scope
     /// (see [`Self::begin_document`]).
     pub(crate) fn extend_anchor_names(&mut self, ids: HashMap<NodeId, String>) {
-        let scope = self.scope;
-        self.links.anchor_names.extend(
-            ids.into_iter()
-                .map(|(node, id)| (node, scope.destination_name(&id))),
-        );
+        for (node, id) in ids {
+            let name = self.scope.destination_name(&id);
+            self.anchor_ids.insert((self.scope, id));
+            self.links.anchor_names.insert(node, name);
+        }
     }
 
     /// Start a document: the pages written from now on belong to it, until the next call.
@@ -632,16 +652,22 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 };
                 tagger.attach_annotation(page_id, &area.href, bounds, id)
             });
-            let mut chunk = Chunk::new();
-            write_link_annotation(
-                chunk.annotation(id),
-                area,
-                self.scope,
-                self.links.annotation_base_href(),
-                self.output.scale,
+            // A fragment with a percent escape may name an anchor in either of two ways, and
+            // the one as written wins: until it is there, a later page may still bring it.
+            let waits = internal_anchor_target(&area.href).is_some_and(|fragment| {
+                fragment.contains('%') && !self.has_anchor(self.scope, fragment)
+            });
+            let link = DeferredLink {
+                id,
+                area: area.clone(),
+                scope: self.scope,
                 struct_parent,
-            );
-            self.write_chunk(id, &chunk)?;
+            };
+            if waits {
+                self.deferred_links.push(link);
+            } else {
+                self.write_link(&link)?;
+            }
         }
 
         let form_refs: Vec<Ref> = pending_forms
@@ -836,6 +862,28 @@ impl<S: Sink> StreamingPdfWriter<S> {
         Ok(())
     }
 
+    /// Whether an element with this `id` has been added as an anchor in `scope`.
+    fn has_anchor(&self, scope: DestinationScope, id: &str) -> bool {
+        self.anchor_ids.contains(&(scope, id.to_string()))
+            || self.given_names.contains(&scope.destination_name(id))
+    }
+
+    /// Write the annotation object of one link, choosing the destination name from the
+    /// anchors known so far.
+    fn write_link(&mut self, link: &DeferredLink) -> Result<(), S::Error> {
+        let mut chunk = Chunk::new();
+        write_link_annotation(
+            chunk.annotation(link.id),
+            &link.area,
+            link.scope,
+            |id| self.has_anchor(link.scope, id),
+            self.links.annotation_base_href(),
+            self.output.scale,
+            link.struct_parent,
+        );
+        self.write_chunk(link.id, &chunk)
+    }
+
     /// Write out every remaining object (font embedding, the page tree, the catalog, the xref
     /// and the trailer) and call `sink.finish()`.
     pub fn finish(mut self, fonts: &FontCollection) -> Result<S::Output, S::Error> {
@@ -886,6 +934,11 @@ impl<S: Sink> StreamingPdfWriter<S> {
             )
             .count(self.page_ids.len() as i32);
         self.write_chunk(self.pages_tree_id, &chunk)?;
+
+        // Every anchor is known now, so the links that waited for one can be written.
+        for link in std::mem::take(&mut self.deferred_links) {
+            self.write_link(&link)?;
+        }
 
         // The named destinations are resolved here, once every page has been written.
         // A forward-referencing link only gets its destination at this point.
@@ -2081,6 +2134,23 @@ mod tests {
     }
 
     #[test]
+    fn a_percent_encoded_link_stays_in_its_own_document() {
+        // `%78` is `x`. The second document's link comes before its target is written, so
+        // neither what it decodes to nor the first document's `x` may settle it early.
+        let bytes = stream_documents(&[
+            r##"<h1 id="x">First</h1><p><a href="#%78">up</a></p>"##,
+            r##"<p><a href="#%78">down</a></p><h1 style="break-before: page" id="x">Second</h1>"##,
+        ]);
+        let text = String::from_utf8_lossy(&bytes);
+        let pages = page_object_ids(&bytes);
+        assert_eq!(pages.len(), 3);
+
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a_x\n"), 1);
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x\n"), 1);
+        assert!(text.contains(&format!("/a1_x [{} 0 R /XYZ", pages[2])));
+    }
+
+    #[test]
     fn anchors_added_later_are_named_in_the_scope_of_their_document() {
         // #173: the streaming engine adds the anchors it parses after the document began.
         // Their destinations are named in the same scope as the links that point at them.
@@ -2121,8 +2191,8 @@ mod tests {
         let bytes = writer.finish(&fonts).expect("finish should not fail");
         let page = &page_object_ids(&bytes)[0];
 
-        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/a1_x_y [{page} 0 R /XYZ")));
-        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x_y\n"), 1);
+        assert!(String::from_utf8_lossy(&bytes).contains(&format!("/a1_x#20y [{page} 0 R /XYZ")));
+        assert_eq!(count_occurrences(&bytes, b"/Dest /a1_x#20y\n"), 1);
     }
 
     #[test]
