@@ -35,8 +35,8 @@ use crate::layout::{
     LaidOutBox, LaidOutContent, PageSettings, Rect,
 };
 use crate::pdf::{
-    collect_tag_roles, Bookmark, DestinationScope, ImageAssetCache, LinkSettings, PageOverlay,
-    PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
+    collect_tag_roles, Bookmark, DestinationScope, DocumentSetup, ImageAssetCache, LinkSettings,
+    PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -423,7 +423,10 @@ pub(crate) fn overlay_fetcher(allow_remote_assets: bool) -> ImageFetcher {
 /// resource identities remain stable and repeated logos are embedded only once.
 #[derive(Default)]
 struct OverlayCache {
-    pages: Option<Vec<PageOverlay>>,
+    /// The overlays of templates without a page number, and the page they were laid out
+    /// for: the header and footer are shared by the documents of a PDF, whose pages can
+    /// differ in size and margins (#173).
+    pages: Option<(PageSettings, Vec<PageOverlay>)>,
     images: Option<ImageAssetCache>,
     /// Fetched stylesheets, kept so a remote `<link>` is not fetched again for every page.
     stylesheets: DocumentImageCache,
@@ -443,10 +446,13 @@ fn build_page_overlays(
     cached: &mut OverlayCache,
     load_images: bool,
 ) -> Vec<PageOverlay> {
-    // Where no page number is involved, the first layout is reused.
+    // Where no page number is involved, the layout is reused for pages like the one it
+    // was made for.
     if !html.depends_on_page() {
-        if let Some(overlays) = cached.pages.as_ref() {
-            return overlays.clone();
+        if let Some((laid_out_for, overlays)) = cached.pages.as_ref() {
+            if laid_out_for == settings {
+                return overlays.clone();
+            }
         }
     }
 
@@ -478,7 +484,7 @@ fn build_page_overlays(
         }
     }
     if !html.depends_on_page() {
-        cached.pages = Some(overlays.clone());
+        cached.pages = Some((*settings, overlays.clone()));
     }
     overlays
 }
@@ -1496,6 +1502,13 @@ impl<S: Sink> Engine<S> {
             tag_roles,
         )
         .map_err(EngineError::Io)?;
+        // What the body's own `@page` rules and `<base href>` say. The cover and the TOC are
+        // written with it too.
+        let document = Rc::new(DocumentSetup {
+            settings: page_settings,
+            page_rules,
+            base_href,
+        });
 
         // The write order is cover, then TOC, then body. Page numbers do not count the cover
         // and start from `1 + --page-offset` at the TOC.
@@ -1506,7 +1519,12 @@ impl<S: Sink> Engine<S> {
         // anything links to, and whose `NodeId`s would collide with the body's. They are in
         // the first scope, as they always were: their `#id` links go to the body's
         // destinations.
-        writer.begin_document(DestinationScope::FIRST, HashMap::new());
+        writer.begin_document(
+            DestinationScope::FIRST,
+            Rc::clone(&document),
+            HashMap::new(),
+            None,
+        );
         for page in &cover_pages {
             // A page with no number: no margin boxes and no header/footer.
             writer.set_next_page_role(PageRole::Cover);
@@ -1524,7 +1542,7 @@ impl<S: Sink> Engine<S> {
                 .map_err(EngineError::Io)?;
         }
 
-        writer.begin_document(DestinationScope::FIRST, anchor_ids);
+        writer.begin_document(DestinationScope::FIRST, document, anchor_ids, None);
         // The cover and the TOC are separate documents whose `NodeId`s would collide with the
         // body's, so the body's bookmarks are registered only after them.
         writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
@@ -2004,6 +2022,58 @@ mod tests {
         let base = PageSettings::default();
         let overridden = apply_page_rule_settings_override(base, &[]);
         assert_eq!(overridden, base);
+    }
+
+    #[test]
+    fn a_shared_header_is_laid_out_for_the_page_it_is_drawn_on() {
+        // #173: the header and footer options are shared by the documents of a PDF, and each
+        // document's `@page` gives its pages their own size and margins. A header without a
+        // page number, laid out once, must not keep the margins of an earlier document.
+        let fonts = FontCollection::new(vec![
+            Font::load(DEJAVU_PATH).expect("should load bundled test font")
+        ]);
+        let html = HeaderFooterHtml {
+            header: Some("<p>head</p>".to_string()),
+            footer: None,
+            placeholders: HeaderFooterPlaceholders {
+                page_token: "[page]".to_string(),
+                total_pages_token: "[topage]".to_string(),
+            },
+        };
+        assert!(!html.depends_on_page());
+        let first = PageSettings::default();
+        let mut second = first;
+        second.size.width = 400.0;
+        second.size.height = 300.0;
+        second.margin.left = 10.0;
+
+        let mut cached = OverlayCache::default();
+        let mut header_for = |settings: &PageSettings| {
+            let overlays = build_page_overlays(
+                &html,
+                &fonts,
+                settings,
+                1,
+                None,
+                &overlay_fetcher(),
+                &DocumentImageCache::new(),
+                &mut cached,
+                false,
+            );
+            let clip = overlays[0].clip;
+            (clip.x, clip.width, clip.height)
+        };
+
+        for settings in [first, second, first] {
+            assert_eq!(
+                header_for(&settings),
+                (
+                    settings.margin.left,
+                    settings.content_width(),
+                    settings.margin.top
+                )
+            );
+        }
     }
 
     #[test]

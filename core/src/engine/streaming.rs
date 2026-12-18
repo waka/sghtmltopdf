@@ -32,8 +32,8 @@ use crate::layout::{
     StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
-    DestinationScope, ImageAssetCache, LinkSettings, PageRole, PreparedImage, StreamingPdfWriter,
-    SvgFontDb,
+    DestinationScope, DocumentSetup, ImageAssetCache, LinkSettings, PageRole, PreparedImage,
+    StreamingPdfWriter, SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -96,6 +96,8 @@ pub(super) struct StreamingState<S: Sink> {
     finished_runs: Vec<(usize, Vec<NodeId>)>,
     /// The page geometry (used to compute the overlay areas).
     page_settings: PageSettings,
+    /// What the document's own `@page` rules and `<base href>` say, as given to the writer.
+    document: Rc<DocumentSetup>,
     /// The layout result of a header/footer HTML that does not depend on the page number.
     overlay_cache: OverlayCache,
     /// The `font-family` names already warned about as unresolvable (so the same warning is
@@ -433,11 +435,22 @@ impl<S: Sink> Engine<S> {
             HashMap::new(),
         )
         .map_err(EngineError::Io)?;
+        // The cover and the TOC are written with the body's setup too.
+        let document = Rc::new(DocumentSetup {
+            settings: page_settings,
+            page_rules,
+            base_href: base_href.clone(),
+        });
         // The cover is a separate document whose `NodeId`s would collide with the body's
         // anchors. It has none that anything links to, and is in the first scope, as it always
         // was: its `#id` links go to the body's destinations.
         if let Some(html) = &self.options.cover_html {
-            writer.begin_document(DestinationScope::FIRST, HashMap::new());
+            writer.begin_document(
+                DestinationScope::FIRST,
+                Rc::clone(&document),
+                HashMap::new(),
+                None,
+            );
             for page in render_standalone_document(html, &fonts, &page_settings) {
                 check_deadline(self.options.deadline)?;
                 writer.set_next_page_role(PageRole::Cover);
@@ -447,7 +460,12 @@ impl<S: Sink> Engine<S> {
                     .map_err(EngineError::Io)?;
             }
         }
-        writer.begin_document(DestinationScope::FIRST, anchor_ids);
+        writer.begin_document(
+            DestinationScope::FIRST,
+            Rc::clone(&document),
+            anchor_ids,
+            None,
+        );
         // With a TOC, every body page number moves by the TOC's length, which is only known
         // at the end, so the HTML header/footer is drawn then as well.
         writer.defer_page_overlays(
@@ -490,6 +508,7 @@ impl<S: Sink> Engine<S> {
             table_run: Vec::new(),
             finished_runs: Vec::new(),
             page_settings,
+            document,
             overlay_cache: OverlayCache::default(),
             warned_font_families: Vec::new(),
             warned_uncovered_chars: HashSet::new(),
@@ -933,6 +952,7 @@ impl<S: Sink> Engine<S> {
                     paginator,
                     image_cache,
                     page_settings,
+                    document,
                     mut overlay_cache,
                     page_offset,
                     mut headings,
@@ -1001,8 +1021,7 @@ impl<S: Sink> Engine<S> {
                     writer.defer_page_overlays(false);
                     // The TOC is a separate document whose `NodeId`s must not alias the
                     // body's anchors or bookmarks. Like the cover, it is in the first scope.
-                    writer.begin_document(DestinationScope::FIRST, HashMap::new());
-                    writer.clear_bookmarks();
+                    writer.begin_document(DestinationScope::FIRST, document, HashMap::new(), None);
                     let total = numbering.total_pages()?;
                     for (index, page) in toc_pages.iter().enumerate() {
                         check_deadline(self.options.deadline)?;
@@ -1015,7 +1034,7 @@ impl<S: Sink> Engine<S> {
                 }
                 let deferred_overlays =
                     self.options.toc.enabled || self.options.header_footer_html.uses_total_pages();
-                writer.write_deferred_decorations(&fonts, |page, total| {
+                writer.write_deferred_decorations(&fonts, |page, total, settings| {
                     check_deadline(self.options.deadline)?;
                     if !deferred_overlays {
                         return Ok(Vec::new());
@@ -1023,7 +1042,7 @@ impl<S: Sink> Engine<S> {
                     let overlays = build_page_overlays(
                         &self.options.header_footer_html,
                         &fonts,
-                        &page_settings,
+                        settings,
                         page,
                         Some(total),
                         self.options.allow_remote_assets,
