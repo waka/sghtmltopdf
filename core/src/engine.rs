@@ -1390,6 +1390,7 @@ impl<S: Sink> Engine<S> {
         warn_uncovered_chars(&fonts, &dom, &styles, &mut HashSet::new());
 
         let mut output = options.output.clone();
+        page_settings = zoomed_page_settings(&page_settings, &mut output);
         output
             .metadata
             .fill_title_from_document(find_document_title(&dom));
@@ -1716,6 +1717,15 @@ fn content_right_edge(
         }
     }
     edge
+}
+
+/// `settings` laid out for `output.zoom`, with `output.scale` multiplied by it: the page and its
+/// margins `1 / zoom` times larger, drawn `zoom` times larger, so that the content is zoomed and
+/// the paper and the margins keep their size, as with wkhtmltopdf's `--zoom`.
+fn zoomed_page_settings(settings: &PageSettings, output: &mut PdfOutputOptions) -> PageSettings {
+    let zoom = output.zoom;
+    output.scale *= zoom;
+    scaled_page_settings(settings, 1.0 / zoom)
 }
 
 /// `settings` with the page and its margins `factor` times larger, so that drawn at `1 / factor`

@@ -1018,9 +1018,10 @@ fn dpi_72_keeps_one_css_px_as_one_pt() {
 }
 
 #[test]
-fn zoom_scales_the_page_geometry() {
+fn zoom_keeps_the_paper_size() {
+    // As in wkhtmltopdf, only the content is zoomed.
     let bytes = run_cli_with(PLAIN_HTML, &["--zoom", "2"], "zoom2");
-    assert!(count_occurrences(&bytes, b"/MediaBox [0 0 1190.55 1683.75]") > 0);
+    assert!(count_occurrences(&bytes, b"/MediaBox [0 0 595.275 841.875]") > 0);
 }
 
 #[test]

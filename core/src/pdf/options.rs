@@ -93,6 +93,10 @@ pub struct PdfOutputOptions {
     pub compress: bool,
     /// The CSS px to PDF pt factor.
     pub scale: f32,
+    /// Draw the content `zoom` times larger and keep the paper size and the margins (`--zoom`),
+    /// as wkhtmltopdf does: the engine lays the page out `1 / zoom` times larger and multiplies
+    /// `scale` by `zoom`. The writer reads only `scale`.
+    pub zoom: f32,
     /// Convert fill and stroke colours to grayscale.
     pub grayscale: bool,
     /// Draw a rule below the header (`--header-line`).
@@ -110,6 +114,7 @@ impl Default for PdfOutputOptions {
             metadata: DocumentMetadata::default(),
             compress: true,
             scale: DEFAULT_SCALE,
+            zoom: 1.0,
             grayscale: false,
             header_line: false,
             footer_line: false,
@@ -122,7 +127,8 @@ impl PdfOutputOptions {
     /// Derive the conversion factor from `--dpi` and `--zoom`.
     ///
     /// `dpi` is "what dpi a CSS px is read as". The default of 96dpi gives 0.75, and passing
-    /// 72 makes 1 CSS px = 1 pt.
+    /// 72 makes 1 CSS px = 1 pt. A `zoom` in `scale` scales the paper and the margins too;
+    /// [`PdfOutputOptions::zoom`] keeps them.
     pub fn scale_from_dpi_and_zoom(dpi: f32, zoom: f32) -> f32 {
         72.0 / dpi * zoom
     }

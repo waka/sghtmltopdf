@@ -253,7 +253,8 @@ pub struct ConvertArgs {
     #[arg(short = 'd', long, value_name = "DPI", default_value_t = 96.0)]
     pub dpi: f32,
 
-    /// Scale factor (default 1.0)
+    /// Draw the content this many times larger and keep the paper size and margins, as
+    /// wkhtmltopdf does (default 1.0)
     #[arg(long, value_name = "FACTOR", default_value_t = 1.0)]
     pub zoom: f32,
 
@@ -631,7 +632,9 @@ impl ConvertArgs {
                 language: None,
             },
             compress: !self.no_pdf_compression,
-            scale: PdfOutputOptions::scale_from_dpi_and_zoom(self.dpi, self.zoom),
+            // The engine applies `zoom` so that the paper keeps its size.
+            scale: PdfOutputOptions::scale_from_dpi_and_zoom(self.dpi, 1.0),
+            zoom: self.zoom,
             grayscale: self.grayscale,
             header_line: self.header_line,
             footer_line: self.footer_line,

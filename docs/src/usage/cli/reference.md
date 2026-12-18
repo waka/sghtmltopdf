@@ -89,7 +89,7 @@ cat invoice.html | sghtmltopdf - -o - > invoice.pdf
 | `--creator <TEXT>` | | Info辞書の`/Creator`(XMPでは`xmp:CreatorTool`)。文書を作ったアプリケーション名 |
 | `--creation-date <DATE>` | 現在時刻 | `/CreationDate`と`/ModDate`に書く作成日時。ISO 8601(下記) |
 | `-d`, `--dpi <DPI>` | 96 | CSS pxを何dpiとして解釈するか。`72`にすると1px=1pt |
-| `--zoom <FACTOR>` | 1.0 | 拡大率。`--dpi`の係数に掛かる |
+| `--zoom <FACTOR>` | 1.0 | 内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ) |
 | `--enable-smart-shrinking` / `--disable-smart-shrinking` | オフ | wkhtmltopdfと同じく、ページを広げて組み、縮小して描く。ページ幅は常に1.25倍以上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・ヘッダー・フッターも同じ縮尺で描く。`--streaming`とは併用できない。両方指定すると、後に指定したほうが有効(wkhtmltopdfと同じ) |
 | `-g`, `--grayscale` | オフ | 塗り・線をグレースケール化(sRGB相対輝度) |
 | `--no-pdf-compression` | オフ | PDFオブジェクトのFlate圧縮を止める(画像データは対象外) |

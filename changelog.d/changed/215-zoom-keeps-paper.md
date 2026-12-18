@@ -1,0 +1,1 @@
+`--zoom` (`zoom:` in the Ruby gem, `?zoom` on the server, `PdfOutputOptions::zoom`) keeps the paper size and the margins, as in wkhtmltopdf (#215). Only the content is zoomed: the page is laid out `1 / zoom` times larger and drawn at `zoom` times the scale, so more fits on a line when zoomed out. The paper and the margins were scaled with the content. `--dpi` still scales them.
