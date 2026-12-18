@@ -385,7 +385,7 @@ pub fn encode_pdf_with_options(
     // first appearance" per page is enough.
     let mut image_ids: HashMap<usize, ImageIds> = HashMap::new();
     // A record so an SVG whose renumbering failed is warned about only once per document.
-    let mut failed_svg_ids: HashSet<usize> = HashSet::new();
+    let mut failed_svg_ids = HashMap::new();
     let mut page_ids = Vec::with_capacity(pages.len());
     // Named destinations (`/Dests`) are resolved once every page has been written.
     let mut destinations: Vec<(String, Ref, f32, f32)> = Vec::new();
@@ -5380,6 +5380,7 @@ mod tests {
     use crate::sink::MemorySink;
     use crate::style::BackgroundPosition;
     use crate::style::{compute_styles, parse_stylesheet, user_agent_stylesheet, Stylesheet};
+    use std::collections::HashSet;
 
     const DEJAVU_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
     const CJK_PATH: &str = concat!(

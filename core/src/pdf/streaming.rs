@@ -14,7 +14,7 @@
 //! so a single final xref suffices even for non-seekable sinks.
 
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use pdf_writer::types::TabOrder;
 use pdf_writer::writers::Catalog;
@@ -53,6 +53,19 @@ pub enum PageRole {
     Body,
 }
 
+/// What one document says about its own pages, in a PDF of one or several documents (#173).
+#[derive(Debug, Clone)]
+pub(crate) struct DocumentSetup {
+    /// The page size and margins: `--page-size` and the margin options, with the `size` and
+    /// `margin` of the document's own `@page` rules applied over them.
+    pub(crate) settings: PageSettings,
+    /// The `@page` rules, for drawing the margin boxes.
+    pub(crate) page_rules: Vec<PageRule>,
+    /// The `<base href>` the document's relative links resolve against, or the one given
+    /// from outside.
+    pub(crate) base_href: Option<String>,
+}
+
 /// A link annotation to write, held back until `finish` when its destination name depends
 /// on anchors that may still be added.
 struct DeferredLink {
@@ -86,8 +99,9 @@ pub struct StreamingPdfWriter<S: Sink> {
     cover_page_ids: Vec<Ref>,
     toc_page_ids: Vec<Ref>,
     body_page_ids: Vec<Ref>,
-    settings: PageSettings,
-    /// The document-wide map of image Refs, keyed on `Rc::as_ptr` (the identity of the decode
+    /// The setup of the document being written ([`Self::begin_document`]).
+    document: Rc<DocumentSetup>,
+    /// The PDF-wide map of image Refs, keyed on `Rc::as_ptr` (the identity of the decode
     /// result). Unlike fonts, images need no cross-page usage tally (subsetting), so this is
     /// filled in per page on a "write it if this is its first appearance" basis, rather than
     /// waiting for `finish`.
@@ -95,15 +109,13 @@ pub struct StreamingPdfWriter<S: Sink> {
     /// The keys of SVGs whose Ref renumbering failed in `ids_for_image`. A cache so the same
     /// SVG used many times warns only once (a raster image fails at the decode stage and
     /// never reaches here).
-    failed_svg_ids: HashSet<usize>,
-    /// The `@page` rules (for drawing margin boxes).
-    page_rules: Vec<PageRule>,
+    failed_svg_ids: HashMap<usize, Weak<PreparedImage>>,
     /// The ExtGStates for semi-transparent drawing of `background-color`/`box-shadow`
     /// (21 steps of 0.05). Allocated once for the whole document, as in batch mode (`encode_pdf`).
     alpha_gs_ids: Vec<Ref>,
     alpha_gs_names: Vec<String>,
-    /// The settings for generating link annotations. `anchor_names` is the table of the
-    /// document being written ([`Self::begin_document`]).
+    /// The settings for generating link annotations. `anchor_names`, `base_href` and
+    /// `bookmarks` are those of the document being written ([`Self::begin_document`]).
     links: LinkSettings,
     /// The scope of the destination names of the document being written.
     scope: DestinationScope,
@@ -128,8 +140,9 @@ pub struct StreamingPdfWriter<S: Sink> {
     pending_page_number: Option<Option<usize>>,
     pending_page_role: PageRole,
     defer_overlays: bool,
-    /// Forward references only; no body layout or content is retained.
-    deferred_decorations: Vec<(Ref, usize)>,
+    /// Forward references only; no body layout or content is retained. With each form's ID
+    /// go the number of its page and the setup of the document the page belongs to.
+    deferred_decorations: Vec<(Ref, usize, Rc<DocumentSetup>)>,
     /// The `id` of every anchor of every document so far, with its scope. Unlike
     /// `links.anchor_names` it outlives [`Self::begin_document`], as `finish` needs it.
     anchor_ids: HashSet<(DestinationScope, String)>,
@@ -192,6 +205,12 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let alpha_gs_ids: Vec<Ref> = (0..=ALPHA_STEPS).map(|_| alloc.next()).collect();
         let alpha_gs_names: Vec<String> = (0..=ALPHA_STEPS).map(alpha_gs_resource_name).collect();
         let tagger = output.tagged.then(|| Tagger::new(tag_roles));
+        // The first document, and the only one unless `begin_document` brings another.
+        let document = Rc::new(DocumentSetup {
+            settings,
+            page_rules,
+            base_href: links.base_href.clone(),
+        });
 
         let mut writer = Self {
             sink,
@@ -207,10 +226,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
             cover_page_ids: Vec::new(),
             toc_page_ids: Vec::new(),
             body_page_ids: Vec::new(),
-            settings,
+            document,
             image_ids: HashMap::new(),
-            failed_svg_ids: HashSet::new(),
-            page_rules,
+            failed_svg_ids: HashMap::new(),
             alpha_gs_ids: alpha_gs_ids.clone(),
             alpha_gs_names,
             anchor_ids: HashSet::new(),
@@ -281,19 +299,43 @@ impl<S: Sink> StreamingPdfWriter<S> {
 
     /// Start a document: the pages written from now on belong to it, until the next call.
     ///
-    /// A `NodeId` only means something within its own document, so the anchors of the
-    /// document before are dropped, and `ids` (those of the new document's anchors, as in
-    /// [`Self::extend_anchor_names`]) take their place. Both the destinations and the `#id`
-    /// links of its pages are named within `scope`. Writing a cover or a table of contents
-    /// between two pages of the body, or the other way round, does not mix their anchors up.
-    pub(crate) fn begin_document(&mut self, scope: DestinationScope, ids: HashMap<NodeId, String>) {
+    /// Its pages have the size and margins, and its margin boxes the `@page` rules, of
+    /// `setup`, also where they are drawn only at the end of the PDF.
+    ///
+    /// A `NodeId` only means something within its own document, so what is keyed by it is
+    /// dropped: `ids` (those of the new document's anchors, as in
+    /// [`Self::extend_anchor_names`]) take the place of the previous anchors, and the
+    /// bookmarks no page held are forgotten ([`Self::add_bookmarks`] adds this document's).
+    /// Both the destinations and the `#id` links of its pages are named within `scope`.
+    /// Writing a cover or a table of contents between two pages of the body, or the other
+    /// way round, does not mix their anchors up.
+    ///
+    /// `tag_roles` are those of the new document's elements in a tagged PDF. `None` keeps
+    /// the ones in use: the cover and the table of contents are drawn with the body's, as
+    /// they always were.
+    ///
+    /// The rest runs across the documents: the page numbers and the total, the fonts, the
+    /// images, and the destinations and bookmarks of the pages written.
+    pub(crate) fn begin_document(
+        &mut self,
+        scope: DestinationScope,
+        setup: Rc<DocumentSetup>,
+        ids: HashMap<NodeId, String>,
+        tag_roles: Option<HashMap<NodeId, TagRole>>,
+    ) {
         self.scope = scope;
         self.links.anchor_names.clear();
         self.extend_anchor_names(ids);
+        self.links.base_href.clone_from(&setup.base_href);
+        self.links.bookmarks.clear();
+        if let (Some(tagger), Some(roles)) = (&mut self.tagger, tag_roles) {
+            tagger.begin_document(roles);
+        }
+        self.document = setup;
     }
 
     pub(crate) fn shift_deferred_page_numbers(&mut self, offset: usize) -> Option<()> {
-        for (_, number) in &mut self.deferred_decorations {
+        for (_, number, _) in &mut self.deferred_decorations {
             *number = number.checked_add(offset)?;
         }
         Some(())
@@ -349,11 +391,13 @@ impl<S: Sink> StreamingPdfWriter<S> {
             .flatten()
             .unwrap_or_else(|| self.page_ids.len() + 1);
 
+        let document = Rc::clone(&self.document);
         let defer_margins = self.defer_overlays
-            || (total_pages.is_none() && crate::style::rules_use_page_count(&self.page_rules));
+            || (total_pages.is_none() && crate::style::rules_use_page_count(&document.page_rules));
         let decoration_id = (numbered && (defer_margins || self.defer_overlays)).then(|| {
             let id = self.alloc.next();
-            self.deferred_decorations.push((id, page_number));
+            self.deferred_decorations
+                .push((id, page_number, Rc::clone(&document)));
             id
         });
 
@@ -373,9 +417,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
         }
         if numbered && !defer_margins {
             collect_margin_box_usage(
-                &self.settings,
+                &document.settings,
                 fonts,
-                &self.page_rules,
+                &document.page_rules,
                 page_number,
                 total_pages,
                 &mut self.usages,
@@ -474,7 +518,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 b,
                 styles,
                 fonts,
-                &self.settings,
+                &document.settings,
                 &text_fonts,
                 &self.image_ids,
                 background_images,
@@ -500,16 +544,16 @@ impl<S: Sink> StreamingPdfWriter<S> {
             target.as_artifact(|target| {
                 render_header_footer_rules(
                     target,
-                    &self.settings,
+                    &document.settings,
                     self.output.header_line,
                     self.output.footer_line,
                 );
                 if !defer_margins {
                     render_margin_boxes(
                         target,
-                        &self.settings,
+                        &document.settings,
                         fonts,
-                        &self.page_rules,
+                        &document.page_rules,
                         page_number,
                         total_pages,
                         &text_fonts,
@@ -552,11 +596,11 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let mut page_links = Vec::new();
         let mut page_anchors = Vec::new();
         for b in &page.boxes {
-            collect_link_areas(b, &self.settings, &mut page_links);
+            collect_link_areas(b, &document.settings, &mut page_links);
             collect_anchor_positions(
                 b,
                 &self.links.anchor_names,
-                &self.settings,
+                &document.settings,
                 &mut page_anchors,
             );
         }
@@ -577,7 +621,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 collect_bookmark_positions(
                     b,
                     &self.links.bookmarks,
-                    &self.settings,
+                    &document.settings,
                     &mut page_bookmarks,
                 );
             }
@@ -638,8 +682,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
             p.media_box(PdfRect::new(
                 0.0,
                 0.0,
-                self.output.to_pt(self.settings.size.width),
-                self.output.to_pt(self.settings.size.height),
+                self.output.to_pt(document.settings.size.width),
+                self.output.to_pt(document.settings.size.height),
             ));
             p.contents(content_id);
             if let Some(tagger) = &self.tagger {
@@ -672,8 +716,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 form.bbox(PdfRect::new(
                     0.0,
                     0.0,
-                    self.settings.size.width,
-                    self.settings.size.height,
+                    document.settings.size.width,
+                    document.settings.size.height,
                 ));
                 form.group().transparency().isolated(true).knockout(false);
                 if let Some(key) = self.tagger.as_ref().and_then(|t| t.form_key(*form_ref)) {
@@ -697,21 +741,23 @@ impl<S: Sink> StreamingPdfWriter<S> {
 
     /// Define the forward-referenced decorations, one page at a time, before font subsetting.
     /// The callback runs before every form, including CSS-only forms; an error stops output
-    /// before that form is written and propagates unchanged to the caller.
+    /// before that form is written and propagates unchanged to the caller. It is given the
+    /// page's number, the total and the settings of the page's document, to lay the overlays
+    /// out against.
     pub(crate) fn write_deferred_decorations<E: From<S::Error>>(
         &mut self,
         fonts: &FontCollection,
-        mut overlays_for_page: impl FnMut(usize, usize) -> Result<Vec<PageOverlay>, E>,
+        mut overlays_for_page: impl FnMut(usize, usize, &PageSettings) -> Result<Vec<PageOverlay>, E>,
     ) -> Result<(), E> {
         self.sync_fonts(fonts);
         let total = self.toc_page_ids.len() + self.body_page_ids.len();
-        for (id, page_number) in std::mem::take(&mut self.deferred_decorations) {
+        for (id, page_number, document) in std::mem::take(&mut self.deferred_decorations) {
             // Run the fallible callback even for CSS-only decorations so callers can cancel.
-            let overlays = overlays_for_page(page_number, total)?;
+            let overlays = overlays_for_page(page_number, total, &document.settings)?;
             collect_margin_box_usage(
-                &self.settings,
+                &document.settings,
                 fonts,
-                &self.page_rules,
+                &document.page_rules,
                 page_number,
                 Some(total),
                 &mut self.usages,
@@ -771,9 +817,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
             }
             render_margin_boxes(
                 &mut target,
-                &self.settings,
+                &document.settings,
                 fonts,
-                &self.page_rules,
+                &document.page_rules,
                 page_number,
                 Some(total),
                 &text_fonts,
@@ -792,8 +838,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 form.bbox(PdfRect::new(
                     0.0,
                     0.0,
-                    self.settings.size.width,
-                    self.settings.size.height,
+                    document.settings.size.width,
+                    document.settings.size.height,
                 ));
                 if self.output.compress {
                     form.filter(Filter::FlateDecode);
@@ -841,7 +887,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
     /// Write out every remaining object (font embedding, the page tree, the catalog, the xref
     /// and the trailer) and call `sink.finish()`.
     pub fn finish(mut self, fonts: &FontCollection) -> Result<S::Output, S::Error> {
-        self.write_deferred_decorations(fonts, |_, _| Ok::<_, S::Error>(Vec::new()))?;
+        self.write_deferred_decorations(fonts, |_, _, _| Ok::<_, S::Error>(Vec::new()))?;
         self.compressor = None;
         let usages = std::mem::take(&mut self.usages);
         for (index, font) in fonts.fonts().iter().enumerate() {
@@ -989,15 +1035,10 @@ impl<S: Sink> StreamingPdfWriter<S> {
         self.sink.finish()
     }
 
-    /// Add the bookmarked elements of the pages still to come (see [`LinkSettings::bookmarks`]).
+    /// Add bookmarked elements of the document being written, on pages still to come
+    /// (see [`LinkSettings::bookmarks`]).
     pub fn add_bookmarks(&mut self, bookmarks: impl IntoIterator<Item = (NodeId, Bookmark)>) {
         self.links.bookmarks.extend(bookmarks);
-    }
-
-    /// Drop the bookmarks not found on a page yet, before writing a separate document (a TOC)
-    /// whose `NodeId`s would collide with them.
-    pub(crate) fn clear_bookmarks(&mut self) {
-        self.links.bookmarks.clear();
     }
 
     /// Write `chunk`'s bytes (assumed to hold a single indirect object) to `sink` and record
@@ -1083,7 +1124,7 @@ mod tests {
     use crate::fonts::Font;
     use crate::html;
     use crate::layout::{paginate_document, paginate_streaming};
-    use crate::pdf::DestinationScope;
+    use crate::pdf::{Bookmark, DestinationScope, ImagePlane, PlaneColorSpace, PreparedContent};
     use crate::sink::MemorySink;
     use crate::style::{compute_styles, parse_stylesheet, user_agent_stylesheet, Stylesheet};
 
@@ -1150,7 +1191,7 @@ mod tests {
         }
         let mut seen = Vec::new();
         writer
-            .write_deferred_decorations(&fonts, |page, total| {
+            .write_deferred_decorations(&fonts, |page, total, _| {
                 seen.push((page, total));
                 Ok::<_, std::io::Error>(Vec::new())
             })
@@ -1311,7 +1352,7 @@ mod tests {
         let deferred = writer.deferred_decorations.clone();
         let mut callbacks = 0;
         writer
-            .write_deferred_decorations(&fonts, |_, _| {
+            .write_deferred_decorations(&fonts, |_, _, _| {
                 callbacks += 1;
                 Ok::<_, std::io::Error>(Vec::new())
             })
@@ -1324,7 +1365,7 @@ mod tests {
             usages: &writer.usages,
         };
         let mut expected = Vec::new();
-        for (_, number) in &deferred {
+        for (_, number, _) in &deferred {
             let mut content = Content::new();
             render_margin_boxes(
                 &mut RenderTarget::new(&mut content, false),
@@ -1403,7 +1444,7 @@ mod tests {
             }
             let before = writer.offsets.len();
             let mut calls = 0;
-            let result = writer.write_deferred_decorations(&fonts, |_, _| {
+            let result = writer.write_deferred_decorations(&fonts, |_, _, _| {
                 calls += 1;
                 if calls == fail_at {
                     Err(crate::engine::EngineError::<std::io::Error>::TimedOut)
@@ -1688,7 +1729,12 @@ mod tests {
             let ids = crate::html::collect_anchor_targets(&dom)
                 .into_iter()
                 .collect();
-            writer.begin_document(scope, ids);
+            let setup = Rc::new(DocumentSetup {
+                settings,
+                page_rules: Vec::new(),
+                base_href: None,
+            });
+            writer.begin_document(scope, setup, ids, None);
             for page in &paginate_document(&dom, &styles, &fonts, &settings) {
                 writer
                     .write_page(page, &styles, &HashMap::new(), &fonts, None)
@@ -1749,6 +1795,344 @@ mod tests {
         assert_eq!(count_occurrences(&bytes, b"/Dest /a2_x\n"), 1);
     }
 
+    /// A document as the engine hands it to the writer: laid out on its own, on pages of the
+    /// size its `@page` rules ask for.
+    struct TestDocument {
+        dom: crate::html::Dom,
+        styles: HashMap<NodeId, Rc<ComputedStyle>>,
+        pages: Vec<Page>,
+        setup: Rc<DocumentSetup>,
+    }
+
+    fn test_document(src: &str, css: &str, (width, height): (f32, f32)) -> TestDocument {
+        let dom = html::parse(src.as_bytes());
+        let author = parse_stylesheet(css);
+        let styles = compute_styles(&dom, &user_agent_stylesheet(), &author);
+        let mut settings = PageSettings::default();
+        settings.size.width = width;
+        settings.size.height = height;
+        let pages = paginate_document(&dom, &styles, &test_fonts(), &settings);
+        let setup = Rc::new(DocumentSetup {
+            settings,
+            page_rules: author.page_rules,
+            base_href: None,
+        });
+        TestDocument {
+            dom,
+            styles,
+            pages,
+            setup,
+        }
+    }
+
+    /// An uncompressed writer made from its first document, as the engine makes one.
+    fn writer_for(
+        first: &TestDocument,
+        fonts: &FontCollection,
+        tag_roles: Option<HashMap<NodeId, TagRole>>,
+    ) -> StreamingPdfWriter<MemorySink> {
+        let output = PdfOutputOptions {
+            compress: false,
+            tagged: tag_roles.is_some(),
+            ..PdfOutputOptions::default()
+        };
+        let links = LinkSettings {
+            base_href: first.setup.base_href.clone(),
+            ..LinkSettings::default()
+        };
+        StreamingPdfWriter::with_options(
+            fonts,
+            first.setup.settings,
+            MemorySink::new(),
+            first.setup.page_rules.clone(),
+            links,
+            output,
+            tag_roles.unwrap_or_default(),
+        )
+        .expect("new should not fail")
+    }
+
+    /// Start `document` as the `index`th of the PDF and write its pages.
+    fn write_test_document(
+        writer: &mut StreamingPdfWriter<MemorySink>,
+        index: u32,
+        document: &TestDocument,
+        tag_roles: Option<HashMap<NodeId, TagRole>>,
+        fonts: &FontCollection,
+    ) {
+        writer.begin_document(
+            DestinationScope::new(index),
+            Rc::clone(&document.setup),
+            HashMap::new(),
+            tag_roles,
+        );
+        for page in &document.pages {
+            writer
+                .write_page(page, &document.styles, &HashMap::new(), fonts, None)
+                .expect("write_page should not fail");
+        }
+    }
+
+    /// The content stream `render_margin_boxes` gives for page `number` of `total` of
+    /// `document`.
+    fn margin_box_content(
+        writer: &StreamingPdfWriter<MemorySink>,
+        document: &TestDocument,
+        number: usize,
+        total: Option<usize>,
+        fonts: &FontCollection,
+    ) -> Vec<u8> {
+        let text_fonts = TextFonts {
+            any_color: false,
+            remaps: None,
+            plan: &writer.font_plan,
+            usages: &writer.usages,
+        };
+        let mut content = Content::new();
+        render_margin_boxes(
+            &mut RenderTarget::new(&mut content, false),
+            &document.setup.settings,
+            fonts,
+            &document.setup.page_rules,
+            number,
+            total,
+            &text_fonts,
+        );
+        content.finish()
+    }
+
+    /// The lines of `pdf` with `key` in them, in file order.
+    fn lines_with(pdf: &[u8], key: &str) -> Vec<String> {
+        String::from_utf8_lossy(pdf)
+            .lines()
+            .filter(|line| line.contains(key))
+            .map(|line| line.trim().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn each_document_has_pages_of_its_own_size() {
+        // #173: `@page` is per document. 1 CSS px is 0.75pt.
+        let fonts = test_fonts();
+        let documents = [
+            test_document("<p>a</p>", "", (400.0, 300.0)),
+            test_document("<p>b</p>", "", (800.0, 600.0)),
+            test_document("<p>c</p>", "", (400.0, 300.0)),
+        ];
+        let mut writer = writer_for(&documents[0], &fonts, None);
+        for (index, document) in documents.iter().enumerate() {
+            write_test_document(&mut writer, index as u32, document, None, &fonts);
+        }
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(
+            lines_with(&bytes, "/MediaBox"),
+            [
+                "/MediaBox [0 0 300 225]",
+                "/MediaBox [0 0 600 450]",
+                "/MediaBox [0 0 300 225]",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_documents_margin_boxes_stay_on_its_own_pages() {
+        // #173: `@page` is per document, so neither the first document's margin box nor the
+        // lack of one reaches the other documents.
+        let fonts = test_fonts();
+        let plain = test_document("<p>x</p>", "", (800.0, 600.0));
+        let headed = test_document(
+            "<p>x</p>",
+            r#"@page { @top-center { content: "headed"; } }"#,
+            (800.0, 600.0),
+        );
+        let mut writer = writer_for(&plain, &fonts, None);
+        write_test_document(&mut writer, 0, &plain, None, &fonts);
+        write_test_document(&mut writer, 1, &headed, None, &fonts);
+        write_test_document(&mut writer, 2, &plain, None, &fonts);
+
+        // Page numbers run across the PDF, so the headed page is the second.
+        let margin_box = margin_box_content(&writer, &headed, 2, None, &fonts);
+        assert!(!margin_box.is_empty());
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(count_occurrences(&bytes, &margin_box), 1);
+    }
+
+    #[test]
+    fn what_is_drawn_at_the_end_uses_the_setup_of_the_pages_own_document() {
+        // #173: `counter(pages)` is only known at the end, after the later documents have
+        // brought their own `@page` rules. It runs across the whole PDF.
+        let fonts = test_fonts();
+        let first = test_document(
+            "<p>x</p>",
+            r#"@page { @bottom-center { content: "A " counter(page) "/" counter(pages); } }"#,
+            (800.0, 600.0),
+        );
+        let second = test_document(
+            "<p>x</p>",
+            r#"@page { @top-right { content: "B " counter(page) "/" counter(pages); } }"#,
+            (400.0, 300.0),
+        );
+        let mut writer = writer_for(&first, &fonts, None);
+        write_test_document(&mut writer, 0, &first, None, &fonts);
+        write_test_document(&mut writer, 1, &second, None, &fonts);
+
+        // The header and footer HTML of each page is laid out against that page's settings.
+        let mut asked = Vec::new();
+        writer
+            .write_deferred_decorations(&fonts, |page, total, settings| {
+                asked.push((page, total, *settings));
+                Ok::<_, std::io::Error>(Vec::new())
+            })
+            .unwrap();
+        assert_eq!(
+            asked,
+            [(1, 2, first.setup.settings), (2, 2, second.setup.settings)]
+        );
+
+        let expected = [
+            margin_box_content(&writer, &first, 1, Some(2), &fonts),
+            margin_box_content(&writer, &second, 2, Some(2), &fonts),
+        ];
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(
+            lines_with(&bytes, "/BBox"),
+            ["/BBox [0 0 800 600]", "/BBox [0 0 400 300]"]
+        );
+        for content in expected {
+            assert_eq!(count_occurrences(&bytes, &content), 1);
+        }
+    }
+
+    #[test]
+    fn a_relative_link_resolves_against_the_base_href_of_its_own_document() {
+        let fonts = test_fonts();
+        let documents = [
+            Some("http://a.example/dir/"),
+            Some("http://b.example/"),
+            None,
+        ]
+        .map(|base_href| {
+            let mut document =
+                test_document(r#"<p><a href="x.html">x</a></p>"#, "", (800.0, 600.0));
+            Rc::make_mut(&mut document.setup).base_href = base_href.map(str::to_string);
+            document
+        });
+        let mut writer = writer_for(&documents[0], &fonts, None);
+        for (index, document) in documents.iter().enumerate() {
+            write_test_document(&mut writer, index as u32, document, None, &fonts);
+        }
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(
+            lines_with(&bytes, "/URI ("),
+            [
+                "/URI (http://a.example/dir/x.html)",
+                "/URI (http://b.example/x.html)",
+                "/URI (x.html)",
+            ]
+        );
+    }
+
+    /// The node of the first element of `document` with an `id`.
+    fn node_with_id(document: &TestDocument) -> NodeId {
+        crate::html::collect_anchor_targets(&document.dom)
+            .into_iter()
+            .map(|(node, _)| node)
+            .next()
+            .expect("an element with an id")
+    }
+
+    #[test]
+    fn a_bookmark_no_page_held_is_not_given_to_the_next_document() {
+        // The two documents have the same `NodeId`s. A bookmark of the first whose element
+        // was never drawn must not turn up on the second's element of that `NodeId`.
+        let fonts = test_fonts();
+        let document = test_document(r#"<h1 id="x">Title</h1>"#, "", (800.0, 600.0));
+        let heading = node_with_id(&document);
+        let mut writer = writer_for(&document, &fonts, None);
+        writer.add_bookmarks([(
+            heading,
+            Bookmark {
+                level: 1,
+                title: "never drawn".to_string(),
+                open: true,
+                order: 0,
+            },
+        )]);
+        write_test_document(&mut writer, 1, &document, None, &fonts);
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(count_occurrences(&bytes, b"/Outlines"), 0);
+    }
+
+    #[test]
+    fn each_document_of_a_tagged_pdf_has_structure_elements_of_its_own() {
+        // The two documents have the same `NodeId`s, and their headings and paragraphs are
+        // still two of each.
+        let fonts = test_fonts();
+        let document = test_document("<h1>Title</h1><p>text</p>", "", (800.0, 600.0));
+        let roles = || crate::pdf::collect_tag_roles(&document.dom);
+        let mut writer = writer_for(&document, &fonts, Some(roles()));
+        write_test_document(&mut writer, 0, &document, None, &fonts);
+        write_test_document(&mut writer, 1, &document, Some(roles()), &fonts);
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        assert_eq!(count_occurrences(&bytes, b"/S /H1\n"), 2);
+        assert_eq!(count_occurrences(&bytes, b"/S /P\n"), 2);
+    }
+
+    #[test]
+    fn the_images_of_a_finished_document_are_freed_and_not_mistaken_for_later_ones() {
+        // #173: each document's memory is freed before the next is read, so a later image can
+        // be allocated where an earlier one was. Every image still gets its own XObject.
+        let fonts = test_fonts();
+        let src = r#"<div id="x" style="height: 10px"></div>"#;
+        let document = test_document(src, "", (800.0, 600.0));
+        let node = node_with_id(&document);
+        let mut writer = writer_for(&document, &fonts, None);
+        for width in 1..=50u8 {
+            writer.begin_document(
+                DestinationScope::new(u32::from(width)),
+                Rc::clone(&document.setup),
+                HashMap::new(),
+                None,
+            );
+            // The image's width says which document it came from.
+            let image = Rc::new(PreparedImage {
+                width: f32::from(width),
+                height: 1.0,
+                content: PreparedContent::Raster {
+                    color: ImagePlane {
+                        data: vec![0; usize::from(width)],
+                        filter: Filter::FlateDecode,
+                        color_space: PlaneColorSpace::Gray,
+                        bits_per_component: 8,
+                    },
+                    alpha: None,
+                },
+            });
+            let freed = Rc::downgrade(&image);
+            writer
+                .write_page(
+                    &document.pages[0],
+                    &document.styles,
+                    &HashMap::from([(node, image)]),
+                    &fonts,
+                    None,
+                )
+                .expect("write_page should not fail");
+            assert!(freed.upgrade().is_none(), "the writer holds an image");
+        }
+        let bytes = writer.finish(&fonts).expect("finish should not fail");
+
+        let widths = lines_with(&bytes, "/Width ");
+        let expected: Vec<String> = (1..=50).map(|width| format!("/Width {width}")).collect();
+        assert_eq!(widths, expected);
+    }
+
     #[test]
     fn a_percent_encoded_link_stays_in_its_own_document() {
         // `%78` is `x`. The second document's link comes before its target is written, so
@@ -1788,7 +2172,12 @@ mod tests {
         let dom = html::parse(r##"<h1 id="x y">Head</h1><p><a href="#x y">up</a></p>"##.as_bytes());
         let styles = compute_styles(&dom, &user_agent_stylesheet(), &Stylesheet::default());
 
-        writer.begin_document(DestinationScope::new(1), HashMap::new());
+        let setup = Rc::new(DocumentSetup {
+            settings,
+            page_rules: Vec::new(),
+            base_href: None,
+        });
+        writer.begin_document(DestinationScope::new(1), setup, HashMap::new(), None);
         writer.extend_anchor_names(
             crate::html::collect_anchor_targets(&dom)
                 .into_iter()

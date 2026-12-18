@@ -90,6 +90,7 @@ cat invoice.html | sghtmltopdf - -o - > invoice.pdf
 | `--creation-date <DATE>` | 現在時刻 | `/CreationDate`と`/ModDate`に書く作成日時。ISO 8601(下記) |
 | `-d`, `--dpi <DPI>` | 96 | CSS pxを何dpiとして解釈するか。`72`にすると1px=1pt |
 | `--zoom <FACTOR>` | 1.0 | 拡大率。`--dpi`の係数に掛かる |
+| `--enable-smart-shrinking` / `--disable-smart-shrinking` | オフ | wkhtmltopdfと同じく、ページを広げて組み、縮小して描く。ページ幅は常に1.25倍以上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・ヘッダー・フッターも同じ縮尺で描く。`--streaming`とは併用できない。両方指定すると、後に指定したほうが有効(wkhtmltopdfと同じ) |
 | `-g`, `--grayscale` | オフ | 塗り・線をグレースケール化(sRGB相対輝度) |
 | `--no-pdf-compression` | オフ | PDFオブジェクトのFlate圧縮を止める(画像データは対象外) |
 | `--tagged` | オフ | タグ付きPDFを出力する。見出し・段落・リスト・表・リンク・代替テキスト付き画像の構造ツリーを書き、ヘッダー・フッター・背景は`Artifact`にする。`--streaming`とは併用できない |
@@ -179,7 +180,7 @@ sghtmltopdf report.html --header-html header.html --footer-html footer.html
 
 * 余白に入りきらない分はクリップされます(マージンは自動で広がりません)。ただしフッターは上余白より下の全体でクリップされるため、負のマージンなどで下余白より上に引き上げた部分は本文領域の上に描かれます(ヘッダーの余白には描かれません)。`[page]`/`[topage]`と組み合わせると、最終ページだけ署名欄などを本文の下に表示できます
 * `data:` URLの埋め込み画像を`<img>`と`background-image`で使用できます(PNG / JPEG / WebP / SVG。SVGは`svg` featureが必要)。`--no-images`も適用されます
-* 外部リソースは取得しません。ローカルファイル・リモートURLの画像と外部CSSは非対応です
+* リモートURLの画像と外部CSS(`<link rel="stylesheet">`)は、`--allow-remote-assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイルは常に読みません
 * ヘッダー/フッターHTML内の`@font-face`は読み込みません。そこでしか使わないフォントは`--font`で明示してください
 
 ## 表紙と目次

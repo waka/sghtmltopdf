@@ -32,18 +32,18 @@ use crate::html::{
 use crate::img::{DocumentImageCache, ImageFetcher};
 use crate::layout::{
     paginate_document, paginate_document_with_absolutes, resolve_background_images, EdgeSizes,
-    LaidOutBox, LaidOutContent, PageSettings, Rect,
+    LaidOutBox, LaidOutContent, Page, PageSettings, Rect,
 };
 use crate::pdf::{
-    collect_tag_roles, Bookmark, DestinationScope, ImageAssetCache, LinkSettings, PageOverlay,
-    PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
+    collect_tag_roles, Bookmark, DestinationScope, DocumentSetup, ImageAssetCache, LinkSettings,
+    PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
     compute_styles, extract_author_stylesheet, resolve_page_rule_variables, resolve_page_rules,
     root_custom_properties, rules_use_page_count, user_agent_stylesheet, BookmarkLabelPart,
     BookmarkState, ComputedStyle, CustomProperties, Display, LengthPercentageOrAuto, PageRule,
-    RgbaColor, Stylesheet,
+    Position, RgbaColor, Stylesheet,
 };
 use crate::style::{FontStyle, FontWeight};
 
@@ -231,6 +231,12 @@ pub struct EngineOptions {
     /// It is checked per chunk fed, per top-level element and per page written. It never
     /// looks inside a single layout call, so an overrun is noticed at worst one such interval late.
     pub deadline: Option<std::time::Instant>,
+    /// Lay the document out on a wider page and draw it smaller, as wkhtmltopdf's smart
+    /// shrinking does (`--enable-smart-shrinking`): at least 1.25 times wider, and as wide as
+    /// the content when that is wider, at most twice as wide. The cover, the table of contents
+    /// and the header and footer are drawn at the same scale. Not available in streaming mode,
+    /// which writes pages before the whole document is known.
+    pub smart_shrinking: bool,
 }
 
 /// The permission settings for local file references.
@@ -368,8 +374,8 @@ fn overlay_area(settings: &PageSettings, top: bool) -> (PageSettings, Rect) {
 
 /// Lay one header/footer HTML out against the margin area and turn it into a [`PageOverlay`].
 ///
-/// Embedded images use the same layout pipeline as body images. External
-/// resources remain disabled by `overlay_fetcher`.
+/// Embedded images use the same layout pipeline as body images. Remote resources follow
+/// `overlay_fetcher`; local files are never read.
 fn layout_overlay(
     html: &str,
     fonts: &FontCollection,
@@ -413,18 +419,25 @@ fn layout_overlay(
     })
 }
 
-/// The fetcher for the header/footer HTML. It fetches no external resources.
-/// Embedded `data:` images are allowed; local files and remote URLs are not.
-fn overlay_fetcher() -> ImageFetcher {
-    ImageFetcher::new(PathBuf::from("."), false).with_local_access(false, Vec::new())
+/// The fetcher for the header/footer HTML. `data:` URIs are always allowed, remote URLs
+/// only with `allow_remote_assets`, and local files never.
+pub(crate) fn overlay_fetcher(allow_remote_assets: bool) -> ImageFetcher {
+    ImageFetcher::new(PathBuf::from("."), allow_remote_assets).with_local_access(false, Vec::new())
 }
 
 /// Keep decoded images alive across page-dependent overlay layouts so PDF
 /// resource identities remain stable and repeated logos are embedded only once.
 #[derive(Default)]
 struct OverlayCache {
-    pages: Option<Vec<PageOverlay>>,
+    /// The overlays of templates without a page number, and the page they were laid out
+    /// for: the header and footer are shared by the documents of a PDF, whose pages can
+    /// differ in size and margins (#173).
+    pages: Option<(PageSettings, Vec<PageOverlay>)>,
     images: Option<ImageAssetCache>,
+    /// Fetched stylesheets, kept so a remote `<link>` is not fetched again for every page.
+    stylesheets: DocumentImageCache,
+    /// The stylesheet fetcher, built once so its connection pool is reused across pages.
+    fetcher: Option<ImageFetcher>,
 }
 
 /// Build the header/footer overlays to composite onto this page.
@@ -435,26 +448,31 @@ fn build_page_overlays(
     settings: &PageSettings,
     page_number: usize,
     total_pages: Option<usize>,
-    fetcher: &ImageFetcher,
-    cache: &DocumentImageCache,
+    allow_remote_assets: bool,
     cached: &mut OverlayCache,
     load_images: bool,
 ) -> Vec<PageOverlay> {
-    // Where no page number is involved, the first layout is reused.
+    // Where no page number is involved, the layout is reused for pages like the one it
+    // was made for.
     if !html.depends_on_page() {
-        if let Some(overlays) = cached.pages.as_ref() {
-            return overlays.clone();
+        if let Some((laid_out_for, overlays)) = cached.pages.as_ref() {
+            if laid_out_for == settings {
+                return overlays.clone();
+            }
         }
     }
 
     let images = if load_images {
         Some(cached.images.get_or_insert_with(|| {
-            ImageAssetCache::with_fetcher(overlay_fetcher())
+            ImageAssetCache::with_fetcher(overlay_fetcher(allow_remote_assets))
                 .with_svg_fonts(SvgFontDb::from_collection(fonts))
         }))
     } else {
         None
     };
+    let fetcher = cached
+        .fetcher
+        .get_or_insert_with(|| overlay_fetcher(allow_remote_assets));
     let mut overlays = Vec::new();
     for (template, top) in [(&html.header, true), (&html.footer, false)] {
         let Some(template) = template else { continue };
@@ -465,14 +483,14 @@ fn build_page_overlays(
             settings,
             top,
             fetcher,
-            cache,
+            &cached.stylesheets,
             images.as_deref(),
         ) {
             overlays.push(overlay);
         }
     }
     if !html.depends_on_page() {
-        cached.pages = Some(overlays.clone());
+        cached.pages = Some((*settings, overlays.clone()));
     }
     overlays
 }
@@ -836,7 +854,7 @@ fn collect_bookmarks(
 }
 
 /// Lay out an independent HTML document (a cover or TOC) into a list of pages.
-/// It fetches no external resources (the same constraint as the header/footer).
+/// It fetches no remote resources and reads no local files.
 fn render_standalone_document(
     html: &str,
     fonts: &FontCollection,
@@ -844,7 +862,8 @@ fn render_standalone_document(
 ) -> Vec<crate::layout::Page> {
     let dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
-    let author = extract_author_stylesheet(&dom, &overlay_fetcher(), &DocumentImageCache::new());
+    let author =
+        extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
     let styles = compute_styles(&dom, &ua, &author);
     paginate_document(&dom, &styles, fonts, settings)
 }
@@ -882,7 +901,7 @@ fn build_toc_pages<E>(
         let dom = crate::html::parse(html.as_bytes());
         let ua = user_agent_stylesheet();
         let author =
-            extract_author_stylesheet(&dom, &overlay_fetcher(), &DocumentImageCache::new());
+            extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
         let styles = compute_styles(&dom, &ua, &author);
         let pages = paginate_document(&dom, &styles, fonts, settings);
 
@@ -1356,7 +1375,7 @@ impl<S: Sink> Engine<S> {
             &author.page_rules,
             &root_properties,
         );
-        let page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
+        let mut page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
 
         register_generic_fonts(&mut fonts, &options.generic_fonts)?;
         load_new_font_faces(&author.font_faces, &css_fetcher, &system_fonts, &mut fonts);
@@ -1409,15 +1428,44 @@ impl<S: Sink> Engine<S> {
         // `paginate_document_streaming` (which frees incrementally).
         check_deadline(options.deadline)?;
 
+        // Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always
+        // on a page at least 1.25 times wider, drawn smaller to keep the paper size, then once
+        // more on a page as wide as its content when that is wider, at most twice as wide in
+        // all, whatever `--zoom` or `--dpi`. Content that is still wider, such as a box wider
+        // than the page area, is cut: measuring again would shrink it on every pass.
+        if options.smart_shrinking {
+            page_settings = scaled_page_settings(&page_settings, SMART_SHRINKING_MIN_FACTOR);
+            output.scale /= SMART_SHRINKING_MIN_FACTOR;
+        }
         // For the cover and TOC, the body's pages are settled before the writer is created,
         // because the `id`s assigned automatically to headings have to be given to the writer.
-        let pages = paginate_document_with_absolutes(
+        let mut pages = paginate_document_with_absolutes(
             &mut dom,
             &styles,
             &fonts,
             &page_settings,
             &image_cache,
         );
+        if options.smart_shrinking {
+            let overflow = (content_right_edge(&dom, &pages, &styles)
+                / page_settings.content_width())
+            .min(SMART_SHRINKING_MAX_FACTOR / SMART_SHRINKING_MIN_FACTOR);
+            if overflow > 1.0 {
+                check_deadline(options.deadline)?;
+                page_settings = scaled_page_settings(&page_settings, overflow);
+                output.scale /= overflow;
+                // The first layout's pages are let go of before the second one is made, so the
+                // two are never held at once.
+                drop(pages);
+                pages = paginate_document_with_absolutes(
+                    &mut dom,
+                    &styles,
+                    &fonts,
+                    &page_settings,
+                    &image_cache,
+                );
+            }
+        }
 
         // Collecting the headings for the table of contents. A heading with no `id` is given
         // an automatic `id`, which is added to `anchor_ids`.
@@ -1489,6 +1537,13 @@ impl<S: Sink> Engine<S> {
             tag_roles,
         )
         .map_err(EngineError::Io)?;
+        // What the body's own `@page` rules and `<base href>` say. The cover and the TOC are
+        // written with it too.
+        let document = Rc::new(DocumentSetup {
+            settings: page_settings,
+            page_rules,
+            base_href,
+        });
 
         // The write order is cover, then TOC, then body. Page numbers do not count the cover
         // and start from `1 + --page-offset` at the TOC.
@@ -1499,7 +1554,12 @@ impl<S: Sink> Engine<S> {
         // anything links to, and whose `NodeId`s would collide with the body's. They are in
         // the first scope, as they always were: their `#id` links go to the body's
         // destinations.
-        writer.begin_document(DestinationScope::FIRST, HashMap::new());
+        writer.begin_document(
+            DestinationScope::FIRST,
+            Rc::clone(&document),
+            HashMap::new(),
+            None,
+        );
         for page in &cover_pages {
             // A page with no number: no margin boxes and no header/footer.
             writer.set_next_page_role(PageRole::Cover);
@@ -1517,7 +1577,7 @@ impl<S: Sink> Engine<S> {
                 .map_err(EngineError::Io)?;
         }
 
-        writer.begin_document(DestinationScope::FIRST, anchor_ids);
+        writer.begin_document(DestinationScope::FIRST, document, anchor_ids, None);
         // The cover and the TOC are separate documents whose `NodeId`s would collide with the
         // body's, so the body's bookmarks are registered only after them.
         writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
@@ -1533,8 +1593,7 @@ impl<S: Sink> Engine<S> {
                     &page_settings,
                     page_number,
                     total_pages,
-                    &overlay_fetcher(),
-                    &DocumentImageCache::new(),
+                    options.allow_remote_assets,
                     &mut overlay_cache,
                     options.content.load_images,
                 );
@@ -1564,6 +1623,114 @@ impl<S: Sink> Engine<S> {
 
         writer.finish(&fonts).map_err(EngineError::Io)
     }
+}
+
+/// The least factor by which smart shrinking widens the page: WebKit's minimum shrink factor
+/// for printing, which wkhtmltopdf uses.
+const SMART_SHRINKING_MIN_FACTOR: f32 = 1.25;
+/// The greatest factor by which smart shrinking widens the page: WebKit's maximum shrink factor
+/// for printing.
+const SMART_SHRINKING_MAX_FACTOR: f32 = 2.0;
+
+/// The right edge of the laid-out content furthest to the right on any page, relative to the
+/// left edge of the page area: boxes, table cells, grid and flex items, the inline-blocks and
+/// images of lines, and the text of lines, which can run past their box (`white-space: nowrap`,
+/// an unbreakable word). What a box with `overflow` other than `visible` clips is not drawn
+/// past it, so only that box counts. The root element's `overflow` applies to the viewport, and
+/// so does the body's when the root's is `visible` (CSS Overflow 3, section 3.3): printing does
+/// not clip the viewport. A fixed box does not count.
+fn content_right_edge(
+    dom: &Dom,
+    pages: &[Page],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> f32 {
+    fn walk(
+        dom: &Dom,
+        b: &LaidOutBox,
+        styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+        edge: &mut f32,
+    ) {
+        let style = b.node.and_then(|node| styles.get(&node));
+        // A fixed box is placed against each page, not in the flow, so it does not count, as in
+        // wkhtmltopdf.
+        if style.is_some_and(|style| style.position == Position::Fixed) {
+            return;
+        }
+        let border_box = b.layout.border_box();
+        if border_box.width > 0.0 {
+            *edge = edge.max(border_box.x + border_box.width);
+        }
+        let applies_to_viewport = b
+            .node
+            .filter(|node| node.pseudo_element_of().is_none())
+            .is_some_and(|node| match &dom.node(node).data {
+                NodeData::Element { name, .. } if &*name.local == "html" => true,
+                NodeData::Element { name, .. } if &*name.local == "body" => dom
+                    .parent(node)
+                    .and_then(|root| styles.get(&root))
+                    .is_none_or(|root| !root.overflow.clips()),
+                _ => false,
+            });
+        if style.is_some_and(|style| style.overflow.clips()) && !applies_to_viewport {
+            return;
+        }
+        match &b.content {
+            LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
+                for child in children {
+                    walk(dom, child, styles, edge);
+                }
+            }
+            LaidOutContent::Grid(grid) => {
+                for item in grid.rows.iter().flat_map(|row| &row.items) {
+                    walk(dom, item, styles, edge);
+                }
+            }
+            LaidOutContent::Table(table) => {
+                if let Some(caption) = &table.caption {
+                    walk(dom, caption, styles, edge);
+                }
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        walk(dom, cell, styles, edge);
+                    }
+                }
+            }
+            LaidOutContent::Inline(lines) => {
+                for line in lines {
+                    for run in &line.runs {
+                        *edge = edge.max(line.rect.x + run.x_offset + run.width);
+                    }
+                    for atomic in &line.atomics {
+                        walk(dom, &atomic.content, styles, edge);
+                    }
+                }
+            }
+            LaidOutContent::Image(_) => {}
+        }
+    }
+
+    let mut edge = 0.0;
+    for page in pages {
+        for b in &page.boxes {
+            walk(dom, b, styles, &mut edge);
+        }
+    }
+    edge
+}
+
+/// `settings` with the page and its margins `factor` times larger, so that drawn at `1 / factor`
+/// of the scale the page keeps its paper size.
+fn scaled_page_settings(settings: &PageSettings, factor: f32) -> PageSettings {
+    let mut scaled = *settings;
+    scaled.size.width *= factor;
+    scaled.size.height *= factor;
+    scaled.margin = EdgeSizes {
+        top: settings.margin.top * factor,
+        right: settings.margin.right * factor,
+        bottom: settings.margin.bottom * factor,
+        left: settings.margin.left * factor,
+    };
+    scaled
 }
 
 /// Return the `PageSettings` with the `size`/`margin` declarations of the `@page` rules
@@ -1612,6 +1779,7 @@ fn apply_page_rule_settings_override(base: PageSettings, page_rules: &[PageRule]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::img::ImgSrc;
     use crate::layout::paginate_document;
     use crate::pdf::{anchor_destination_name, write_document};
     use crate::sink::MemorySink;
@@ -2000,6 +2168,49 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_header_is_laid_out_for_the_page_it_is_drawn_on() {
+        // #173: the header and footer options are shared by the documents of a PDF, and each
+        // document's `@page` gives its pages their own size and margins. A header without a
+        // page number, laid out once, must not keep the margins of an earlier document.
+        let fonts = FontCollection::new(vec![
+            Font::load(DEJAVU_PATH).expect("should load bundled test font")
+        ]);
+        let html = HeaderFooterHtml {
+            header: Some("<p>head</p>".to_string()),
+            footer: None,
+            placeholders: HeaderFooterPlaceholders {
+                page_token: "[page]".to_string(),
+                total_pages_token: "[topage]".to_string(),
+            },
+        };
+        assert!(!html.depends_on_page());
+        let first = PageSettings::default();
+        let mut second = first;
+        second.size.width = 400.0;
+        second.size.height = 300.0;
+        second.margin.left = 10.0;
+
+        let mut cached = OverlayCache::default();
+        let mut header_for = |settings: &PageSettings| {
+            let overlays =
+                build_page_overlays(&html, &fonts, settings, 1, None, false, &mut cached, false);
+            let clip = overlays[0].clip;
+            (clip.x, clip.width, clip.height)
+        };
+
+        for settings in [first, second, first] {
+            assert_eq!(
+                header_for(&settings),
+                (
+                    settings.margin.left,
+                    settings.content_width(),
+                    settings.margin.top
+                )
+            );
+        }
+    }
+
+    #[test]
     fn at_page_size_overrides_the_pdf_media_box_in_batch_mode() {
         let options = EngineOptions {
             mode: Mode::Batch,
@@ -2262,6 +2473,78 @@ mod tests {
                     page_id
                 )),
                 "heading destinations must resolve to body pages, not cover/TOC DOM IDs"
+            );
+        }
+    }
+
+    fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {
+        let mut options = EngineOptions {
+            mode,
+            fonts: vec![font_spec()],
+            allow_remote_assets,
+            header_footer_html: HeaderFooterHtml {
+                footer: Some("<p><img src=\"http://127.0.0.1:9/logo.png\"></p>".into()),
+                placeholders: HeaderFooterPlaceholders {
+                    page_token: "[page]".into(),
+                    total_pages_token: "[topage]".into(),
+                },
+                ..HeaderFooterHtml::default()
+            },
+            ..EngineOptions::default()
+        };
+        options.content.load_images = true;
+        options.content.abort_on_media_error = true;
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine.feed(b"<p>body</p>").unwrap();
+        match engine.finish() {
+            Err(EngineError::MediaLoad(message)) => message,
+            other => panic!("expected a media error, got {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[test]
+    fn overlay_fetcher_refuses_remote_urls_unless_allowed() {
+        let remote = ImgSrc::RemoteUrl("http://127.0.0.1:9/a.css".to_string());
+        let refused = overlay_fetcher(false)
+            .fetch(&remote)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("disabled by default"), "{refused}");
+        let attempted = overlay_fetcher(true).fetch(&remote);
+        assert!(
+            !attempted.is_err_and(|e| e.to_string().contains("disabled by default")),
+            "an allowed fetch must reach the resolver, which blocks the loopback address offline"
+        );
+    }
+
+    #[test]
+    fn overlay_fetcher_never_reads_local_files_and_always_allows_data_uris() {
+        for allow_remote in [false, true] {
+            let fetcher = overlay_fetcher(allow_remote);
+            assert!(fetcher.fetch(&ImgSrc::LocalPath("x.png".into())).is_err());
+            let data = fetcher.resolve("data:text/plain;base64,aGk=").unwrap();
+            assert_eq!(fetcher.fetch(&data).unwrap(), b"hi");
+        }
+    }
+
+    #[test]
+    fn header_footer_remote_images_are_refused_by_default_in_both_modes() {
+        for mode in [Mode::Batch, Mode::Streaming] {
+            let message = footer_image_error(false, mode);
+            assert!(
+                message.contains("disabled by default"),
+                "{mode:?}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn header_footer_remote_images_are_attempted_with_allow_remote_assets() {
+        for mode in [Mode::Batch, Mode::Streaming] {
+            let message = footer_image_error(true, mode);
+            assert!(
+                !message.contains("disabled by default"),
+                "{mode:?}: {message}"
             );
         }
     }

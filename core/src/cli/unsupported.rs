@@ -75,8 +75,6 @@ const REASONS: &[Reason] = &[
                   (sghtmltopdf always renders for print media and has no\n  \
                   concept of a viewport)",
         options: &[
-            "--disable-smart-shrinking",
-            "--enable-smart-shrinking",
             "--viewport-size",
             "--lowquality",
             "--print-media-type",
