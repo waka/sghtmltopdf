@@ -2021,6 +2021,70 @@ fn a_supported_option_is_not_mistaken_for_an_unsupported_one() {
     assert!(bytes.starts_with(b"%PDF-"));
 }
 
+#[test]
+fn disable_smart_shrinking_is_accepted_and_changes_nothing() {
+    // wkhtmltopdf and wicked_pdf setups often pass it. Nothing is shrunk unless
+    // --enable-smart-shrinking is given, so there is nothing for it to switch off.
+    let default = run_cli_with(
+        PLAIN_HTML,
+        &["--creation-date", "2026-01-02T03:04:05Z"],
+        "smart-shrinking-default",
+    );
+    let disabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--disable-smart-shrinking",
+        ],
+        "smart-shrinking-disabled",
+    );
+    assert_eq!(default, disabled);
+}
+
+#[test]
+fn the_last_of_enable_and_disable_smart_shrinking_wins() {
+    // As in wkhtmltopdf. The Ruby gem passes a global option before a per-call one, so a
+    // per-call `disable_smart_shrinking: true` turns off a global `enable_smart_shrinking`.
+    let enabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--enable-smart-shrinking",
+        ],
+        "smart-shrinking-enabled",
+    );
+    let enabled_then_disabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--enable-smart-shrinking",
+            "--disable-smart-shrinking",
+        ],
+        "smart-shrinking-enabled-then-disabled",
+    );
+    let disabled_then_enabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--disable-smart-shrinking",
+            "--enable-smart-shrinking",
+        ],
+        "smart-shrinking-disabled-then-enabled",
+    );
+    let default = run_cli_with(
+        PLAIN_HTML,
+        &["--creation-date", "2026-01-02T03:04:05Z"],
+        "smart-shrinking-none",
+    );
+    assert_ne!(enabled, default);
+    assert_eq!(enabled_then_disabled, default);
+    assert_eq!(disabled_then_enabled, enabled);
+}
+
 // ---------------------------------------------------------------------------
 // Warnings about where streaming mode silently changes the result
 // ---------------------------------------------------------------------------
