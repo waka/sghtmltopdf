@@ -179,14 +179,22 @@ fn the_page_is_laid_out_at_most_twice_as_wide_as_the_paper() {
 
 #[test]
 fn the_limit_is_twice_the_page_width_whatever_the_zoom() {
-    // `--zoom 0.8`: wkhtmltopdf still shrinks such a page by 2.
+    // `--zoom 0.8`: wkhtmltopdf still shrinks such a page by 2, and keeps the paper.
     let zoom = 0.8;
-    let zoomed = |options: &mut EngineOptions| options.output.scale = DEFAULT_SCALE * zoom;
-    let scale = page_scale(&build_with(&wide_table_of(20), true, zoomed));
+    let zoomed = |options: &mut EngineOptions| options.output.zoom = zoom;
+    let pdf = build_with(&wide_table_of(20), true, zoomed);
+    let scale = page_scale(&pdf);
     assert!(
         (scale - DEFAULT_SCALE * zoom / 2.0).abs() < 1e-3,
         "scale {scale}"
     );
+    let plain = build(&wide_table_of(20), true);
+    for (zoomed, plain) in media_box(&pdf).iter().zip(media_box(&plain)) {
+        assert!(
+            (zoomed - plain).abs() < 0.01,
+            "paper {zoomed} instead of {plain}"
+        );
+    }
 }
 
 #[test]
