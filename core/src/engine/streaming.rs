@@ -10,8 +10,8 @@ use super::{
     build_page_overlays, build_toc_pages, check_deadline, checked_page_count_add,
     collect_bookmarks, collect_headings, ensure_default_font, load_explicit_fonts,
     page_rules_with_extra, record_streaming_headings, register_generic_fonts,
-    render_standalone_document, warn_unresolved_font_families, Engine, EngineError, OverlayCache,
-    PageNumberPlan, TocHeading,
+    render_standalone_document, warn_unresolved_font_families, zoomed_page_settings, Engine,
+    EngineError, OverlayCache, PageNumberPlan, TocHeading,
 };
 use crate::fonts::{
     ensure_cjk_fallback_font, load_new_font_faces, warn_uncovered_chars, FontCollection,
@@ -292,7 +292,11 @@ impl<S: Sink> Engine<S> {
             &author.page_rules,
             &root_properties,
         );
-        let page_settings = apply_page_rule_settings_override(self.options.settings, &page_rules);
+        let mut output = self.options.output.clone();
+        let page_settings = zoomed_page_settings(
+            &apply_page_rule_settings_override(self.options.settings, &page_rules),
+            &mut output,
+        );
         // A backward-referencing selector always fails to match. It is not an error, but the
         // result changing silently is worth avoiding, so it is warned about.
         let unsafe_selectors = streaming_unsafe_selectors(&author);
@@ -416,7 +420,6 @@ impl<S: Sink> Engine<S> {
 
         // With no `--title`, the `<title>` becomes the PDF's `/Title`. `<html lang>` becomes
         // the catalog's `/Lang`.
-        let mut output = self.options.output.clone();
         output
             .metadata
             .fill_title_from_document(find_document_title(&self.parser.dom()));

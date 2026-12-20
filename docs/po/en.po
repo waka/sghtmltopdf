@@ -1715,8 +1715,8 @@ msgid "1.0"
 msgstr "1.0"
 
 #: src/usage/cli/reference.md:92
-msgid "拡大率。`--dpi`の係数に掛かる"
-msgstr "A scale factor, multiplied into the `--dpi` factor"
+msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)"
+msgstr "A scale factor for the content. The paper and the margins keep their size, as in wkhtmltopdf"
 
 #: src/usage/cli/reference.md:93
 msgid "`--enable-smart-shrinking` / `--disable-smart-shrinking`"
