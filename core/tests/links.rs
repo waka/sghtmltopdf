@@ -109,8 +109,66 @@ fn a_link_to_a_non_ascii_id_resolves() {
                 <h2 id="はじめに">Intro</h2>"##,
             mode,
         );
-        assert_eq!(count_occurrences(&bytes, b"/Dest /a_____"), 1);
-        assert_eq!(count_occurrences(&bytes, b"/a_____ ["), 1);
+        let name = "a_#E3#81#AF#E3#81#98#E3#82#81#E3#81#AB";
+        assert_eq!(
+            count_occurrences(&bytes, format!("/Dest /{name}").as_bytes()),
+            1
+        );
+        assert_eq!(
+            count_occurrences(&bytes, format!("/{name} [").as_bytes()),
+            1
+        );
+    }
+}
+
+/// Ids are distinct when any character differs (HTML Standard, 3.2.6), so each `#id` link
+/// reaches its own element, also when the ids differ only in characters that a PDF name
+/// can't hold as they are (#207).
+#[test]
+fn links_to_ids_that_differ_only_in_punctuation_or_script_reach_their_own_elements() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let bytes = build_pdf(
+            r##"<meta charset="utf-8">
+                <p><a href="#はじめに">1</a> <a href="#おわりに">2</a>
+                   <a href="#sec 3">3</a> <a href="#sec_3">4</a> <a href="#sec#203">5</a></p>
+                <h2 style="break-before: page" id="はじめに">Intro</h2>
+                <h2 style="break-before: page" id="おわりに">Outro</h2>
+                <h2 style="break-before: page" id="sec 3">A space</h2>
+                <h2 style="break-before: page" id="sec_3">An underscore</h2>
+                <h2 style="break-before: page" id="sec#203">What the space is written as</h2>"##,
+            mode,
+        );
+        let text = String::from_utf8_lossy(&bytes);
+
+        // The names the links ask for, in the order of the links.
+        let names: Vec<&str> = text
+            .split("/Dest /")
+            .skip(1)
+            .map(|rest| {
+                rest.split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(names.len(), 5);
+
+        // The page objects in reading order: the links', then one for each heading.
+        let kids = text.split("/Kids [").nth(1).unwrap();
+        let pages: Vec<&str> = kids
+            .split(']')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .step_by(3)
+            .collect();
+        assert_eq!(pages.len(), 6);
+
+        for (name, page) in names.iter().zip(&pages[1..]) {
+            assert!(
+                text.contains(&format!("/{name} [{page} 0 R /XYZ")),
+                "/{name} must be sent to its own heading's page"
+            );
+        }
     }
 }
 
@@ -224,5 +282,103 @@ fn every_kind_of_anchor_box_becomes_one_annotation() {
                 "{mode:?}: {case}"
             );
         }
+    }
+}
+
+/// Where each link of the first page leads, in the order of the links: the index of the page
+/// (0-based, in reading order) that its named destination is on, or `None` when `/Dests` does
+/// not define the name. It does not depend on how a name is made from an `id`.
+fn first_page_link_targets(bytes: &[u8]) -> Vec<Option<usize>> {
+    let text = String::from_utf8_lossy(bytes);
+    // The object ids of an array of references, `[1 0 R 2 0 R]`.
+    let refs = |after: &str| -> Vec<String> {
+        after
+            .split(']')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .step_by(3)
+            .map(str::to_string)
+            .collect()
+    };
+    let object = |id: &str| -> &str {
+        text.split(&format!("\n{id} 0 obj"))
+            .nth(1)
+            .expect("a referenced object is written")
+            .split("endobj")
+            .next()
+            .unwrap()
+    };
+
+    let pages = refs(text.split("/Kids [").nth(1).unwrap());
+    refs(object(&pages[0]).split("/Annots [").nth(1).unwrap())
+        .iter()
+        .map(|annotation| {
+            let name = object(annotation)
+                .split("/Dest /")
+                .nth(1)
+                .expect("an internal link has a /Dest")
+                .split_whitespace()
+                .next()
+                .unwrap();
+            let entry = text.split(&format!("/{name} [")).nth(1)?;
+            let page = entry.split_whitespace().next().unwrap();
+            pages.iter().position(|id| id == page)
+        })
+        .collect()
+}
+
+/// HTML Standard, "the indicated part": when no element has the fragment as its id, the
+/// fragment is percent-decoded and read as UTF-8, and that id is looked for. Markdown
+/// converters write links to non-ASCII headings this way.
+#[test]
+fn a_percent_encoded_link_reaches_the_id_it_decodes_to() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let bytes = build_pdf(
+            r##"<meta charset="utf-8">
+                <p><a href="#%E3%81%AF">upper</a> <a href="#%e3%81%af">lower</a>
+                   <a href="#100%25">encoded percent</a> <a href="#100%">as written</a>
+                   <a href="#%E3%81%A1">no such id</a></p>
+                <h2 style="break-before: page" id="は">Kana</h2>
+                <h2 style="break-before: page" id="100%">Percent</h2>"##,
+            mode,
+        );
+        assert_eq!(
+            first_page_link_targets(&bytes),
+            [Some(1), Some(1), Some(2), Some(2), None]
+        );
+    }
+}
+
+/// HTML Standard, "the indicated part": the fragment as written is looked for first. The
+/// element it would decode to comes earlier in the document, and still loses.
+#[test]
+fn a_link_prefers_the_id_written_like_its_fragment_to_the_decoded_one() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let bytes = build_pdf(
+            r##"<p><a href="#a%20b">go</a></p>
+                <h2 style="break-before: page" id="a b">Decoded</h2>
+                <h2 style="break-before: page" id="a%20b">As written</h2>"##,
+            mode,
+        );
+        assert_eq!(first_page_link_targets(&bytes), [Some(2)]);
+    }
+}
+
+/// A cover is written before the body is known to the writer, and its links go to the body.
+#[test]
+fn a_percent_encoded_link_on_the_cover_reaches_the_body() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let mut options = EngineOptions::default();
+        options.mode = mode;
+        options.fonts = vec![font_spec()];
+        options.output.compress = false;
+        options.cover_html = Some(r##"<p><a href="#%E3%81%AF">go</a></p>"##.to_string());
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine
+            .feed(r#"<meta charset="utf-8"><h2 id="は">Kana</h2>"#.as_bytes())
+            .unwrap();
+        let bytes = engine.finish().unwrap();
+        assert_eq!(first_page_link_targets(&bytes), [Some(1)]);
     }
 }
