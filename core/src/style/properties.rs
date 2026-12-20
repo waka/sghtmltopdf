@@ -778,9 +778,9 @@ fn parse_border_radius_shorthand<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<Vec<PropertyDeclaration>, ParseError<'i, ()>> {
     use PropertyDeclaration as D;
-    let (h_tl, h_tr, h_br, h_bl) = parse_four_sides(input, parse_length)?;
+    let (h_tl, h_tr, h_br, h_bl) = parse_four_sides(input, parse_length_percentage)?;
     let vertical = if input.try_parse(|input| input.expect_delim('/')).is_ok() {
-        Some(parse_four_sides(input, parse_length)?)
+        Some(parse_four_sides(input, parse_length_percentage)?)
     } else {
         None
     };
@@ -806,13 +806,15 @@ fn parse_border_radius_shorthand<'i>(
     ])
 }
 
-/// Longhands such as `border-top-left-radius`. Accepts `<length>{1,2}` (horizontal then
+/// Longhands such as `border-top-left-radius`. Accepts `<length-percentage>{1,2}` (horizontal then
 /// vertical; when omitted the vertical equals the horizontal, giving a true circle), the same pattern as `border-spacing`.
 fn parse_corner_radius<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<SpecifiedCornerRadius, ParseError<'i, ()>> {
-    let horizontal = parse_length(input)?;
-    let vertical = input.try_parse(parse_length).unwrap_or(horizontal);
+    let horizontal = parse_length_percentage(input)?;
+    let vertical = input
+        .try_parse(parse_length_percentage)
+        .unwrap_or(horizontal);
     Ok(SpecifiedCornerRadius {
         horizontal,
         vertical,
@@ -1522,6 +1524,9 @@ fn parse_calc_product<'i>(
     }
 }
 
+/// What `infinity` is inside `calc()`: large enough to exceed any box, small enough to stay finite.
+const CALC_INFINITY: f32 = 1.0e9;
+
 fn parse_calc_value<'i>(
     input: &mut Parser<'i, '_>,
     depth: u32,
@@ -1545,6 +1550,11 @@ fn parse_calc_value<'i>(
     let token = input.next()?.clone();
     match token {
         Token::Number { value, .. } => Ok(CalcValue::number(value)),
+        // Tailwind v4's `rounded-full` is `calc(infinity * 1px)`. A huge finite number stands
+        // in for infinity, which the used value clamps to the box anyway.
+        Token::Ident(ref ident) if ident.eq_ignore_ascii_case("infinity") => {
+            Ok(CalcValue::number(CALC_INFINITY))
+        }
         Token::Percentage { unit_value, .. } => Ok(CalcValue {
             percent: unit_value,
             ..Default::default()
