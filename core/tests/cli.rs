@@ -1816,6 +1816,36 @@ fn a_cover_renders_its_own_content() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The cover's pages were written with an empty style map, so they drew only their text.
+#[test]
+fn a_cover_draws_its_backgrounds_and_borders() {
+    let dir = std::env::temp_dir().join(format!("sghtmltopdf-e2e-cover3-{}", std::process::id()));
+    let cover = write_temp_html(
+        &dir,
+        "cover.html",
+        r#"<html><head><style>
+            div { height: 20px; background: rgb(0, 0, 255); border: 2px solid rgb(255, 0, 0); }
+        </style></head><body><div></div></body></html>"#,
+    );
+
+    for (mode, name) in [
+        (None, "cover-decoration"),
+        (Some("--streaming"), "cover-decoration-streaming"),
+    ] {
+        let mut args = vec!["--no-pdf-compression", "--cover", cover.to_str().unwrap()];
+        args.extend(mode);
+        let bytes = run_cli_with(TOC_DOC_HTML, &args, name);
+        for (fill, what) in [(&b"0 0 1 rg"[..], "background"), (b"1 0 0 rg", "border")] {
+            assert!(
+                count_occurrences(&bytes, fill) > 0,
+                "{name}: the cover's {what} must be drawn"
+            );
+        }
+    }
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn page_offset_shifts_the_numbering() {
     // With `--page-offset 10` the first body page becomes 11.

@@ -511,7 +511,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 21,
-      "pdf_bytes": 154878
+      "pdf_bytes": 154925
     },
     {
       "name": "cli/invoice",

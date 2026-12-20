@@ -1,0 +1,1 @@
+A `--cover` page now draws its backgrounds and borders, in batch and streaming mode. Its pages were written without their own style map, so only their text was drawn: the borders of a table, and the background and border of a box, were missing from the cover while the same HTML as the document had them.
