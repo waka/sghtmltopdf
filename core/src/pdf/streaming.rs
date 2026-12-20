@@ -13,6 +13,7 @@
 //! Form XObjects defined only after the page count is known. No objects are rewritten,
 //! so a single final xref suffices even for non-seekable sinks.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -24,7 +25,7 @@ use crate::fonts::{FontCollection, FontView};
 use crate::html::NodeId;
 use crate::layout::{Page, PageSettings};
 use crate::sink::Sink;
-use crate::style::{ComputedStyle, PageRule};
+use crate::style::{ComputedStyle, DocumentPage, PageRule};
 
 use super::color_font::{write_color_fonts, FontPlan};
 use super::document::{
@@ -53,6 +54,30 @@ pub enum PageRole {
     Body,
 }
 
+/// What a header or footer says about a document and the PDF it is in (#173).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct DocumentValues {
+    /// The document's own title.
+    pub(crate) title: String,
+    /// The title of the PDF.
+    pub(crate) doctitle: String,
+    /// Where the document came from.
+    pub(crate) webpage: String,
+}
+
+/// A page whose decorations are drawn at the end of the PDF, as
+/// [`StreamingPdfWriter::write_deferred_decorations`] gives it to its callback.
+#[derive(Debug)]
+pub(crate) struct DeferredPage<'a> {
+    pub(crate) page_number: usize,
+    pub(crate) total_pages: usize,
+    pub(crate) document: &'a DocumentSetup,
+    pub(crate) at: DocumentPage,
+    /// Whether the HTML header and footer are still to be laid out. They are not where they
+    /// were drawn as the page was written, and only the margin boxes had to wait.
+    pub(crate) overlays: bool,
+}
+
 /// What one document says about its own pages, in a PDF of one or several documents (#173).
 #[derive(Debug, Clone)]
 pub(crate) struct DocumentSetup {
@@ -66,6 +91,8 @@ pub(crate) struct DocumentSetup {
     pub(crate) base_href: Option<String>,
     /// The fonts the document can use, for drawing its margin boxes, header and footer.
     pub(crate) fonts: FontView,
+    /// What the header and footer say about the document.
+    pub(crate) values: DocumentValues,
 }
 
 /// The decorations of one page drawn at the end of the PDF, through a form the page refers
@@ -75,6 +102,12 @@ struct DeferredDecoration {
     page_number: usize,
     /// Whether the page is the first of a document after the first (`@page :first`).
     starts_document: bool,
+    /// The page's number within its document, and the number of pages of the document,
+    /// which grows until the document ends.
+    site_page: usize,
+    site_pages: Rc<Cell<usize>>,
+    /// Whether the HTML header and footer are drawn with the form.
+    overlays: bool,
     /// The setup of the document the page belongs to.
     document: Rc<DocumentSetup>,
 }
@@ -84,8 +117,18 @@ struct DeferredDecoration {
 struct DeferredLink {
     id: Ref,
     area: LinkArea,
-    scope: DestinationScope,
+    scope: Option<DestinationScope>,
     struct_parent: Option<i32>,
+}
+
+impl DeferredDecoration {
+    fn at(&self) -> DocumentPage {
+        DocumentPage {
+            starts: self.starts_document,
+            number: self.site_page,
+            count: Some(self.site_pages.get()),
+        }
+    }
 }
 
 /// A writer emitting the PDF bytes to a `Sink` as each page is settled.
@@ -164,6 +207,11 @@ pub struct StreamingPdfWriter<S: Sink> {
     given_names: HashSet<String>,
     /// The links whose destination name depends on anchors that may still be added.
     deferred_links: Vec<DeferredLink>,
+    /// Whether the links of the table of contents name their destinations in full
+    /// ([`Self::name_toc_destinations`]).
+    toc_names_destinations: bool,
+    /// The numbered pages of the current document so far.
+    document_pages: Rc<Cell<usize>>,
     /// Present when writing a tagged PDF (`PdfOutputOptions::tagged`).
     tagger: Option<Tagger>,
 }
@@ -225,6 +273,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             page_rules,
             base_href: links.base_href.clone(),
             fonts: fonts.view(),
+            values: DocumentValues::default(),
         });
 
         let mut writer = Self {
@@ -246,6 +295,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             failed_svg_ids: HashMap::new(),
             alpha_gs_ids: alpha_gs_ids.clone(),
             alpha_gs_names,
+            toc_names_destinations: false,
             anchor_ids: HashSet::new(),
             given_names: links.anchor_names.values().cloned().collect(),
             deferred_links: Vec::new(),
@@ -261,6 +311,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             defer_overlays: false,
             deferred_decorations: Vec::new(),
             document_starts: false,
+            document_pages: Rc::default(),
             tagger,
         };
         for (step, id) in alpha_gs_ids.into_iter().enumerate() {
@@ -344,6 +395,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
     ) {
         self.scope = scope;
         self.document_starts = scope != DestinationScope::FIRST;
+        self.document_pages = Rc::default();
         self.links.anchor_names.clear();
         self.extend_anchor_names(ids);
         self.links.base_href.clone_from(&setup.base_href);
@@ -367,6 +419,14 @@ impl<S: Sink> StreamingPdfWriter<S> {
 
     pub fn set_next_page_role(&mut self, role: PageRole) {
         self.pending_page_role = role;
+    }
+
+    /// Make the links of the table of contents, on the pages written as [`PageRole::Toc`],
+    /// name their destinations in full: what follows the `#` is the destination's name, as
+    /// the headings of several documents, whose ids can be alike, need. Otherwise a link is
+    /// to the `#id` of an element of the first document, as in any other page.
+    pub(crate) fn name_toc_destinations(&mut self, on: bool) {
+        self.toc_names_destinations = on;
     }
 
     /// Defer HTML overlays until the final page count is known.
@@ -413,14 +473,27 @@ impl<S: Sink> StreamingPdfWriter<S> {
 
         let starts_document = numbered && std::mem::take(&mut self.document_starts);
         let document = Rc::clone(&self.document);
+        if numbered {
+            self.document_pages.set(self.document_pages.get() + 1);
+        }
+        // How many pages the document has is not known before it ends.
+        let at = DocumentPage {
+            starts: starts_document,
+            number: self.document_pages.get(),
+            count: None,
+        };
         let defer_margins = self.defer_overlays
-            || (total_pages.is_none() && crate::style::rules_use_page_count(&document.page_rules));
+            || (total_pages.is_none() && crate::style::rules_use_page_count(&document.page_rules))
+            || crate::style::rules_use_counter(&document.page_rules, "sitepages");
         let decoration_id = (numbered && (defer_margins || self.defer_overlays)).then(|| {
             let id = self.alloc.next();
             self.deferred_decorations.push(DeferredDecoration {
                 id,
                 page_number,
                 starts_document,
+                site_page: at.number,
+                site_pages: Rc::clone(&self.document_pages),
+                overlays: self.defer_overlays,
                 document: Rc::clone(&document),
             });
             id
@@ -446,7 +519,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 fonts,
                 &document.page_rules,
                 page_number,
-                starts_document,
+                at,
                 total_pages,
                 &mut self.usages,
             );
@@ -514,7 +587,12 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let page_id = self.alloc.next();
         let content_id = self.alloc.next();
         self.page_ids.push(page_id);
-        match std::mem::replace(&mut self.pending_page_role, PageRole::Body) {
+        let role = std::mem::replace(&mut self.pending_page_role, PageRole::Body);
+        // The links of a table of contents over several documents name the headings'
+        // destinations themselves, whichever document each heading is in.
+        let link_scope =
+            (role != PageRole::Toc || !self.toc_names_destinations).then_some(self.scope);
+        match role {
             PageRole::Cover => self.cover_page_ids.push(page_id),
             PageRole::Toc => self.toc_page_ids.push(page_id),
             PageRole::Body => self.body_page_ids.push(page_id),
@@ -581,7 +659,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                         fonts,
                         &document.page_rules,
                         page_number,
-                        starts_document,
+                        at,
                         total_pages,
                         &text_fonts,
                     );
@@ -682,13 +760,15 @@ impl<S: Sink> StreamingPdfWriter<S> {
             });
             // A fragment with a percent escape may name an anchor in either of two ways, and
             // the one as written wins: until it is there, a later page may still bring it.
-            let waits = internal_anchor_target(&area.href).is_some_and(|fragment| {
-                fragment.contains('%') && !self.has_anchor(self.scope, fragment)
+            let waits = link_scope.is_some_and(|scope| {
+                internal_anchor_target(&area.href).is_some_and(|fragment| {
+                    fragment.contains('%') && !self.has_anchor(scope, fragment)
+                })
             });
             let link = DeferredLink {
                 id,
                 area: area.clone(),
-                scope: self.scope,
+                scope: link_scope,
                 struct_parent,
             };
             if waits {
@@ -777,9 +857,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         fonts: &mut FontCollection,
         mut overlays_for_page: impl FnMut(
             &FontCollection,
-            usize,
-            usize,
-            &PageSettings,
+            &DeferredPage<'_>,
         ) -> Result<Vec<PageOverlay>, E>,
     ) -> Result<(), E> {
         self.sync_fonts(fonts);
@@ -787,12 +865,14 @@ impl<S: Sink> StreamingPdfWriter<S> {
         for decoration in std::mem::take(&mut self.deferred_decorations) {
             fonts.use_view(&decoration.document.fonts);
             // Run the fallible callback even for CSS-only decorations so callers can cancel.
-            let overlays = overlays_for_page(
-                fonts,
-                decoration.page_number,
-                total,
-                &decoration.document.settings,
-            )?;
+            let page = DeferredPage {
+                page_number: decoration.page_number,
+                total_pages: total,
+                document: &decoration.document,
+                at: decoration.at(),
+                overlays: decoration.overlays,
+            };
+            let overlays = overlays_for_page(fonts, &page)?;
             self.write_decoration(fonts, &decoration, total, &overlays)?;
         }
         Ok(())
@@ -812,7 +892,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             chunk.annotation(link.id),
             &link.area,
             link.scope,
-            |id| self.has_anchor(link.scope, id),
+            |id| link.scope.is_some_and(|scope| self.has_anchor(scope, id)),
             self.links.annotation_base_href(),
             self.output.scale,
             link.struct_parent,
@@ -833,18 +913,19 @@ impl<S: Sink> StreamingPdfWriter<S> {
         total: usize,
         overlays: &[PageOverlay],
     ) -> Result<(), S::Error> {
+        let at = decoration.at();
         let DeferredDecoration {
             id,
             page_number,
-            starts_document,
             ref document,
+            ..
         } = *decoration;
         collect_margin_box_usage(
             &document.settings,
             fonts,
             &document.page_rules,
             page_number,
-            starts_document,
+            at,
             Some(total),
             &mut self.usages,
         );
@@ -907,7 +988,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             fonts,
             &document.page_rules,
             page_number,
-            starts_document,
+            at,
             Some(total),
             &text_fonts,
         );
@@ -1260,8 +1341,8 @@ mod tests {
         let mut seen = Vec::new();
         let mut fonts = fonts;
         writer
-            .write_deferred_decorations(&mut fonts, |_, page, total, _| {
-                seen.push((page, total));
+            .write_deferred_decorations(&mut fonts, |_, page| {
+                seen.push((page.page_number, page.total_pages));
                 Ok::<_, std::io::Error>(Vec::new())
             })
             .unwrap();
@@ -1426,7 +1507,7 @@ mod tests {
         let mut fonts = fonts;
         let mut callbacks = 0;
         writer
-            .write_deferred_decorations(&mut fonts, |_, _, _, _| {
+            .write_deferred_decorations(&mut fonts, |_, _| {
                 callbacks += 1;
                 Ok::<_, std::io::Error>(Vec::new())
             })
@@ -1447,7 +1528,7 @@ mod tests {
                 &fonts,
                 &author.page_rules,
                 *number,
-                false,
+                DocumentPage::default(),
                 Some(12),
                 &text_fonts,
             );
@@ -1520,7 +1601,7 @@ mod tests {
             }
             let before = writer.offsets.len();
             let mut calls = 0;
-            let result = writer.write_deferred_decorations(&mut fonts, |_, _, _, _| {
+            let result = writer.write_deferred_decorations(&mut fonts, |_, _| {
                 calls += 1;
                 if calls == fail_at {
                     Err(crate::engine::EngineError::<std::io::Error>::TimedOut)
@@ -1810,6 +1891,7 @@ mod tests {
                 page_rules: Vec::new(),
                 base_href: None,
                 fonts: fonts.view(),
+                values: DocumentValues::default(),
             });
             writer.begin_document(scope, setup, ids, None);
             for page in &paginate_document(&dom, &styles, &fonts, &settings) {
@@ -1894,6 +1976,7 @@ mod tests {
             page_rules: author.page_rules,
             base_href: None,
             fonts: test_fonts().view(),
+            values: DocumentValues::default(),
         });
         TestDocument {
             dom,
@@ -1973,7 +2056,7 @@ mod tests {
             fonts,
             &document.setup.page_rules,
             number,
-            false,
+            DocumentPage::default(),
             total,
             &text_fonts,
         );
@@ -2061,8 +2144,8 @@ mod tests {
         let mut asked = Vec::new();
         let mut fonts = fonts;
         writer
-            .write_deferred_decorations(&mut fonts, |_, page, total, settings| {
-                asked.push((page, total, *settings));
+            .write_deferred_decorations(&mut fonts, |_, page| {
+                asked.push((page.page_number, page.total_pages, page.document.settings));
                 Ok::<_, std::io::Error>(Vec::new())
             })
             .unwrap();
@@ -2257,6 +2340,7 @@ mod tests {
             page_rules: Vec::new(),
             base_href: None,
             fonts: fonts.view(),
+            values: DocumentValues::default(),
         });
         writer.begin_document(DestinationScope::new(1), setup, HashMap::new(), None);
         writer.extend_anchor_names(

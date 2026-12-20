@@ -24,7 +24,7 @@ pub use options::{
     DocumentMetadata, PdfOutputOptions, DEFAULT_SCALE,
 };
 pub use outline::Bookmark;
-pub(crate) use streaming::DocumentSetup;
+pub(crate) use streaming::{DocumentSetup, DocumentValues};
 pub use streaming::{PageRole, StreamingPdfWriter};
 pub use svg::SvgFontDb;
 pub use tagging::{collect_tag_roles, TagRole};
