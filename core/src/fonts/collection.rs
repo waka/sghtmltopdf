@@ -161,6 +161,13 @@ impl FontCollection {
         self.view = (0..self.shared).collect();
     }
 
+    /// Add to the current view the faces of `other` it does not have, after its own.
+    pub(crate) fn show_view(&mut self, other: &FontView) {
+        for &index in other.0.iter() {
+            self.show(index);
+        }
+    }
+
     /// The current document's view, to go back to it later ([`Self::use_view`]) for what is
     /// drawn after other documents have been read.
     pub(crate) fn view(&self) -> FontView {

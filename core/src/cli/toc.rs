@@ -49,6 +49,15 @@ impl Default for TocOptions {
 
 /// Build the table-of-contents HTML document.
 pub fn build_toc_html(entries: &[TocEntry], options: &TocOptions) -> String {
+    build_toc_html_of_documents(&[entries], options)
+}
+
+/// [`build_toc_html`] for the headings of several documents, given by document. Each
+/// document's headings start at the top level, whatever the one before ended with.
+pub(crate) fn build_toc_html_of_documents(
+    documents: &[&[TocEntry]],
+    options: &TocOptions,
+) -> String {
     let mut html = String::from("<html><head><style>\n");
     let _ = write!(
         html,
@@ -67,20 +76,28 @@ pub fn build_toc_html(entries: &[TocEntry], options: &TocOptions) -> String {
     html.push_str("</style></head><body>\n");
     let _ = writeln!(html, "<h1>{}</h1>", escape_html(&options.header_text));
 
-    write_entries(&mut html, entries, options);
+    write_entries(&mut html, documents, options);
 
     html.push_str("</body></html>");
     html
 }
 
 /// Build nested `<ul>` from the relative heading levels.
-fn write_entries(html: &mut String, entries: &[TocEntry], options: &TocOptions) {
-    if entries.is_empty() {
+fn write_entries(html: &mut String, documents: &[&[TocEntry]], options: &TocOptions) {
+    if documents.iter().all(|entries| entries.is_empty()) {
         html.push_str("<ul></ul>\n");
         return;
     }
 
     html.push_str("<ul>\n");
+    for entries in documents {
+        write_items(html, entries, options);
+    }
+    html.push_str("</ul>\n");
+}
+
+/// The `<li>`s of one document's headings, all closed at the end.
+fn write_items(html: &mut String, entries: &[TocEntry], options: &TocOptions) {
     // Stack of levels for the `<li>` elements currently open.
     let mut open_levels: Vec<u8> = Vec::new();
 
@@ -113,7 +130,6 @@ fn write_entries(html: &mut String, entries: &[TocEntry], options: &TocOptions) 
             html.push_str("</ul>\n");
         }
     }
-    html.push_str("</ul>\n");
 }
 
 fn write_entry(html: &mut String, entry: &TocEntry, options: &TocOptions) {
@@ -175,6 +191,18 @@ mod tests {
             html.contains(r##"<li><div><a href="#a3">Introduction</a><span>3</span></div>"##),
             "got: {html}"
         );
+    }
+
+    /// A document's headings are not under those of the document before (#173).
+    #[test]
+    fn each_documents_headings_start_at_the_top_level() {
+        let options = TocOptions::default();
+        let first = [entry(1, "A", 1)];
+        let second = [entry(2, "B", 2)];
+        let html = build_toc_html_of_documents(&[&first, &second], &options);
+        assert_eq!(html.matches("<ul>").count(), 1, "got: {html}");
+        assert_eq!(html.matches("</ul>").count(), 1, "got: {html}");
+        assert_eq!(html.matches("</li>").count(), 2, "got: {html}");
     }
 
     #[test]

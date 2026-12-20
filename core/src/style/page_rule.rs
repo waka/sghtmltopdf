@@ -406,6 +406,11 @@ pub fn resolve_page_rule_variables(rules: &[PageRule], root: &CustomProperties) 
 }
 
 pub fn rules_use_page_count(rules: &[PageRule]) -> bool {
+    rules_use_counter(rules, "pages")
+}
+
+/// Whether a margin box of `rules` uses the counter `counter`.
+pub fn rules_use_counter(rules: &[PageRule], counter: &str) -> bool {
     rules.iter().any(|rule| {
         rule.margin_boxes.values().any(|decls| {
             decls.iter().any(|decl| match decl {
@@ -413,7 +418,7 @@ pub fn rules_use_page_count(rules: &[PageRule]) -> bool {
                     matches!(
                         part,
                         ContentPart::Counter(name, _) | ContentPart::Counters(name, _, _)
-                            if name == "pages"
+                            if name == counter
                     )
                 }),
                 _ => false,
