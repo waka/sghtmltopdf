@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: sghtmltopdf\n"
-"POT-Creation-Date: 2026-12-08T22:37:53+09:00\n"
+"POT-Creation-Date: 2026-12-20T17:09:41+09:00\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -73,9 +73,9 @@ msgstr ""
 msgid "セレクタ・値・at-rule"
 msgstr ""
 
-#: src/SUMMARY.md:23 src/usage/cli/reference.md:60 src/usage/ruby_rails.md:102
-#: src/supports/fonts.md:1 src/migration/wkhtmltopdf.md:18
-#: src/migration/wicked-pdf.md:148
+#: src/SUMMARY.md:23 src/usage/cli/reference.md:60 src/usage/ruby_rails.md:103
+#: src/supports/fonts.md:1 src/migration/wkhtmltopdf.md:19
+#: src/migration/wicked-pdf.md:149
 msgid "フォント"
 msgstr ""
 
@@ -254,12 +254,12 @@ msgstr ""
 msgid "段落が主体の文書:"
 msgstr ""
 
-#: src/index.md:56 src/usage/cli/streaming.md:67
+#: src/index.md:56 src/usage/cli/streaming.md:68
 msgid "要素数"
 msgstr ""
 
 #: src/index.md:56 src/index.md:64 src/migration/wkhtmltopdf.md:11
-#: src/migration/wicked-pdf.md:50 src/migration/wicked-pdf.md:115
+#: src/migration/wicked-pdf.md:50 src/migration/wicked-pdf.md:116
 msgid "sghtmltopdf"
 msgstr ""
 
@@ -275,7 +275,7 @@ msgstr ""
 msgid "ヘッドレスChrome"
 msgstr ""
 
-#: src/index.md:58 src/index.md:66 src/usage/cli/streaming.md:70
+#: src/index.md:58 src/index.md:66 src/usage/cli/streaming.md:71
 msgid "5,000"
 msgstr ""
 
@@ -295,7 +295,7 @@ msgstr ""
 msgid "543MB / 1.32秒"
 msgstr ""
 
-#: src/index.md:59 src/index.md:67 src/usage/cli/streaming.md:71
+#: src/index.md:59 src/index.md:67 src/usage/cli/streaming.md:72
 msgid "20,000"
 msgstr ""
 
@@ -315,7 +315,7 @@ msgstr ""
 msgid "943MB / 7.45秒"
 msgstr ""
 
-#: src/index.md:60 src/usage/cli/streaming.md:72
+#: src/index.md:60 src/usage/cli/streaming.md:73
 msgid "60,000"
 msgstr ""
 
@@ -530,7 +530,7 @@ msgid "# Gemfile\n"
 msgstr ""
 
 #: src/getting-started/install.md:58 src/getting-started/docker.md:62
-#: src/usage/ruby_rails.md:16 src/usage/ruby_rails.md:328
+#: src/usage/ruby_rails.md:16 src/usage/ruby_rails.md:344
 #: src/migration/wicked-pdf.md:14
 msgid "\"sghtmltopdf\""
 msgstr ""
@@ -614,7 +614,7 @@ msgstr ""
 msgid "そのリリース"
 msgstr ""
 
-#: src/getting-started/docker.md:21 src/usage/cli/reference.md:199
+#: src/getting-started/docker.md:21 src/usage/cli/reference.md:200
 msgid "`0.8`"
 msgstr ""
 
@@ -668,20 +668,20 @@ msgstr ""
 msgid "docker compose"
 msgstr ""
 
-#: src/getting-started/docker.md:57 src/usage/ruby_rails.md:318
+#: src/getting-started/docker.md:57 src/usage/ruby_rails.md:334
 msgid "services"
 msgstr ""
 
-#: src/getting-started/docker.md:58 src/usage/ruby_rails.md:323
-#: src/usage/ruby_rails.md:324
+#: src/getting-started/docker.md:58 src/usage/ruby_rails.md:339
+#: src/usage/ruby_rails.md:340
 msgid "pdf"
 msgstr ""
 
-#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:325
+#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:341
 msgid "image"
 msgstr ""
 
-#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:325
+#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:341
 msgid "ghcr.io/waka/sghtmltopdf:0.8"
 msgstr ""
 
@@ -697,23 +697,23 @@ msgstr ""
 msgid "healthcheck"
 msgstr ""
 
-#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:328
+#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:344
 msgid "test"
 msgstr ""
 
-#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:328
+#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:344
 msgid "\"CMD\""
 msgstr ""
 
-#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:328
+#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:344
 msgid "\"--version\""
 msgstr ""
 
-#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:329
+#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:345
 msgid "interval"
 msgstr ""
 
-#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:329
+#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:345
 msgid "30s"
 msgstr ""
 
@@ -1023,8 +1023,8 @@ msgstr ""
 
 #: src/usage/cli/reference.md:29 src/usage/cli/reference.md:41
 #: src/usage/cli/reference.md:62 src/usage/cli/reference.md:85
-#: src/usage/cli/reference.md:123 src/usage/cli/reference.md:150
-#: src/usage/cli/reference.md:193 src/usage/cli/reference.md:213
+#: src/usage/cli/reference.md:124 src/usage/cli/reference.md:151
+#: src/usage/cli/reference.md:194 src/usage/cli/reference.md:214
 #: src/usage/server.md:25 src/usage/ruby_rails.md:43
 #: src/migration/wkhtmltopdf-options.md:29
 #: src/migration/wkhtmltopdf-options.md:67
@@ -1036,16 +1036,16 @@ msgid "オプション"
 msgstr ""
 
 #: src/usage/cli/reference.md:29 src/usage/cli/reference.md:41
-#: src/usage/cli/reference.md:85 src/usage/cli/reference.md:193
+#: src/usage/cli/reference.md:85 src/usage/cli/reference.md:194
 #: src/usage/server.md:25 src/usage/ruby_rails.md:80
-#: src/usage/ruby_rails.md:172 src/usage/rust.md:133
+#: src/usage/ruby_rails.md:173 src/usage/rust.md:133
 msgid "既定"
 msgstr ""
 
 #: src/usage/cli/reference.md:29 src/usage/cli/reference.md:41
 #: src/usage/cli/reference.md:62 src/usage/cli/reference.md:85
-#: src/usage/cli/reference.md:123 src/usage/cli/reference.md:150
-#: src/usage/cli/reference.md:193 src/usage/server.md:25 src/usage/server.md:40
+#: src/usage/cli/reference.md:124 src/usage/cli/reference.md:151
+#: src/usage/cli/reference.md:194 src/usage/server.md:25 src/usage/server.md:40
 #: src/usage/ruby_rails.md:80
 msgid "説明"
 msgstr ""
@@ -1098,14 +1098,14 @@ msgstr ""
 msgid "入力の文字エンコーディング。判定順は BOM > `--encoding` > `<meta charset>` > UTF-8"
 msgstr ""
 
-#: src/usage/cli/reference.md:35 src/usage/cli/streaming.md:67
+#: src/usage/cli/reference.md:35 src/usage/cli/streaming.md:68
 #: src/migration/wkhtmltopdf-options.md:158
 msgid "`--streaming`"
 msgstr ""
 
 #: src/usage/cli/reference.md:35 src/usage/cli/reference.md:93
 #: src/usage/cli/reference.md:94 src/usage/cli/reference.md:95
-#: src/usage/cli/reference.md:196
+#: src/usage/cli/reference.md:96 src/usage/cli/reference.md:197
 msgid "オフ"
 msgstr ""
 
@@ -1354,37 +1354,46 @@ msgid "拡大率。`--dpi`の係数に掛かる"
 msgstr ""
 
 #: src/usage/cli/reference.md:93
-msgid "`-g`, `--grayscale`"
+msgid "`--enable-smart-shrinking` / `--disable-smart-shrinking`"
 msgstr ""
 
 #: src/usage/cli/reference.md:93
-msgid "塗り・線をグレースケール化(sRGB相対輝度)"
-msgstr ""
-
-#: src/usage/cli/reference.md:94 src/migration/wkhtmltopdf-options.md:51
-msgid "`--no-pdf-compression`"
+msgid ""
+"wkhtmltopdfと同じく、ページを広げて組み、縮小して描く。ページ幅は常に1.25倍以上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・ヘッダー・フッターも同じ縮尺で描く。`--streaming`とは併用できない。両方指定すると、後に指定したほうが有効(wkhtmltopdfと同じ)"
 msgstr ""
 
 #: src/usage/cli/reference.md:94
+msgid "`-g`, `--grayscale`"
+msgstr ""
+
+#: src/usage/cli/reference.md:94
+msgid "塗り・線をグレースケール化(sRGB相対輝度)"
+msgstr ""
+
+#: src/usage/cli/reference.md:95 src/migration/wkhtmltopdf-options.md:51
+msgid "`--no-pdf-compression`"
+msgstr ""
+
+#: src/usage/cli/reference.md:95
 msgid "PDFオブジェクトのFlate圧縮を止める(画像データは対象外)"
 msgstr ""
 
-#: src/usage/cli/reference.md:95
+#: src/usage/cli/reference.md:96
 msgid "`--tagged`"
 msgstr ""
 
-#: src/usage/cli/reference.md:95
+#: src/usage/cli/reference.md:96
 msgid ""
 "タグ付きPDFを出力する。見出し・段落・リスト・表・リンク・代替テキスト付き画像の構造ツリーを書き、ヘッダー・フッター・背景は`Artifact`にする。`--streaming`とは併用できない"
 msgstr ""
 
-#: src/usage/cli/reference.md:97
+#: src/usage/cli/reference.md:98
 msgid ""
 "`/Producer`と`/CreationDate`、`/ModDate`は常に書かれます。 "
 "`/ModDate`は`/CreationDate`と同じ値です(ファイルは1度しか書かれず、更新されないため)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:100
+#: src/usage/cli/reference.md:101
 msgid ""
 "`--creation-date`には`2026-10-22`、`2026-10-22T10:30:00+02:00`、`2026-10-22T08:30:00Z`のような "
 "ISO 8601の日付または日時を渡します。オフセットはUTCに直して書かれ、 オフセットの無い時刻はUTCとして読みます。小数秒は切り捨てます。 "
@@ -1392,7 +1401,7 @@ msgid ""
 "(通常出力でもストリーミングでも。トレーラの`/ID`もファイルの内容から作るため)。 指定しなければ、これまでどおり現在時刻が使われます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:107
+#: src/usage/cli/reference.md:108
 msgid ""
 "カタログの`/Metadata`には、Info辞書と同じ内容のXMPストリームも書かれます "
 "(`dc:title`、`dc:creator`、`dc:description`、`pdf:Keywords`、`xmp:CreatorTool`、`pdf:Producer`、 "
@@ -1400,106 +1409,106 @@ msgid ""
 "指定されなかった項目は書かれません。PDF/Aの識別情報(`pdfaid`)はまだ書きません。"
 msgstr ""
 
-#: src/usage/cli/reference.md:112
+#: src/usage/cli/reference.md:113
 msgid ""
 "HTMLの`<html lang>`は、PDFカタログの`/Lang`(文書の言語)になります。 "
 "`en-GB`のような地域つきのタグもそのまま書かれ、`lang`が空または無ければ`/Lang`は書かれません。 "
 "`p(l`のように言語タグの形をしていない値も書かれず、警告が出ます。 ヘッダー/フッターのHTMLは影響せず、本文のHTMLだけが決めます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:117
+#: src/usage/cli/reference.md:118
 msgid "グレースケールの限界"
 msgstr ""
 
-#: src/usage/cli/reference.md:119
+#: src/usage/cli/reference.md:120
 msgid "JPEG(`/DCTDecode`のパススルー)とCMYK画像はデコーダを持たないため、変換されずカラーのまま残ります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:121
+#: src/usage/cli/reference.md:122
 msgid "コンテンツの挙動"
 msgstr ""
 
-#: src/usage/cli/reference.md:125
+#: src/usage/cli/reference.md:126
 msgid "`--no-images`"
 msgstr ""
 
-#: src/usage/cli/reference.md:125
+#: src/usage/cli/reference.md:126
 msgid "`<img>`とCSS`background-image`を読み込まない"
 msgstr ""
 
-#: src/usage/cli/reference.md:126
+#: src/usage/cli/reference.md:127
 msgid "`--no-background`"
 msgstr ""
 
-#: src/usage/cli/reference.md:126
+#: src/usage/cli/reference.md:127
 msgid "要素の背景(色・画像)を描かない"
 msgstr ""
 
-#: src/usage/cli/reference.md:127
+#: src/usage/cli/reference.md:128
 msgid "`--user-style-sheet <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:127
+#: src/usage/cli/reference.md:128
 msgid "ユーザーオリジンのCSS(複数指定可)。UAスタイルより強く、著者CSSより弱い"
 msgstr ""
 
-#: src/usage/cli/reference.md:128
+#: src/usage/cli/reference.md:129
 msgid "`--minimum-font-size <PX>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:128
+#: src/usage/cli/reference.md:129
 msgid "算出`font-size`の下限"
 msgstr ""
 
-#: src/usage/cli/reference.md:129
+#: src/usage/cli/reference.md:130
 msgid "`--disable-external-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:129
+#: src/usage/cli/reference.md:130
 msgid "外部リンク(http(s))のPDF注釈を作らない"
 msgstr ""
 
-#: src/usage/cli/reference.md:130
+#: src/usage/cli/reference.md:131
 msgid "`--disable-internal-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:130
+#: src/usage/cli/reference.md:131
 msgid "内部リンク(`#id`)のPDF注釈を作らない"
 msgstr ""
 
-#: src/usage/cli/reference.md:131
+#: src/usage/cli/reference.md:132
 msgid "`--keep-relative-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:131
+#: src/usage/cli/reference.md:132
 msgid "相対URLの外部リンクを絶対化せずそのまま書く"
 msgstr ""
 
-#: src/usage/cli/reference.md:132
+#: src/usage/cli/reference.md:133
 msgid "`--load-media-error-handling <ignore\\|abort>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:132
+#: src/usage/cli/reference.md:133
 msgid "画像・CSS・フォントの取得失敗時の挙動(既定`ignore`)"
 msgstr ""
 
-#: src/usage/cli/reference.md:134
+#: src/usage/cli/reference.md:135
 msgid "ヘッダー/フッター"
 msgstr ""
 
-#: src/usage/cli/reference.md:136
+#: src/usage/cli/reference.md:137
 msgid "2つの方法があります。 同じ側に両方を指定した場合は`--header-html`が優先されます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:139
+#: src/usage/cli/reference.md:140
 msgid "1. テキストで指定する"
 msgstr ""
 
-#: src/usage/cli/reference.md:141
+#: src/usage/cli/reference.md:142
 msgid "`@page`のmargin boxへマップされます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:143
+#: src/usage/cli/reference.md:144
 msgid ""
 "```\n"
 "sghtmltopdf report.html \\\n"
@@ -1509,76 +1518,76 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/usage/cli/reference.md:152
+#: src/usage/cli/reference.md:153
 msgid "`--header-left` / `--header-center` / `--header-right <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:152
+#: src/usage/cli/reference.md:153
 msgid "ヘッダーの3分割位置"
 msgstr ""
 
-#: src/usage/cli/reference.md:153
+#: src/usage/cli/reference.md:154
 msgid "`--footer-left` / `--footer-center` / `--footer-right <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:153
+#: src/usage/cli/reference.md:154
 msgid "フッターの3分割位置"
 msgstr ""
 
-#: src/usage/cli/reference.md:154 src/migration/wkhtmltopdf-options.md:129
+#: src/usage/cli/reference.md:155 src/migration/wkhtmltopdf-options.md:129
 msgid "`--header-font-name` / `--header-font-size`"
 msgstr ""
 
-#: src/usage/cli/reference.md:154
+#: src/usage/cli/reference.md:155
 msgid "ヘッダーのフォント(footerも同様)"
 msgstr ""
 
-#: src/usage/cli/reference.md:155
+#: src/usage/cli/reference.md:156
 msgid "`--header-line` / `--footer-line`"
 msgstr ""
 
-#: src/usage/cli/reference.md:155
+#: src/usage/cli/reference.md:156
 msgid "罫線を引く"
 msgstr ""
 
-#: src/usage/cli/reference.md:156
+#: src/usage/cli/reference.md:157
 msgid "`--header-spacing` / `--footer-spacing <MM>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:156
+#: src/usage/cli/reference.md:157
 msgid "本文との間隔。その分だけマージンが増える"
 msgstr ""
 
-#: src/usage/cli/reference.md:157 src/migration/wkhtmltopdf-options.md:86
+#: src/usage/cli/reference.md:158 src/migration/wkhtmltopdf-options.md:86
 msgid "`--default-header`"
 msgstr ""
 
-#: src/usage/cli/reference.md:157
+#: src/usage/cli/reference.md:158
 msgid "タイトルとページ番号の既定ヘッダー"
 msgstr ""
 
-#: src/usage/cli/reference.md:158
+#: src/usage/cli/reference.md:159
 msgid "`--replace <NAME=VALUE>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:158
+#: src/usage/cli/reference.md:159
 msgid "任意の`[NAME]`を値へ置換(複数指定可)"
 msgstr ""
 
-#: src/usage/cli/reference.md:160
+#: src/usage/cli/reference.md:161
 msgid ""
 "プレースホルダは`[page]`(現在ページ)・`[topage]`(総ページ数)・`[frompage]`・`[title]`/`[doctitle]`・`[date]`・`[time]`、および`--replace`で定義した名前です。"
 msgstr ""
 
-#: src/usage/cli/reference.md:162
+#: src/usage/cli/reference.md:163
 msgid "`[section]`/`[subsection]`と`[webpage]`/`[sitepage]`/`[sitepages]`は非対応です。"
 msgstr ""
 
-#: src/usage/cli/reference.md:164
+#: src/usage/cli/reference.md:165
 msgid "2. HTMLで指定する"
 msgstr ""
 
-#: src/usage/cli/reference.md:166 src/usage/ruby_rails.md:69
+#: src/usage/cli/reference.md:167 src/usage/ruby_rails.md:69
 msgid ""
 "HTML文字列は`header_html_content:` / `footer_html_content:`で直接渡せます (CLI: "
 "`--header-html-content` / `--footer-html-content`)。一時ファイルは不要です。 "
@@ -1587,236 +1596,238 @@ msgid ""
 "HTTPサーバでも使用できますが、HTMLはクエリ文字列に含まれるためURLの長さ制限とアクセスログに注意してください。"
 msgstr ""
 
-#: src/usage/cli/reference.md:177
+#: src/usage/cli/reference.md:178
 msgid ""
 "各ページの余白領域へ、別のHTMLをレンダリングして合成します。 "
 "プレースホルダはHTMLのテキストとして置換されます(JavaScriptは実行しません)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:180
+#: src/usage/cli/reference.md:181
 msgid ""
 "余白に入りきらない分はクリップされます(マージンは自動で広がりません)。ただしフッターは上余白より下の全体でクリップされるため、負のマージンなどで下余白より上に引き上げた部分は本文領域の上に描かれます(ヘッダーの余白には描かれません)。`[page]`/`[topage]`と組み合わせると、最終ページだけ署名欄などを本文の下に表示できます"
 msgstr ""
 
-#: src/usage/cli/reference.md:181
+#: src/usage/cli/reference.md:182
 msgid ""
 "`data:` URLの埋め込み画像を`<img>`と`background-image`で使用できます(PNG / JPEG / WebP / "
 "SVG。SVGは`svg` featureが必要)。`--no-images`も適用されます"
 msgstr ""
 
-#: src/usage/cli/reference.md:182
-msgid "リモートURLの画像と外部CSS(`<link rel=\"stylesheet\">`)は、`--allow-remote-assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイルは常に読みません"
+#: src/usage/cli/reference.md:183
+msgid ""
+"リモートURLの画像と外部CSS(`<link "
+"rel=\"stylesheet\">`)は、`--allow-remote-assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイルは常に読みません"
 msgstr ""
 
-#: src/usage/cli/reference.md:183
+#: src/usage/cli/reference.md:184
 msgid "ヘッダー/フッターHTML内の`@font-face`は読み込みません。そこでしか使わないフォントは`--font`で明示してください"
 msgstr ""
 
-#: src/usage/cli/reference.md:185 src/migration/wkhtmltopdf.md:44
+#: src/usage/cli/reference.md:186 src/migration/wkhtmltopdf.md:45
 msgid "表紙と目次"
 msgstr ""
 
-#: src/usage/cli/reference.md:188
+#: src/usage/cli/reference.md:189
 msgid "\"[page]\""
 msgstr ""
 
-#: src/usage/cli/reference.md:191
+#: src/usage/cli/reference.md:192
 msgid "書き出される順は 表紙 → 目次 → 本文 です。"
 msgstr ""
 
-#: src/usage/cli/reference.md:195
+#: src/usage/cli/reference.md:196
 msgid "`--cover <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:195
+#: src/usage/cli/reference.md:196
 msgid "表紙にするHTML。ページ番号に数えず、ヘッダー/フッターも出さない"
 msgstr ""
 
-#: src/usage/cli/reference.md:196
+#: src/usage/cli/reference.md:197
 msgid "`--toc`"
 msgstr ""
 
-#: src/usage/cli/reference.md:196
+#: src/usage/cli/reference.md:197
 msgid "目次を本文の前に挿入する(ストリーミングモードでも対応)"
 msgstr ""
 
-#: src/usage/cli/reference.md:197
+#: src/usage/cli/reference.md:198
 msgid "`--toc-header-text <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:197
+#: src/usage/cli/reference.md:198
 msgid "`Table of Contents`"
 msgstr ""
 
-#: src/usage/cli/reference.md:197
+#: src/usage/cli/reference.md:198
 msgid "目次の`<h1>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:198
+#: src/usage/cli/reference.md:199
 msgid "`--toc-level-indentation <WIDTH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:198
+#: src/usage/cli/reference.md:199
 msgid "`1em`"
 msgstr ""
 
-#: src/usage/cli/reference.md:198
+#: src/usage/cli/reference.md:199
 msgid "階層1段ごとのインデント"
 msgstr ""
 
-#: src/usage/cli/reference.md:199
+#: src/usage/cli/reference.md:200
 msgid "`--toc-text-size-shrink <REAL>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:199
+#: src/usage/cli/reference.md:200
 msgid "階層1段ごとの文字サイズ比"
 msgstr ""
 
-#: src/usage/cli/reference.md:200 src/migration/wkhtmltopdf-options.md:147
+#: src/usage/cli/reference.md:201 src/migration/wkhtmltopdf-options.md:147
 msgid "`--disable-dotted-lines`"
 msgstr ""
 
-#: src/usage/cli/reference.md:200
+#: src/usage/cli/reference.md:201
 msgid "(引く)"
 msgstr ""
 
-#: src/usage/cli/reference.md:200
+#: src/usage/cli/reference.md:201
 msgid "項目の破線の下線を引かない"
 msgstr ""
 
-#: src/usage/cli/reference.md:201 src/migration/wkhtmltopdf-options.md:148
+#: src/usage/cli/reference.md:202 src/migration/wkhtmltopdf-options.md:148
 msgid "`--disable-toc-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:201
+#: src/usage/cli/reference.md:202
 msgid "(張る)"
 msgstr ""
 
-#: src/usage/cli/reference.md:201
+#: src/usage/cli/reference.md:202
 msgid "目次から見出しへのリンクを張らない"
 msgstr ""
 
-#: src/usage/cli/reference.md:202
+#: src/usage/cli/reference.md:203
 msgid "`--enable-toc-back-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:202
+#: src/usage/cli/reference.md:203
 msgid "(張らない)"
 msgstr ""
 
-#: src/usage/cli/reference.md:202
+#: src/usage/cli/reference.md:203
 msgid "見出しから目次へ戻るリンクを張る"
 msgstr ""
 
-#: src/usage/cli/reference.md:203
+#: src/usage/cli/reference.md:204
 msgid "`--page-offset <N>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:203 src/usage/cli/reference.md:278
+#: src/usage/cli/reference.md:204 src/usage/cli/reference.md:279
 msgid "0"
 msgstr ""
 
-#: src/usage/cli/reference.md:203
+#: src/usage/cli/reference.md:204
 msgid "ページ番号の起点をずらす"
 msgstr ""
 
-#: src/usage/cli/reference.md:205
+#: src/usage/cli/reference.md:206
 msgid ""
 "目次のHTML構造と既定スタイルはwkhtmltopdfの既定TOC "
 "XSLの出力に合わせてあります(階層は入れ子の`<ul>`、各項目は`<div><a>見出し</a><span>ページ番号</span></div>`)。 "
 "見た目を変えたい場合は`--user-style-sheet`でCSSを当ててください(XSLTは非対応)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:208
+#: src/usage/cli/reference.md:209
 msgid "見出しは`h1`〜`h6`から集めます。 `id`が無い見出しには自動で宛先名が振られます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:211
+#: src/usage/cli/reference.md:212
 msgid "アクセス制御"
 msgstr ""
 
-#: src/usage/cli/reference.md:213
+#: src/usage/cli/reference.md:214
 msgid "CLIの既定"
 msgstr ""
 
-#: src/usage/cli/reference.md:213
+#: src/usage/cli/reference.md:214
 msgid "サーバの既定"
 msgstr ""
 
-#: src/usage/cli/reference.md:215
+#: src/usage/cli/reference.md:216
 msgid "`--enable-local-file-access` / `--disable-local-file-access`"
 msgstr ""
 
-#: src/usage/cli/reference.md:215
+#: src/usage/cli/reference.md:216
 msgid "許可"
 msgstr ""
 
-#: src/usage/cli/reference.md:215 src/usage/cli/reference.md:217
+#: src/usage/cli/reference.md:216 src/usage/cli/reference.md:218
 msgid "禁止"
 msgstr ""
 
-#: src/usage/cli/reference.md:216
+#: src/usage/cli/reference.md:217
 msgid "`--allow-path <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:216
+#: src/usage/cli/reference.md:217
 msgid "制限なし"
 msgstr ""
 
-#: src/usage/cli/reference.md:217 src/migration/wkhtmltopdf-options.md:157
+#: src/usage/cli/reference.md:218 src/migration/wkhtmltopdf-options.md:157
 msgid "`--allow-remote-assets`"
 msgstr ""
 
-#: src/usage/cli/reference.md:219
+#: src/usage/cli/reference.md:220
 msgid ""
 "`--allow-path`を1つ以上指定すると、ローカル参照はそのディレクトリ配下だけに限定されます。 `<img "
 "src>`・外部CSS・`@font-face`のすべてに効きます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:222
+#: src/usage/cli/reference.md:223
 msgid ""
 "判定は実パス(シンボリックリンクを辿った後のパス)で行います。 指定したディレクトリが存在しない場合は起動時にエラーになります。 "
 "黙って無視すると、許可した範囲と実際に効く範囲がずれるためです。"
 msgstr ""
 
-#: src/usage/cli/reference.md:226
+#: src/usage/cli/reference.md:227
 msgid "基準ディレクトリの外への参照"
 msgstr ""
 
-#: src/usage/cli/reference.md:228
+#: src/usage/cli/reference.md:229
 msgid ""
 "ローカル参照は既定で基準ディレクトリ(`--base-url`、既定は入力HTMLのあるディレクトリ)の中に閉じます。 "
 "`../`で外へ出ようとする参照はエラーになります。 信頼できないHTMLを変換したときに`<img "
 "src=\"../../../../etc/passwd\">`のような参照で任意のファイルを読み出されるのを防ぐためです。"
 msgstr ""
 
-#: src/usage/cli/reference.md:232
+#: src/usage/cli/reference.md:233
 msgid "`assets/../images/logo.png`のように基準ディレクトリの中で完結する`../`は従来どおり使えます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:234
+#: src/usage/cli/reference.md:235
 msgid ""
 "外のファイルを意図的に参照する場合は`--allow-path`で範囲を明示してください。 "
 "`--allow-path`を指定した場合は、基準ディレクトリではなく許可したディレクトリが境界になります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:245
+#: src/usage/cli/reference.md:246
 msgid ""
 "判定はパス文字列に対して行うため、基準ディレクトリ配下のシンボリックリンクは辿ります。 "
 "シンボリックリンクの先まで含めて閉じたい場合は`--allow-path`を使ってください(こちらは実パスで判定します)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:248
+#: src/usage/cli/reference.md:249
 msgid "`/`で始まる参照"
 msgstr ""
 
-#: src/usage/cli/reference.md:250
+#: src/usage/cli/reference.md:251
 msgid ""
 "`/assets/logo.png`のように`/`で始まる参照は、まず基準ディレクトリからのサイトルート相対(`<基準ディレクトリ>/assets/logo.png`)として解決します。 "
 "Railsのアセットパイプラインが出すパスがこの形なので、precompile済みの`public/`を基準ディレクトリにすればそのまま解決できます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:253
+#: src/usage/cli/reference.md:254
 msgid ""
 "そこにファイルが無い場合に限り、同じ文字列をファイルシステムの絶対パスとして解釈し直します。 `<img "
 "src=\"/var/www/app/public/logo.png\">`のような書き方のためのフォールバックです。 "
@@ -1824,86 +1835,86 @@ msgid ""
 "絶対パスが基準ディレクトリの中を指していればそのまま読め、外を指していれば`--allow-path`が要ります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:258
+#: src/usage/cli/reference.md:259
 msgid "どちらの解釈でもファイルが見つからない場合は、両方のパスを挙げたエラーになります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:260
+#: src/usage/cli/reference.md:261
 msgid "入力の大きさの制限"
 msgstr ""
 
-#: src/usage/cli/reference.md:262
+#: src/usage/cli/reference.md:263
 msgid ""
 "要素数がおよそ50万ノードを超えるHTMLはエラーになります。 "
 "算出スタイル・ボックスツリー・レイアウト結果がノード数に比例して積み上がるためで、実測では1ノードあたり472B〜1210Bでした。"
 msgstr ""
 
-#: src/usage/cli/reference.md:265
+#: src/usage/cli/reference.md:266
 msgid ""
 "数千ページ規模の文書でも数十万ノードなので、実在の文書がここに当たることはまずありません。 "
 "当たった場合は文書を分割するか、[ストリーミングモード](streaming.md)を使ってください。 "
 "ストリーミングモードでは処理済みの部分が随時解放されるため、総量が上限を超えていても変換できます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:269
+#: src/usage/cli/reference.md:270
 msgid ""
 "テキストの量に比例するメモリはこの上限では抑えられません(要素3個でも10MiBのテキストなら約1.7GiB使います)。 "
 "HTTPサーバモードでは`--max-body-size`がその役割を担います。"
 msgstr ""
 
-#: src/usage/cli/reference.md:272
+#: src/usage/cli/reference.md:273
 msgid "ログとexit code"
 msgstr ""
 
-#: src/usage/cli/reference.md:274
+#: src/usage/cli/reference.md:275
 msgid ""
 "`--log-level <none|error|warn|info>`(既定`info`)、`-q`/`--quiet`(=`--log-level "
 "none`)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:276
+#: src/usage/cli/reference.md:277
 msgid "code"
 msgstr ""
 
-#: src/usage/cli/reference.md:276 src/usage/server.md:93
-#: src/usage/ruby_rails.md:53 src/usage/ruby_rails.md:172
+#: src/usage/cli/reference.md:277 src/usage/server.md:93
+#: src/usage/ruby_rails.md:53 src/usage/ruby_rails.md:173
 #: src/migration/wkhtmltopdf-options.md:6
 msgid "意味"
 msgstr ""
 
-#: src/usage/cli/reference.md:278
+#: src/usage/cli/reference.md:279
 msgid "成功"
 msgstr ""
 
-#: src/usage/cli/reference.md:279 src/usage/rust.md:46
+#: src/usage/cli/reference.md:280 src/usage/rust.md:46
 msgid "1"
 msgstr ""
 
-#: src/usage/cli/reference.md:279
+#: src/usage/cli/reference.md:280
 msgid "使用法エラー(不明なオプション、値の形式不正、非対応オプションの指定)"
 msgstr ""
 
-#: src/usage/cli/reference.md:280 src/usage/rust.md:47
+#: src/usage/cli/reference.md:281 src/usage/rust.md:47
 msgid "2"
 msgstr ""
 
-#: src/usage/cli/reference.md:280
+#: src/usage/cli/reference.md:281
 msgid "入力/リソースエラー(ファイルが無い、フォントが読めない、`abort`指定での取得失敗)"
 msgstr ""
 
-#: src/usage/cli/reference.md:281 src/usage/rust.md:48
+#: src/usage/cli/reference.md:282 src/usage/rust.md:48
 msgid "3"
 msgstr ""
 
-#: src/usage/cli/reference.md:281
+#: src/usage/cli/reference.md:282
 msgid "レンダリングエラー(ストリーミングモードの制約違反など)"
 msgstr ""
 
-#: src/usage/cli/reference.md:282 src/usage/rust.md:49
+#: src/usage/cli/reference.md:283 src/usage/rust.md:49
 msgid "4"
 msgstr ""
 
-#: src/usage/cli/reference.md:282
+#: src/usage/cli/reference.md:283
 msgid "制限時間超過(HTTPサーバモードの`--timeout`のみ。CLIには時間制限がないため出ません)"
 msgstr ""
 
@@ -1949,101 +1960,109 @@ msgstr ""
 msgid "既に書き出したページへ遡って適用できない"
 msgstr ""
 
-#: src/usage/cli/streaming.md:21
+#: src/usage/cli/streaming.md:20
+msgid "`--enable-smart-shrinking`"
+msgstr ""
+
+#: src/usage/cli/streaming.md:20
+msgid "文書全体の幅を測ってから組み直すため、ページを書き出しながらでは使えない"
+msgstr ""
+
+#: src/usage/cli/streaming.md:22
 msgid "警告のうえ続行するもの"
 msgstr ""
 
-#: src/usage/cli/streaming.md:23
+#: src/usage/cli/streaming.md:24
 msgid "結果が変わるため、黙って進めずに警告を出します。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:25
+#: src/usage/cli/streaming.md:26
 msgid "制約"
 msgstr ""
 
-#: src/usage/cli/streaming.md:25 src/supports/fonts.md:105
+#: src/usage/cli/streaming.md:26 src/supports/fonts.md:105
 msgid "挙動"
 msgstr ""
 
-#: src/usage/cli/streaming.md:27
+#: src/usage/cli/streaming.md:28
 msgid "`font-family`名からのシステムフォント自動探索"
 msgstr ""
 
-#: src/usage/cli/streaming.md:27
+#: src/usage/cli/streaming.md:28
 msgid ""
 "既定のフォントで描画する。`--font`/`--gothic-font`/`--serif-font`/`--mono-font`か`@font-face`で明示すれば解決できる"
 msgstr ""
 
-#: src/usage/cli/streaming.md:28
+#: src/usage/cli/streaming.md:29
 msgid "文字を描画できるフォントのシステム探索"
 msgstr ""
 
-#: src/usage/cli/streaming.md:28
+#: src/usage/cli/streaming.md:29
 msgid ""
 "文書全体を先読みできないため行わない。フォントを1つも指定しなかった場合だけ、CJK用のフォントを1本先回りで読み込む([フォント](../../supports/fonts.md#ストリーミングモードでの注意))。描画できない文字が出たら文字ごとに警告する"
 msgstr ""
 
-#: src/usage/cli/streaming.md:29
+#: src/usage/cli/streaming.md:30
 msgid ""
 "`:last-of-type`・`:only-of-type`・`:nth-last-child()`・`:nth-last-of-type()`・`:has(~ "
 "...)`"
 msgstr ""
 
-#: src/usage/cli/streaming.md:29
+#: src/usage/cli/streaming.md:30
 msgid "結果が変わる(余分にマッチする、または取りこぼす)"
 msgstr ""
 
-#: src/usage/cli/streaming.md:31
+#: src/usage/cli/streaming.md:32
 msgid ""
 "`<body>`直下の要素は、次の兄弟が現れた時点でスタイルを確定させます。 "
 "そのため「この先に同じ型の要素が続くか」を要求するセレクタだけが判定できません。 「最後の要素だけ罫線を消す」といった指定は、クラスを振って`.last "
 "{ … }`のように書き換えてください。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:35
+#: src/usage/cli/streaming.md:36
 msgid ""
 "これ以外の兄弟セレクタ(`+`・`~`・`:first-child`・`:nth-child()`・`:last-child`など)はバッチと同じ結果になります。 "
 "詳細は[セレクタ](../../supports/selectors.md#ストリーミングモード固有の制約)を参照してください。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:38
+#: src/usage/cli/streaming.md:39
 msgid "使えるもの"
 msgstr ""
 
-#: src/usage/cli/streaming.md:40
+#: src/usage/cli/streaming.md:41
 msgid "以下はストリーミングモードでも通常どおり使えます。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:42
+#: src/usage/cli/streaming.md:43
 msgid "`--cover`(表紙)・`--toc`(目次)・`--page-offset`"
 msgstr ""
 
-#: src/usage/cli/streaming.md:43
+#: src/usage/cli/streaming.md:44
 msgid "ヘッダー/フッター(`[page]`・`[topage]`、HTMLも対応)"
 msgstr ""
 
-#: src/usage/cli/streaming.md:44
+#: src/usage/cli/streaming.md:45
 msgid "`@page`のmargin box内の`counter(page)`・`counter(pages)`"
 msgstr ""
 
-#: src/usage/cli/streaming.md:45
+#: src/usage/cli/streaming.md:46
 msgid "ページ設定・PDFメタデータ"
 msgstr ""
 
-#: src/usage/cli/streaming.md:46
+#: src/usage/cli/streaming.md:47
 msgid "`--grayscale` / `--dpi` / `--zoom`"
 msgstr ""
 
-#: src/usage/cli/streaming.md:47
+#: src/usage/cli/streaming.md:48
 msgid "コンテンツ挙動のオプション(`--no-images`等)"
 msgstr ""
 
-#: src/usage/cli/streaming.md:48
+#: src/usage/cli/streaming.md:49
 msgid ""
 "`break-before`/`break-after`/`break-inside`・`orphans`/`widows`などの[ページ分割](../../supports/pagination.md)"
 msgstr ""
 
-#: src/usage/cli/streaming.md:50
+#: src/usage/cli/streaming.md:51
 msgid ""
 "総ページ数が必要な装飾は、先行参照するPDF Form XObjectとして最後に書き出します。 "
 "本文のページはその都度書き出して解放するため、シークや本文全体の保持は不要です。 "
@@ -2051,7 +2070,7 @@ msgid ""
 "既存オブジェクトを書き換えないので、増分更新や2個目の相互参照表も不要です。 PDFは最後の相互参照表とトレーラーを書き終えてから完成します。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:56
+#: src/usage/cli/streaming.md:57
 msgid ""
 "目次は見出しのテキスト・リンク先・本文ページ番号だけを保持し、本文のレイアウトは解放します。 "
 "目次ページは最後に書き出しますが、完成したPDFのページ順は表紙 → 目次 → 本文です。 表紙はページ番号と総ページ数に含めません。 目次と本文は`1 "
@@ -2059,137 +2078,137 @@ msgid ""
 "boxも目次のページ数が確定してから描画します。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:62
+#: src/usage/cli/streaming.md:63
 msgid "メモリと処理時間"
 msgstr ""
 
-#: src/usage/cli/streaming.md:64
+#: src/usage/cli/streaming.md:65
 msgid "同じHTMLを両モードで変換した実測値です。 各セルは「ピークメモリ / 処理時間」を表します。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:67
+#: src/usage/cli/streaming.md:68
 msgid "HTMLサイズ"
 msgstr ""
 
-#: src/usage/cli/streaming.md:67
+#: src/usage/cli/streaming.md:68
 msgid "通常モード"
 msgstr ""
 
-#: src/usage/cli/streaming.md:69
+#: src/usage/cli/streaming.md:70
 msgid "1,000"
 msgstr ""
 
-#: src/usage/cli/streaming.md:69
+#: src/usage/cli/streaming.md:70
 msgid "46KB"
 msgstr ""
 
-#: src/usage/cli/streaming.md:69
+#: src/usage/cli/streaming.md:70
 msgid "11MB / 0.02秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:69
+#: src/usage/cli/streaming.md:70
 msgid "8MB / 0.02秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:70
+#: src/usage/cli/streaming.md:71
 msgid "233KB"
 msgstr ""
 
-#: src/usage/cli/streaming.md:70
+#: src/usage/cli/streaming.md:71
 msgid "26MB / 0.08秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:70
+#: src/usage/cli/streaming.md:71
 msgid "10MB / 0.10秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:71
+#: src/usage/cli/streaming.md:72
 msgid "946KB"
 msgstr ""
 
-#: src/usage/cli/streaming.md:71
+#: src/usage/cli/streaming.md:72
 msgid "81MB / 0.35秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:71
+#: src/usage/cli/streaming.md:72
 msgid "15MB / 0.38秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:72
+#: src/usage/cli/streaming.md:73
 msgid "2.8MB"
 msgstr ""
 
-#: src/usage/cli/streaming.md:72
+#: src/usage/cli/streaming.md:73
 msgid "228MB / 1.05秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:72
+#: src/usage/cli/streaming.md:73
 msgid "28MB / 1.07秒"
 msgstr ""
 
-#: src/usage/cli/streaming.md:74
+#: src/usage/cli/streaming.md:75
 msgid ""
 "通常モードのピークメモリは文書サイズにほぼ比例して増えますが、`--streaming`ではほとんど増えません。 "
 "60,000要素では約8分の1になります。 "
 "`--streaming`でもわずかに増えるのは、PDFの相互参照表(全オブジェクトの位置)と使用グリフの集計を最後まで保持するためです。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:78
+#: src/usage/cli/streaming.md:79
 msgid ""
 "処理時間は両モードでほぼ変わりません。 "
 "`--streaming`のほうがわずかに遅く出ますが、差はどの規模でも0.03秒以内で、文書が大きくなるほど相対差は縮まります(60,000要素では2%)。 "
 "メモリを大きく減らす代わりに時間を損なう、という関係にはなっていません。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:82
+#: src/usage/cli/streaming.md:83
 msgid "測定条件は次のとおりです。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:84
+#: src/usage/cli/streaming.md:85
 msgid ""
 "sghtmltopdf 0.1.0のreleaseビルド、Intel Core Ultra 7 258V / メモリ16GB / WSL2(Linux "
 "5.15)"
 msgstr ""
 
-#: src/usage/cli/streaming.md:85
+#: src/usage/cli/streaming.md:86
 msgid "高さ60pxの`<p>`を要素数ぶん並べただけのHTML。フォントは`--font`で明示"
 msgstr ""
 
-#: src/usage/cli/streaming.md:86
+#: src/usage/cli/streaming.md:87
 msgid "ピークメモリはプロセスの最大常駐セットサイズ(RSS)。2回実行して良いほうの値"
 msgstr ""
 
-#: src/usage/cli/streaming.md:88
+#: src/usage/cli/streaming.md:89
 msgid "いつ使うか"
 msgstr ""
 
-#: src/usage/cli/streaming.md:90
+#: src/usage/cli/streaming.md:91
 msgid "数千ページ規模の帳票を1本のHTMLから出す"
 msgstr ""
 
-#: src/usage/cli/streaming.md:91
+#: src/usage/cli/streaming.md:92
 msgid "メモリの上限が厳しい環境(コンテナのメモリ制限、サーバレス)で動かす"
 msgstr ""
 
-#: src/usage/cli/streaming.md:93
+#: src/usage/cli/streaming.md:94
 msgid "逆に、数十ページの請求書のような文書では通常モードで十分です。 制約を負ってまで使うものではありません。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:96
+#: src/usage/cli/streaming.md:97
 msgid ""
 "[サーバモード](../server.md)では、クエリに`streaming`を付けると同じモードになります。 "
 "`?stream=1`(chunkedで返す)と組み合わせると、入力・レンダリング・出力のすべてが逐次処理になります。"
 msgstr ""
 
-#: src/usage/cli/streaming.md:100
+#: src/usage/cli/streaming.md:101
 msgid "'http://127.0.0.1:8080/pdf?stream=1&streaming'"
 msgstr ""
 
-#: src/usage/cli/streaming.md:103
+#: src/usage/cli/streaming.md:104
 msgid "ストリーミング時の処理の流れ"
 msgstr ""
 
-#: src/usage/cli/streaming.md:105
+#: src/usage/cli/streaming.md:106
 msgid ""
 "```mermaid\n"
 "flowchart TD\n"
@@ -2203,7 +2222,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/usage/cli/streaming.md:116
+#: src/usage/cli/streaming.md:117
 msgid ""
 "ページの区切りが確定した時点でPDFを書き出し、そのページ分のメモリを解放して先へ読み進めることで、大きな文書でも消費メモリを増やさず処理を可能にしています。"
 msgstr ""
@@ -2867,13 +2886,13 @@ msgstr ""
 msgid "CLIのロングオプションから`--`を取り、`-`を`_`にした名前をキーにします。 値の解釈もCLIと同一です(同じパーサへ通しているため)。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:49 src/usage/ruby_rails.md:94
-#: src/usage/ruby_rails.md:149 src/usage/ruby_rails.md:238 src/usage/rust.md:19
+#: src/usage/ruby_rails.md:49 src/usage/ruby_rails.md:95
+#: src/usage/ruby_rails.md:150 src/usage/ruby_rails.md:254 src/usage/rust.md:19
 #: src/usage/rust.md:81 src/migration/wicked-pdf.md:34
 msgid "\"A4\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:49 src/usage/ruby_rails.md:149 src/usage/rust.md:19
+#: src/usage/ruby_rails.md:49 src/usage/ruby_rails.md:150 src/usage/rust.md:19
 #: src/migration/wicked-pdf.md:35
 msgid "\"20mm\""
 msgstr ""
@@ -2951,8 +2970,8 @@ msgstr ""
 msgid "CLIには無い、gemが解釈するキーです。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:80 src/usage/ruby_rails.md:156
-#: src/usage/ruby_rails.md:172
+#: src/usage/ruby_rails.md:80 src/usage/ruby_rails.md:157
+#: src/usage/ruby_rails.md:173
 msgid "キー"
 msgstr ""
 
@@ -3004,242 +3023,254 @@ msgstr ""
 msgid "ブロック付き`render`で1回に渡すバイト数の目安(ローカル変換のみ)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:87
+#: src/usage/ruby_rails.md:86
+msgid "`raise_on_missing_stylesheet`"
+msgstr ""
+
+#: src/usage/ruby_rails.md:86
+msgid "`false`"
+msgstr ""
+
+#: src/usage/ruby_rails.md:86
+msgid "`sghtmltopdf_stylesheet_link_tag`が見つけられないスタイルシートを読み飛ばさず例外にする"
+msgstr ""
+
+#: src/usage/ruby_rails.md:88
 msgid ""
 "Railsのレンダラ(`render "
 "pdf:`)では、これに加えて`disposition`・`filename`・`status`・`show_as_html`を解釈します。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:89
+#: src/usage/ruby_rails.md:90
 msgid "グローバル設定"
 msgstr ""
 
-#: src/usage/ruby_rails.md:92
+#: src/usage/ruby_rails.md:93
 msgid "# config/initializers/sghtmltopdf.rb など\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:95 src/migration/wicked-pdf.md:36
-#: src/migration/wicked-pdf.md:155
+#: src/usage/ruby_rails.md:96 src/migration/wicked-pdf.md:36
+#: src/migration/wicked-pdf.md:156
 msgid "\"vendor/fonts/NotoSansJP-Regular.ttf\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:99
+#: src/usage/ruby_rails.md:100
 msgid ""
 "マージ順はグローバル設定 → 呼び出し時の引数で、後者が勝ちます。 `Sghtmltopdf.reset_config!`で空に戻せます(主にテスト用)。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:104
+#: src/usage/ruby_rails.md:105
 msgid "指定しなければシステムのフォントが使われるため、出力が実行環境に依存します。 コンテナのフォント事情に左右されたくない場合は明示してください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:109
+#: src/usage/ruby_rails.md:110
 msgid "\"/app/vendor/fonts/NotoSansJP-Regular.ttf\"  # sans-serif\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:110
+#: src/usage/ruby_rails.md:111
 msgid "\"/app/vendor/fonts/NotoSerifJP-Regular.ttf\" # serif\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:111
+#: src/usage/ruby_rails.md:112
 msgid "\"/app/vendor/fonts/NotoSansMono-Regular.ttf\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:115
+#: src/usage/ruby_rails.md:116
 msgid "`font`系で渡すフォントは、後述の`allow_path`(ローカル参照の制限)の対象外です。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:117 src/usage/rust.md:40
+#: src/usage/ruby_rails.md:118 src/usage/rust.md:40
 msgid "エラー"
 msgstr ""
 
-#: src/usage/ruby_rails.md:119
+#: src/usage/ruby_rails.md:120
 msgid "すべて`Sghtmltopdf::Error < StandardError`を継承します。 メッセージはCLIと同じ文言です。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:122
+#: src/usage/ruby_rails.md:123
 msgid "クラス"
 msgstr ""
 
-#: src/usage/ruby_rails.md:122
+#: src/usage/ruby_rails.md:123
 msgid "起きるとき"
 msgstr ""
 
-#: src/usage/ruby_rails.md:124
+#: src/usage/ruby_rails.md:125
 msgid "`Sghtmltopdf::UsageError`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:124
+#: src/usage/ruby_rails.md:125
 msgid "オプションの誤り(未知のキー、値の形式、非対応オプション)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:125
+#: src/usage/ruby_rails.md:126
 msgid "`Sghtmltopdf::InputError`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:125
+#: src/usage/ruby_rails.md:126
 msgid "入力や出力ファイルの読み書きに失敗した"
 msgstr ""
 
-#: src/usage/ruby_rails.md:126
+#: src/usage/ruby_rails.md:127
 msgid "`Sghtmltopdf::RenderError`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:126
+#: src/usage/ruby_rails.md:127
 msgid "レンダリングに失敗した"
 msgstr ""
 
-#: src/usage/ruby_rails.md:127
+#: src/usage/ruby_rails.md:128
 msgid "`Sghtmltopdf::TimeoutError`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:127
+#: src/usage/ruby_rails.md:128
 msgid "制限時間を超えて打ち切られた"
 msgstr ""
 
-#: src/usage/ruby_rails.md:128
+#: src/usage/ruby_rails.md:129
 msgid "`Sghtmltopdf::InternalError`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:128
+#: src/usage/ruby_rails.md:129
 msgid "エンジン内部の想定外の失敗(バグ)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:129
+#: src/usage/ruby_rails.md:130
 msgid "`Sghtmltopdf::ServerError`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:129
+#: src/usage/ruby_rails.md:130
 msgid "サーバへ委譲したときの到達不能・過負荷"
 msgstr ""
 
-#: src/usage/ruby_rails.md:131
+#: src/usage/ruby_rails.md:132
 msgid ""
 "`InternalError`はネイティブ拡張の中でRustがパニックしたときに上がります。 "
 "拡張側で捕まえて通常の例外へ変換しているため、他のエラーと同じように`rescue`でき、ワーカープロセスは動き続けます。 "
 "これが出た場合はエンジンの不具合なので、再現するHTMLを添えて報告してください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:135
+#: src/usage/ruby_rails.md:136
 msgid ""
 "画像やCSSの取得失敗は既定では無視され、警告を出して続行します(`load_media_error_handling: "
 "\"abort\"`で中断できます)。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:137
+#: src/usage/ruby_rails.md:138
 msgid "Railsで使う"
 msgstr ""
 
-#: src/usage/ruby_rails.md:139
+#: src/usage/ruby_rails.md:140
 msgid "Railsが読み込まれているときだけRailtieが読み込まれるので、素のRuby・Sinatraでの利用には影響しません。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:141
+#: src/usage/ruby_rails.md:142
 msgid "レンダラ"
 msgstr ""
 
-#: src/usage/ruby_rails.md:146 src/migration/wicked-pdf.md:22
-#: src/migration/wicked-pdf.md:89 src/migration/wicked-pdf.md:103
+#: src/usage/ruby_rails.md:147 src/migration/wicked-pdf.md:22
+#: src/migration/wicked-pdf.md:90 src/migration/wicked-pdf.md:104
 msgid "\"invoice\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:146
+#: src/usage/ruby_rails.md:147
 msgid "# ファイル名(.pdfは自動で付く)\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:147 src/usage/ruby_rails.md:395
-#: src/migration/wicked-pdf.md:22 src/migration/wicked-pdf.md:89
-#: src/migration/wicked-pdf.md:103
+#: src/usage/ruby_rails.md:148 src/usage/ruby_rails.md:411
+#: src/migration/wicked-pdf.md:22 src/migration/wicked-pdf.md:90
+#: src/migration/wicked-pdf.md:104
 msgid "\"invoices/show\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:148 src/usage/ruby_rails.md:185
-#: src/usage/ruby_rails.md:395 src/migration/wicked-pdf.md:22
-#: src/migration/wicked-pdf.md:135
+#: src/usage/ruby_rails.md:149 src/usage/ruby_rails.md:186
+#: src/usage/ruby_rails.md:211 src/usage/ruby_rails.md:411
+#: src/migration/wicked-pdf.md:22 src/migration/wicked-pdf.md:136
 msgid "\"pdf\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:154
+#: src/usage/ruby_rails.md:155
 msgid "オプションは3つに振り分けられます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:156
+#: src/usage/ruby_rails.md:157
 msgid "種類"
 msgstr ""
 
-#: src/usage/ruby_rails.md:158
+#: src/usage/ruby_rails.md:159
 msgid "ビューの描画へ渡す"
 msgstr ""
 
-#: src/usage/ruby_rails.md:158
+#: src/usage/ruby_rails.md:159
 msgid ""
 "`template` `partial` `inline` `file` `plain` `html` `body` `layout` `locals` "
 "`formats` `variants` `handlers` `prefixes` `object` `collection` `assigns` "
 "`action`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:159
+#: src/usage/ruby_rails.md:160
 msgid "レスポンスの組み立て"
 msgstr ""
 
-#: src/usage/ruby_rails.md:159
+#: src/usage/ruby_rails.md:160
 msgid "`disposition`(既定`inline`) `filename` `status`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:160
+#: src/usage/ruby_rails.md:161
 msgid "デバッグ"
 msgstr ""
 
-#: src/usage/ruby_rails.md:160
+#: src/usage/ruby_rails.md:161
 msgid "`show_as_html`(PDFにせずHTMLを返す)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:161
+#: src/usage/ruby_rails.md:162
 msgid "上記以外すべて"
 msgstr ""
 
-#: src/usage/ruby_rails.md:161
+#: src/usage/ruby_rails.md:162
 msgid "変換オプション"
 msgstr ""
 
-#: src/usage/ruby_rails.md:163
+#: src/usage/ruby_rails.md:164
 msgid "`pdf:`の値が空ならアクション名がファイル名になります。 `filename:`があればそちらが勝ち、`.pdf`は二重に付きません。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:166
+#: src/usage/ruby_rails.md:167
 msgid "アセットのパス解決"
 msgstr ""
 
-#: src/usage/ruby_rails.md:168
+#: src/usage/ruby_rails.md:169
 msgid ""
 "PDFのレンダリングはHTTPサーバを介さないため、`/assets/…`のようなURLは ローカルファイルとして解決されます。 "
 "Railtieが次の既定値を入れます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:174
+#: src/usage/ruby_rails.md:175
 msgid "`base_url`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:174
+#: src/usage/ruby_rails.md:175
 msgid "`Rails.root/public`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:174
+#: src/usage/ruby_rails.md:175
 msgid "絶対パス参照の基準。precompile済みなら素の`stylesheet_link_tag`がそのまま動く"
 msgstr ""
 
-#: src/usage/ruby_rails.md:175
+#: src/usage/ruby_rails.md:176
 msgid "`allow_path`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:175
+#: src/usage/ruby_rails.md:176
 msgid "`public/`とアセットパイプラインのロードパス"
 msgstr ""
 
-#: src/usage/ruby_rails.md:175
+#: src/usage/ruby_rails.md:176
 msgid "ローカル参照をアプリのアセット配下に限定する"
 msgstr ""
 
-#: src/usage/ruby_rails.md:177
+#: src/usage/ruby_rails.md:178
 msgid ""
 "どちらも`Sghtmltopdf.configure`で上書きできます(イニシャライザの実行順に依存しません)。 "
 "`allow_path`の既定はテンプレートにユーザー入力が混ざっても文書外のファイルを読ませないためのものなので、アプリの外(例: "
@@ -3248,33 +3279,46 @@ msgid ""
 "`config/`や`db/`は入らないので、`Rails.root.join(\"tmp/chart.png\")`のようにアセット以外の場所を参照している場合も足してください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:182
+#: src/usage/ruby_rails.md:183
 msgid "開発環境のようにアセットがまだ`public/`へ書き出されていない場合のために、アセットの中身を文書へ埋め込むヘルパがあります。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:186 src/usage/ruby_rails.md:187
-#: src/supports/images.md:165 src/migration/wicked-pdf.md:136
+#: src/usage/ruby_rails.md:187 src/usage/ruby_rails.md:188
+#: src/supports/images.md:165 src/migration/wicked-pdf.md:137
 msgid "\"logo.png\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:187
+#: src/usage/ruby_rails.md:188
 msgid "<%# 見つからなければnil %>"
 msgstr ""
 
-#: src/usage/ruby_rails.md:190
+#: src/usage/ruby_rails.md:191
 msgid ""
 "どちらもアセットの実ファイルをパイプラインのロードパスから引き当てます。 開発環境で素の`image_tag`が使えないのはこのためです。 "
 "`image_tag`が出す`/assets/logo-abc123.png`はダイジェストもマウント位置もパイプラインが実行時に作る仮想的なもので、対応するファイルはディスク上にありません。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:194
+#: src/usage/ruby_rails.md:195
 msgid ""
 "`sghtmltopdf_stylesheet_link_tag`はCSSの中身を`<style>`へ展開します。 "
 "このとき中身をそのまま写すのではなく、`url()`の参照先をエンジンが読める形へ指し直し、`@import`を再帰的に取り込みます。 "
 "Sprocketsではコンパイル済みのCSSを使うため、SCSSの`@import`、変数、ネストはアプリケーション側のSassプロセッサで解決してから埋め込みます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:198
+#: src/usage/ruby_rails.md:199
+msgid ""
+"見つからないスタイルシートは読み飛ばし、Railsのログへ警告を出します(PDFのレンダリングは続行します)。 "
+"スタイルの当たっていないPDFができたときは、まずログを確認してください。"
+msgstr ""
+
+#: src/usage/ruby_rails.md:202
+msgid ""
+"読み飛ばさずに`Sghtmltopdf::MissingStylesheetError`を投げるストリクトモードもあります。 "
+"CIやエラートラッカーでアセットの解決失敗に気づけます。 "
+"設定の`raise_on_missing_stylesheet`で全体を切り替えるか、呼び出しごとに`strict:`で指定します。"
+msgstr ""
+
+#: src/usage/ruby_rails.md:214
 msgid ""
 "指し直しが必要なのは、アセットパイプラインがprecompile時に`url()`を`asset_path`で書き換えるためです。 "
 "`asset_host`を設定していればHTTPSの絶対URLになり(Sprocketsの場合)、そうでなければダイジェスト付きの`/assets/…`になります。 "
@@ -3282,361 +3326,361 @@ msgid ""
 "`@font-face`の取得に失敗しても`font-family`の次の候補には進まず、エンジン既定のフォントに落ちるだけなので、気づきにくい形で見た目が変わります。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:203
+#: src/usage/ruby_rails.md:219
 msgid "CSS中の`url()`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:203
+#: src/usage/ruby_rails.md:219
 msgid "指し直し先"
 msgstr ""
 
-#: src/usage/ruby_rails.md:205
+#: src/usage/ruby_rails.md:221
 msgid "`https://cdn.example.com/assets/x-<digest>.otf`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:205
+#: src/usage/ruby_rails.md:221
 msgid "パス部分をローカルのファイルに対応付ける"
 msgstr ""
 
-#: src/usage/ruby_rails.md:206
+#: src/usage/ruby_rails.md:222
 msgid "`/assets/x-<digest>.otf`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:206
+#: src/usage/ruby_rails.md:222
 msgid "`public/`、次にパイプラインのロードパス"
 msgstr ""
 
-#: src/usage/ruby_rails.md:207
+#: src/usage/ruby_rails.md:223
 msgid "`fonts/x.otf`"
 msgstr ""
 
-#: src/usage/ruby_rails.md:207
+#: src/usage/ruby_rails.md:223
 msgid "まずCSSファイル自身のディレクトリ、次にパイプラインのロードパス"
 msgstr ""
 
-#: src/usage/ruby_rails.md:208
+#: src/usage/ruby_rails.md:224
 msgid "`data:`、`#fragment`のみ"
 msgstr ""
 
-#: src/usage/ruby_rails.md:208
+#: src/usage/ruby_rails.md:224
 msgid "そのまま"
 msgstr ""
 
-#: src/usage/ruby_rails.md:209
+#: src/usage/ruby_rails.md:225
 msgid "ローカルに見つからないURL"
 msgstr ""
 
-#: src/usage/ruby_rails.md:209
+#: src/usage/ruby_rails.md:225
 msgid "そのまま(CDNのフォントなど本物のリモート参照)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:211
+#: src/usage/ruby_rails.md:227
 msgid ""
 "絶対URLはホスト名を`asset_host`と突き合わせません。 "
 "`asset_host`はProcや`%d`を含む文字列も取れるため、逆引きの一般解がないからです。 "
 "代わりにパス部分がディスク上に実在するかどうかで判定します。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:215
+#: src/usage/ruby_rails.md:231
 msgid ""
 "指し直したあとの形は`sghtmltopdf_image_tag`と同じで、`base_url`の下なら相対パス、読める場所にあれば絶対パス、読めなければ`data:`URIです。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:217
+#: src/usage/ruby_rails.md:233
 msgid ""
 "`sghtmltopdf_image_tag`は画像をパスで指します。 `base_url`の下にあれば相対パス、そうでなければ絶対パスです。 "
 "エンジンは`base_url`から解決できない絶対パスをファイルシステムのパスとして読むので、開発環境で`app/assets`にあるファイルもそのまま指せます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:221
+#: src/usage/ruby_rails.md:237
 msgid ""
 "パスで指せるのはエンジンがそこを読める場合だけなので、`allow_path`(未設定なら`base_url`)の外にあるファイルは`data:`URIとして埋め込みます。 "
 "取得の失敗は既定で無視されるため、パスで指したまま読めないと画像が無言で消えてしまうからです。 "
 "同じ理由で、`server_url`を設定して別プロセスへ委譲する場合も埋め込みます。委譲先が同じファイルシステムを見ているとは限りません。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:225
+#: src/usage/ruby_rails.md:241
 msgid "`inline: true`を渡すと常に埋め込みます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:227
+#: src/usage/ruby_rails.md:243
 msgid "サーバへ委譲する"
 msgstr ""
 
-#: src/usage/ruby_rails.md:229
+#: src/usage/ruby_rails.md:245
 msgid ""
 "`server_url`を指定すると、変換を[HTTPサーバモード](../server/index.md)で動く 別プロセスへ投げます。 "
 "アプリのCPUを使いたくない場合や、gemの対応プラットフォーム外で動かす場合に使います。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:235 src/migration/wicked-pdf.md:165
+#: src/usage/ruby_rails.md:251 src/migration/wicked-pdf.md:166
 msgid "\"http://pdf.internal:8080\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:238
+#: src/usage/ruby_rails.md:254
 msgid "# 委譲される\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:241
+#: src/usage/ruby_rails.md:257
 msgid "URLは1つだけです。負荷分散はLB(nginx・k8s Service)を前段に置く前提です"
 msgstr ""
 
-#: src/usage/ruby_rails.md:242
+#: src/usage/ruby_rails.md:258
 msgid ""
 "到達できないときはローカルへフォールバックしません(`ServerError`)。 "
 "サーバ起動時にだけ指定できるフォントが効かず、出力が変わってしまうためです"
 msgstr ""
 
-#: src/usage/ruby_rails.md:244
+#: src/usage/ruby_rails.md:260
 msgid ""
 "HTTPのステータスは上のエラー分類へ対応します(400→`UsageError`、413→`InputError`、500→`RenderError`、その他→`ServerError`)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:246
+#: src/usage/ruby_rails.md:262
 msgid "サーバでは指定できないオプション"
 msgstr ""
 
-#: src/usage/ruby_rails.md:248
+#: src/usage/ruby_rails.md:264
 msgid "ローカルパスを取るものと出力先・アクセス制御はサーバ起動時にしか設定できません(指定すると`UsageError`)。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:258
+#: src/usage/ruby_rails.md:274
 msgid ""
 "Railtieが入れる`base_url`/`allow_path`の既定値は自動的に外れるので、Railsでそのまま`server_url`を足しても400にはなりません。 "
 "`configure`で明示的に設定している場合は、サーバ側の起動オプションへ移してください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:261
+#: src/usage/ruby_rails.md:277
 msgid "Dockerで使う"
 msgstr ""
 
-#: src/usage/ruby_rails.md:263
+#: src/usage/ruby_rails.md:279
 msgid "方法は2つあります。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:265
+#: src/usage/ruby_rails.md:281
 msgid "gemをアプリのイメージに入れて、同じコンテナの中で変換する"
 msgstr ""
 
-#: src/usage/ruby_rails.md:266
+#: src/usage/ruby_rails.md:282
 msgid "[公式イメージ](../getting-started/docker.md)を別のコンテナで動かし、[サーバへ委譲](#サーバへ委譲する)する"
 msgstr ""
 
-#: src/usage/ruby_rails.md:268
+#: src/usage/ruby_rails.md:284
 msgid "アプリのイメージにgemを入れる"
 msgstr ""
 
-#: src/usage/ruby_rails.md:270
+#: src/usage/ruby_rails.md:286
 msgid ""
 "ビルド済みgemなので、イメージにRustもビルドツールも要りません。 "
 "公式の`ruby`イメージは、Debian系(`-slim`を含む)もAlpineもそのまま使えます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:284
+#: src/usage/ruby_rails.md:300
 msgid "つまずきやすい点が3つあります。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:286
+#: src/usage/ruby_rails.md:302
 msgid ""
 "**`Gemfile.lock`にLinuxのプラットフォームを足す。** macOSやWindowsで`bundle "
 "install`したロックファイルは、その環境のプラットフォームしか含みません。 そのままLinuxのイメージで`bundle "
 "install`(`frozen`・`deployment`)すると、プラットフォームが合わず失敗します。 手元で足しておいてください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:292
+#: src/usage/ruby_rails.md:308
 msgid ""
 "# Alpineなら: bundle lock --add-platform x86_64-linux-musl aarch64-linux-musl\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:296
+#: src/usage/ruby_rails.md:312
 msgid ""
 "**`force_ruby_platform`を有効にしない。** `BUNDLE_FORCE_RUBY_PLATFORM=1`や`bundle "
 "config set force_ruby_platform true`があると、ビルド済みgemではなくソースgemが選ばれます。 "
 "ソースgemはRustのコアを持たないので、ビルドを断って終了します。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:300
+#: src/usage/ruby_rails.md:316
 msgid ""
 "**フォントを入れて明示する。** `ruby`イメージにはフォントが入っていません。 "
 "システムのフォントに任せると、日本語が豆腐(□)になったり、出力が環境によって変わったりします。 "
 "フォントファイルをイメージに入れ、[フォント](#フォント)のとおり設定してください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:307
+#: src/usage/ruby_rails.md:323
 msgid "\"/app/vendor/fonts/NotoSansJP-Regular.ttf\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:308
+#: src/usage/ruby_rails.md:324
 msgid "\"/app/vendor/fonts/NotoSerifJP-Regular.ttf\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:312
+#: src/usage/ruby_rails.md:328
 msgid "公式イメージを別コンテナで動かす"
 msgstr ""
 
-#: src/usage/ruby_rails.md:314
+#: src/usage/ruby_rails.md:330
 msgid "アプリのCPUを変換に使わずに済み、フォントも公式イメージが持っているものをそのまま使えます。 Composeなら次のようになります。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:319
+#: src/usage/ruby_rails.md:335
 msgid "web"
 msgstr ""
 
-#: src/usage/ruby_rails.md:320
+#: src/usage/ruby_rails.md:336
 msgid "build"
 msgstr ""
 
-#: src/usage/ruby_rails.md:321
+#: src/usage/ruby_rails.md:337
 msgid "environment"
 msgstr ""
 
-#: src/usage/ruby_rails.md:322
+#: src/usage/ruby_rails.md:338
 msgid "PDF_SERVER_URL"
 msgstr ""
 
-#: src/usage/ruby_rails.md:322
+#: src/usage/ruby_rails.md:338
 msgid "http://pdf:8080"
 msgstr ""
 
-#: src/usage/ruby_rails.md:323
+#: src/usage/ruby_rails.md:339
 msgid "depends_on"
 msgstr ""
 
-#: src/usage/ruby_rails.md:326
+#: src/usage/ruby_rails.md:342
 msgid "# portsは公開しない。webからだけ、Composeのネットワーク越しに届く\n    healthcheck"
 msgstr ""
 
-#: src/usage/ruby_rails.md:333 src/migration/wicked-pdf.md:32
+#: src/usage/ruby_rails.md:349 src/migration/wicked-pdf.md:32
 msgid "# config/initializers/sghtmltopdf.rb\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:335
+#: src/usage/ruby_rails.md:351
 msgid "\"PDF_SERVER_URL\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:339
+#: src/usage/ruby_rails.md:355
 msgid "gemとイメージは同じリリースから配布されます。バージョン(上の例なら`0.8`)を揃えてください"
 msgstr ""
 
-#: src/usage/ruby_rails.md:340
+#: src/usage/ruby_rails.md:356
 msgid ""
 "`gothic_font`などのフォント指定はサーバでは指定できません(`UsageError`)。 "
 "`server_url`を使う環境では`configure`に書かず、サーバ側の`command`に`--font`を足してマウントしたフォントを渡します。 "
 "日本語は同梱フォント(BIZ UDPGothic / BIZ UDPMincho)で出るので、そのままで構いません"
 msgstr ""
 
-#: src/usage/ruby_rails.md:343
+#: src/usage/ruby_rails.md:359
 msgid ""
 "サーバのコンテナからアプリのファイルは見えません。 画像やCSSはHTMLへ埋め込んでください(`sghtmltopdf_image_tag "
 "\"logo.png\", inline: true`、`sghtmltopdf_stylesheet_link_tag`など)"
 msgstr ""
 
-#: src/usage/ruby_rails.md:345
+#: src/usage/ruby_rails.md:361
 msgid "認証とTLSはありません。ポートをホストへ公開せず、内部ネットワークだけに置いてください"
 msgstr ""
 
-#: src/usage/ruby_rails.md:347
+#: src/usage/ruby_rails.md:363
 msgid "チャンクごとに受け取る"
 msgstr ""
 
-#: src/usage/ruby_rails.md:349
+#: src/usage/ruby_rails.md:365
 msgid ""
 "ブロックを渡すと、PDF全体を組み立ててから返す代わりにチャンクごとにブロックが呼ばれます(返り値は`nil`)。 "
 "Rackの`response.stream`へ流したり、S3のマルチパートアップロードへ繋いだりするための口です。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:356
+#: src/usage/ruby_rails.md:372
 msgid ""
 "ローカル変換でもサーバ委譲でも、PDF全体が組み上がるのを待たずに書き出せます。 "
 "ローカルは確定したページから順に、サーバはその`?stream=1`(chunked transfer encoding)をそのまま流します。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:359
+#: src/usage/ruby_rails.md:375
 msgid ""
 "ただし逐次になるのはPDFの書き出しだけで、HTMLのパースとレイアウトは文書全体に対して先に行います。 "
 "そのため最初のチャンクが届くのは変換の終盤で、ピークメモリもブロックを渡さない場合と変わりません。 "
 "HTMLを読みながらページを確定させたい場合は[ストリーミングモード](#メモリを抑えたいとき)と併せて使ってください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:363
+#: src/usage/ruby_rails.md:379
 msgid ""
 "1回に渡すバイト数の目安は`chunk_size:`で変えられます(既定64KiB、ローカル変換のみ)。 "
 "小さくすると細かく届きますが、そのたびにGVLを取り直すのでレンダリングは遅くなります。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:370
+#: src/usage/ruby_rails.md:386
 msgid "`Thread#kill`とタイムアウトが効く"
 msgstr ""
 
-#: src/usage/ruby_rails.md:372
+#: src/usage/ruby_rails.md:388
 msgid ""
 "ブロックの呼び出しはRubyのメソッド呼び出しなので、その時点で保留中の割り込みが処理されます。 "
 "ブロック付きで呼んでいる限り、`Thread#kill`や`Timeout.timeout`・`Rack::Timeout`がチャンク境界で効きます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:377
+#: src/usage/ruby_rails.md:393
 msgid "# 10秒で中断できる\n"
 msgstr ""
 
-#: src/usage/ruby_rails.md:381
+#: src/usage/ruby_rails.md:397
 msgid ""
 "ブロックを渡さない`render`/`render_to_file`は変換の間まったくRubyへ戻らないため、途中で止められません。 "
 "長い変換に上限をかけたい場合はブロック付きで呼んでください。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:384
+#: src/usage/ruby_rails.md:400
 msgid "Railsで逐次返却する"
 msgstr ""
 
-#: src/usage/ruby_rails.md:386
+#: src/usage/ruby_rails.md:402
 msgid ""
 "`render pdf:`のレンダラは、組み上がったPDFを`send_data`で一括返却します。 "
 "確定したページから順に返したい場合は`ActionController::Live`と組み合わせます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:394
+#: src/usage/ruby_rails.md:410
 msgid "\"Content-Type\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:394 src/usage/ruby_rails.md:413
+#: src/usage/ruby_rails.md:410 src/usage/ruby_rails.md:429
 msgid "\"application/pdf\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:403
+#: src/usage/ruby_rails.md:419
 msgid ""
 "途中まで書き出したあとに失敗すると、クライアントには壊れたPDFが届きます(ヘッダは既に送信済みなのでステータスを変えられません)。 "
 "サーバモードの`?stream=1`と同じ性質です。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:406
+#: src/usage/ruby_rails.md:422
 msgid "S3へ直接上げる"
 msgstr ""
 
-#: src/usage/ruby_rails.md:408
+#: src/usage/ruby_rails.md:424
 msgid ""
 "gemはS3向けの実装を持ちません(依存を増やさず、書き方も短いためです)。 "
 "マルチパートアップロードは最後のパート以外は5MB以上という制約があるので、溜めてから上げます。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:414
+#: src/usage/ruby_rails.md:430
 msgid "\"\""
 msgstr ""
 
-#: src/usage/ruby_rails.md:437
+#: src/usage/ruby_rails.md:453
 msgid "小さいPDFなら`put_object(body: Sghtmltopdf.render(html))`で十分です。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:439
+#: src/usage/ruby_rails.md:455
 msgid "メモリを抑えたいとき"
 msgstr ""
 
-#: src/usage/ruby_rails.md:441
+#: src/usage/ruby_rails.md:457
 msgid ""
 "数万要素規模のHTMLでは、エンジンの[ストリーミングモード](./cli/streaming.md)を使うとメモリが大きく減ります(実測: "
 "60,000要素で 228MB → 28MB。[メモリと処理時間](./cli/streaming.md#メモリと処理時間))。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:447
+#: src/usage/ruby_rails.md:463
 msgid ""
 "その代わり、`<body>`より後の`<style>`などが使えません。 "
 "`toc`・`counter(pages)`・`[topage]`は、総ページ数が確定してから目次と装飾を描画することで対応しています。 "
@@ -4325,7 +4369,9 @@ msgstr ""
 
 #: src/supports/properties.md:55
 msgid ""
-"1〜4値+`/`区切りの楕円構文に対応。パーセンテージ指定はborder boxの幅(水平半径)・高さ(垂直半径)を基準に解決する。半径が辺に収まらないときは、CSS Backgrounds 3 § 5.5どおり全隅を同じ比率で縮める(`9999px`で両端が半円のピル形になる)。4辺の太さ・スタイル・色が揃っていない場合は角丸を諦めて直線4辺へフォールバックする。`groove`/`ridge`/`inset`/`outset`との併用も同様にフォールバック。背景画像、`overflow`のクリップ、`<img>`の画像も角丸に沿ってクリップする(CSS "
+"1〜4値+`/`区切りの楕円構文に対応。パーセンテージ指定はborder "
+"boxの幅(水平半径)・高さ(垂直半径)を基準に解決する。半径が辺に収まらないときは、CSS Backgrounds 3 § "
+"5.5どおり全隅を同じ比率で縮める(`9999px`で両端が半円のピル形になる)。4辺の太さ・スタイル・色が揃っていない場合は角丸を諦めて直線4辺へフォールバックする。`groove`/`ridge`/`inset`/`outset`との併用も同様にフォールバック。背景画像、`overflow`のクリップ、`<img>`の画像も角丸に沿ってクリップする(CSS "
 "Backgrounds 3 § 5.3)"
 msgstr ""
 
@@ -5137,10 +5183,10 @@ msgstr ""
 msgid "`justify-items` / `justify-self`"
 msgstr ""
 
-#: src/supports/properties.md:217 src/migration/wicked-pdf.md:72
-#: src/migration/wicked-pdf.md:73 src/migration/wicked-pdf.md:74
-#: src/migration/wicked-pdf.md:75 src/migration/wicked-pdf.md:76
-#: src/migration/wicked-pdf.md:77
+#: src/supports/properties.md:217 src/migration/wicked-pdf.md:73
+#: src/migration/wicked-pdf.md:74 src/migration/wicked-pdf.md:75
+#: src/migration/wicked-pdf.md:76 src/migration/wicked-pdf.md:77
+#: src/migration/wicked-pdf.md:78
 msgid "—"
 msgstr ""
 
@@ -6659,118 +6705,118 @@ msgstr ""
 msgid "既定では無効です。 `--allow-remote-assets`で明示的に有効化します。"
 msgstr ""
 
-#: src/supports/images.md:214
+#: src/supports/images.md:215
 msgid "ヘッダー/フッターのHTML内のリモート画像とスタイルシートも、同じオプションで取得されます。"
 msgstr ""
 
-#: src/supports/images.md:215
+#: src/supports/images.md:217
 msgid ""
 "有効にした場合も、グローバルに到達可能でない宛先へのリクエストは常にブロックされます。 "
 "判定は「グローバルなユニキャストだけを通す」方針で、次を拒否します。"
 msgstr ""
 
-#: src/supports/images.md:218
+#: src/supports/images.md:220
 msgid "種別"
 msgstr ""
 
-#: src/supports/images.md:218
+#: src/supports/images.md:220
 msgid "範囲"
 msgstr ""
 
-#: src/supports/images.md:220
+#: src/supports/images.md:222
 msgid "ループバック"
 msgstr ""
 
-#: src/supports/images.md:220
+#: src/supports/images.md:222
 msgid "`127.0.0.0/8`、`::1`"
 msgstr ""
 
-#: src/supports/images.md:221
+#: src/supports/images.md:223
 msgid "プライベート"
 msgstr ""
 
-#: src/supports/images.md:221
+#: src/supports/images.md:223
 msgid "`10/8`、`172.16/12`、`192.168/16`、`fc00::/7`"
 msgstr ""
 
-#: src/supports/images.md:222
+#: src/supports/images.md:224
 msgid "リンクローカル"
 msgstr ""
 
-#: src/supports/images.md:222
+#: src/supports/images.md:224
 msgid "`169.254/16`(クラウドのメタデータ`169.254.169.254`を含む)、`fe80::/10`"
 msgstr ""
 
-#: src/supports/images.md:223
+#: src/supports/images.md:225
 msgid "CGNAT"
 msgstr ""
 
-#: src/supports/images.md:223
+#: src/supports/images.md:225
 msgid "`100.64.0.0/10`(クラウドの内部ロードバランサ等)"
 msgstr ""
 
-#: src/supports/images.md:224
+#: src/supports/images.md:226
 msgid "その他の非グローバル"
 msgstr ""
 
-#: src/supports/images.md:224
+#: src/supports/images.md:226
 msgid "`0.0.0.0/8`、`192.0.0.0/24`、`198.18.0.0/15`、`240.0.0.0/4`、マルチキャスト、ドキュメント用"
 msgstr ""
 
-#: src/supports/images.md:225
+#: src/supports/images.md:227
 msgid "IPv6の特殊用途"
 msgstr ""
 
-#: src/supports/images.md:225
+#: src/supports/images.md:227
 msgid "Teredo `2001::/32`、`2001:db8::/32`、ORCHIDv2 `2001:20::/28`、`100::/64`"
 msgstr ""
 
-#: src/supports/images.md:227
+#: src/supports/images.md:229
 msgid ""
 "IPv4を埋め込むIPv6表記(IPv4-mapped `::ffff:a.b.c.d`、IPv4-compatible "
 "`::a.b.c.d`、NAT64 `64:ff9b::/96`、6to4 `2002::/16`)は、埋め込まれたIPv4側で判定します。 "
 "これらを素通しするとIPv4側のフィルタを迂回できてしまうためです。"
 msgstr ""
 
-#: src/supports/images.md:230
+#: src/supports/images.md:232
 msgid "判定は名前解決の結果に対して行うため、DNSリバインディングやリダイレクト経由の迂回も同じ仕組みで防いでいます。"
 msgstr ""
 
-#: src/supports/images.md:232
+#: src/supports/images.md:234
 msgid ""
 "ポート番号は制限しません。 内部サービスはプライベートIP上にあり、そこは上の判定で塞がっています。 "
 "公開IPに対する非標準ポート(CDNやAPIの`8080`など)は正当な用途があるため、塞ぐと実用を損なうわりに得るものがありません。"
 msgstr ""
 
-#: src/supports/images.md:236
+#: src/supports/images.md:238
 msgid "信頼できないHTMLを変換する場合は、`--allow-path`でローカル参照の範囲も併せて絞ってください。"
 msgstr ""
 
-#: src/supports/images.md:242
+#: src/supports/images.md:244
 msgid "JPEGはそのまま埋め込まれる"
 msgstr ""
 
-#: src/supports/images.md:244
+#: src/supports/images.md:246
 msgid ""
 "JPEGはデコードせず、サイズ情報だけを読んでPDFへそのまま(DCTDecodeとして)埋め込みます。 "
 "再エンコードしないので画質は落ちず、変換も速くなります。"
 msgstr ""
 
-#: src/supports/images.md:247
+#: src/supports/images.md:249
 msgid ""
 "その代わり、`--grayscale`を指定してもJPEGとCMYK画像はカラーのまま残ります(デコーダを持たないため)。 "
 "グレースケール化が必要な場合は、変換前の画像をグレースケールにしておいてください。"
 msgstr ""
 
-#: src/supports/images.md:250
+#: src/supports/images.md:252
 msgid "PNGとWebPはフルデコードし、アルファチャンネルがあれば透過画像として埋め込みます。"
 msgstr ""
 
-#: src/supports/images.md:252
+#: src/supports/images.md:254
 msgid "画像を一切読み込まない"
 msgstr ""
 
-#: src/supports/images.md:258
+#: src/supports/images.md:260
 msgid "`<img>`とCSSの`background-image`の両方を読み込まなくなります。"
 msgstr ""
 
@@ -7123,7 +7169,7 @@ msgstr ""
 msgid "`@page`が勝つ(CLIは初期値)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:14 src/migration/wkhtmltopdf.md:33
+#: src/migration/wkhtmltopdf.md:14 src/migration/wkhtmltopdf.md:34
 msgid "マージンの既定値"
 msgstr ""
 
@@ -7136,192 +7182,203 @@ msgid "四辺1in(96px)"
 msgstr ""
 
 #: src/migration/wkhtmltopdf.md:15
+msgid "縮小"
+msgstr ""
+
+#: src/migration/wkhtmltopdf.md:15
+msgid "既定で有効(ページを1.25倍以上に広げて組み、縮小して描く)"
+msgstr ""
+
+#: src/migration/wkhtmltopdf.md:15
+msgid "既定で無効(`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小)"
+msgstr ""
+
+#: src/migration/wkhtmltopdf.md:16
 msgid "表紙・目次の指定"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:15
+#: src/migration/wkhtmltopdf.md:16
 msgid "位置引数(`cover a.html toc`)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:15
+#: src/migration/wkhtmltopdf.md:16
 msgid "`--cover <PATH>` / `--toc`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:16
+#: src/migration/wkhtmltopdf.md:17
 msgid "複数HTMLの結合"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:16
+#: src/migration/wkhtmltopdf.md:17
 msgid "できる"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:16
+#: src/migration/wkhtmltopdf.md:17
 msgid "できない(入力は1つ)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:17
+#: src/migration/wkhtmltopdf.md:18
 msgid "ヘッダー/フッターのページ変数"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:17
+#: src/migration/wkhtmltopdf.md:18
 msgid "JavaScriptで差し込み"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:17
+#: src/migration/wkhtmltopdf.md:18
 msgid "プレースホルダ置換(JSは実行しない)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:18
+#: src/migration/wkhtmltopdf.md:19
 msgid "システムフォント"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:18
+#: src/migration/wkhtmltopdf.md:19
 msgid "同じ(`--font`で明示もできる)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:19
+#: src/migration/wkhtmltopdf.md:20
 msgid "非対応オプション"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:19
+#: src/migration/wkhtmltopdf.md:20
 msgid "黙って無視されることがある"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:19
+#: src/migration/wkhtmltopdf.md:20
 msgid "理由を示してexit 1で止まる"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:21
+#: src/migration/wkhtmltopdf.md:22
 msgid "`@page`が勝つ"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:23
+#: src/migration/wkhtmltopdf.md:24
 msgid ""
 "もっとも引っかかりやすい違いです。 CSSに`@page { margin: 0 }`と書いてあると、`--margin-top "
 "20mm`は無視されます。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:27
+#: src/migration/wkhtmltopdf.md:28
 msgid "/* こちらが勝つ */"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:30
+#: src/migration/wkhtmltopdf.md:31
 msgid ""
 "CLIオプションは「CSSに書かれていなかったときの初期値」として働きます。 "
 "CLIで制御したい場合は、HTMLから`@page`の該当プロパティを外してください。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:35
+#: src/migration/wkhtmltopdf.md:36
 msgid ""
 "wkhtmltopdfは四辺10mm、sghtmltopdfは四辺1インチ(96px = 25.4mm)です。 "
 "wkhtmltopdfの`--extended-help`は左右にしか既定値を書いていませんが、実際には上下にも10mmが入ります。 "
 "指定なしで変換すると余白が変わるので、既存の見た目を保つには明示します。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:47
+#: src/migration/wkhtmltopdf.md:48
 msgid "# wkhtmltopdf\n"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:48
+#: src/migration/wkhtmltopdf.md:49
 msgid "# sghtmltopdf\n"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:51
+#: src/migration/wkhtmltopdf.md:52
 msgid ""
 "目次の見た目はwkhtmltopdfの既定TOC XSLの出力に合わせてあります。 "
 "XSLTは非対応なので、変更は`--user-style-sheet`のCSSで行います。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:54
+#: src/migration/wkhtmltopdf.md:55
 msgid "ヘッダー/フッターのページ番号"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:56
+#: src/migration/wkhtmltopdf.md:57
 msgid ""
 "wkhtmltopdfは`--header-html`のURLにクエリ(`?page=1&topage=5`)を付け、ページ側のJavaScriptで差し込む方式でした。 "
 "JSを実行しないので、sghtmltopdfはプレースホルダの文字列置換に置き換えています。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:60
+#: src/migration/wkhtmltopdf.md:61
 msgid "\"[page] / [topage]\""
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:63
+#: src/migration/wkhtmltopdf.md:64
 msgid "HTMLでヘッダーを作る場合も、HTMLのテキストとして`[page]`が置換されます。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:65
+#: src/migration/wkhtmltopdf.md:66
 msgid "非対応のオプションは黙って無視しない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:67
+#: src/migration/wkhtmltopdf.md:68
 msgid "指定すると理由と代替手段を示して`exit 1`で終了します。 移行時に「オプションが効いていないことに気づかない」事故を避けるためです。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:70
+#: src/migration/wkhtmltopdf.md:71
 msgid "主なものは以下です。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:72
+#: src/migration/wkhtmltopdf.md:73
 msgid ""
 "JavaScript関連: "
 "`--enable-javascript`・`--javascript-delay`・`--run-script`・`--window-status`・`--debug-javascript`・`--stop-slow-scripts`(JS実行は設計上の非目標)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:73
+#: src/migration/wkhtmltopdf.md:74
 msgid "PDFアウトライン: `--outline`・`--outline-depth`・`--dump-outline`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:74
+#: src/migration/wkhtmltopdf.md:75
 msgid "XSLT: `--xsl-style-sheet`・`--dump-default-toc-xsl`(目次は内蔵テンプレート + CSSで代替)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:75
+#: src/migration/wkhtmltopdf.md:76
 msgid "画像の再エンコード: `--image-quality`・`--image-dpi`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:76
+#: src/migration/wkhtmltopdf.md:77
 msgid ""
 "ネットワーク: "
 "`--proxy`・`--cookie`・`--custom-header`・`--username`/`--password`・`--ssl-*`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:77
+#: src/migration/wkhtmltopdf.md:78
 msgid ""
-"WebKit固有: "
-"`--disable-smart-shrinking`・`--viewport-size`・`--lowquality`・`--print-media-type`(常に印刷メディア扱い)"
+"WebKit固有: `--viewport-size`・`--lowquality`・`--print-media-type`(常に印刷メディア扱い)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:78
+#: src/migration/wkhtmltopdf.md:79
 msgid "PDFフォーム: `--enable-forms`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:80
+#: src/migration/wkhtmltopdf.md:81
 msgid "HTML/CSS側で必要になる調整"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:82
+#: src/migration/wkhtmltopdf.md:83
 msgid "エンジンが別物なので、CSSの対応範囲も違います。 移行時によく当たるのは次の2つです。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:85
+#: src/migration/wkhtmltopdf.md:86
 msgid "`!important`が使えません。付いた宣言は無視されます"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:86
+#: src/migration/wkhtmltopdf.md:87
 msgid ""
 "ビューポート単位(`vw`/`vh`等)と`ex`/`ch`/`lh`が使えません。長さは`px`/`em`/`rem`と絶対単位(`mm`/`cm`/`in`/`pt`/`pc`/`Q`)で書いてください"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:88
+#: src/migration/wkhtmltopdf.md:89
 msgid "詳しくは[セレクタ・値・at-rule](../supports/selectors.md)を参照してください。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:90
+#: src/migration/wkhtmltopdf.md:91
 msgid "移行できたか確かめる"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:92
+#: src/migration/wkhtmltopdf.md:93
 msgid ""
 "まずは`--log-level info`(既定)のまま変換し、警告が出ないことを確認します。 非対応オプションはexit "
 "1で止まるので、変換が通った時点でオプションはすべて解釈されています。 あとは出力を目視で比べて、余白・改ページ位置・フォントを確認してください。"
@@ -7372,6 +7429,7 @@ msgstr ""
 #: src/migration/wkhtmltopdf-options.md:97
 #: src/migration/wkhtmltopdf-options.md:98
 #: src/migration/wkhtmltopdf-options.md:100
+#: src/migration/wkhtmltopdf-options.md:107
 #: src/migration/wkhtmltopdf-options.md:110
 #: src/migration/wkhtmltopdf-options.md:111
 #: src/migration/wkhtmltopdf-options.md:114
@@ -7427,7 +7485,6 @@ msgstr ""
 #: src/migration/wkhtmltopdf-options.md:104
 #: src/migration/wkhtmltopdf-options.md:105
 #: src/migration/wkhtmltopdf-options.md:106
-#: src/migration/wkhtmltopdf-options.md:107
 #: src/migration/wkhtmltopdf-options.md:108
 #: src/migration/wkhtmltopdf-options.md:109
 #: src/migration/wkhtmltopdf-options.md:112
@@ -7908,7 +7965,8 @@ msgid "`--disable-smart-shrinking` / `--enable-smart-shrinking`"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:107
-msgid "WebKit固有の縮小戦略"
+msgid ""
+"既定では縮小しない。`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小する(ページ幅を1.25〜2倍に広げて組む)。両方指定すると、後に指定したほうが有効。表紙・目次・ヘッダー・フッターも同じ縮尺になる。`--streaming`とは併用できない"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:108
@@ -8183,7 +8241,7 @@ msgid ""
 "オプションの定義はRust側の1箇所に集約されていて、Ruby側はホワイトリストを持ちません。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:50 src/migration/wicked-pdf.md:115
+#: src/migration/wicked-pdf.md:50 src/migration/wicked-pdf.md:116
 msgid "wicked_pdf"
 msgstr ""
 
@@ -8197,6 +8255,7 @@ msgstr ""
 #: src/migration/wicked-pdf.md:60 src/migration/wicked-pdf.md:61
 #: src/migration/wicked-pdf.md:63 src/migration/wicked-pdf.md:64
 #: src/migration/wicked-pdf.md:65 src/migration/wicked-pdf.md:66
+#: src/migration/wicked-pdf.md:67
 msgid "同じ"
 msgstr ""
 
@@ -8289,236 +8348,246 @@ msgid "`no_pdf_compression: true`"
 msgstr ""
 
 #: src/migration/wicked-pdf.md:67
+msgid "`disable_smart_shrinking: true`"
+msgstr ""
+
+#: src/migration/wicked-pdf.md:67
+msgid ""
+"先に指定した`enable_smart_shrinking`を打ち消すだけで、ほかは何も変わらない(既定で縮小しない)。wkhtmltopdfの既定の縮小を再現するには`enable_smart_shrinking: "
+"true`"
+msgstr ""
+
+#: src/migration/wicked-pdf.md:68
 msgid "`cover: \"shared/cover\"`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:67
+#: src/migration/wicked-pdf.md:68
 msgid "`cover: <ファイルパス>`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:67
+#: src/migration/wicked-pdf.md:68
 msgid "テンプレート名ではなくHTMLファイルのパス(後述)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:68
+#: src/migration/wicked-pdf.md:69
 msgid "`toc: {}`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:68
+#: src/migration/wicked-pdf.md:69
 msgid "`toc: true`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:68
+#: src/migration/wicked-pdf.md:69
 msgid "見た目は`toc_header_text:`などで調整"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:69
+#: src/migration/wicked-pdf.md:70
 msgid "`header: {left:, center:, right:}`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:69
+#: src/migration/wicked-pdf.md:70
 msgid "`header_left:` / `header_center:` / `header_right:`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:70
+#: src/migration/wicked-pdf.md:71
 msgid "`header: {html: {template: \"...\"}}`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:70
+#: src/migration/wicked-pdf.md:71
 msgid "`header_html_content: <描画済みHTML>`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:70
+#: src/migration/wicked-pdf.md:71
 msgid "`render_to_string`で描画して渡す。footerも同様(後述)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:71
+#: src/migration/wicked-pdf.md:72
 msgid "`header: {line: true, spacing: 5, font_name:, font_size:}`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:71
+#: src/migration/wicked-pdf.md:72
 msgid ""
 "`header_line: true`, `header_spacing: 5`, `header_font_name:`, "
 "`header_font_size:`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:71
+#: src/migration/wicked-pdf.md:72
 msgid "footerも同様"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:72
+#: src/migration/wicked-pdf.md:73
 msgid "`outline: {}`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:72
+#: src/migration/wicked-pdf.md:73
 msgid "PDFアウトラインは非対応"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:73
+#: src/migration/wicked-pdf.md:74
 msgid "`disable_javascript` / `javascript_delay` / `window_status`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:73
+#: src/migration/wicked-pdf.md:74
 msgid "JSは実行しない(設計上の非目標)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:74
+#: src/migration/wicked-pdf.md:75
 msgid "`print_media_type`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:74
+#: src/migration/wicked-pdf.md:75
 msgid "常に`print`メディア扱い"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:75
-msgid "`lowquality` / `viewport_size` / `disable_smart_shrinking`"
+#: src/migration/wicked-pdf.md:76
+msgid "`lowquality` / `viewport_size`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:75
+#: src/migration/wicked-pdf.md:76
 msgid "WebKit固有"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:76
+#: src/migration/wicked-pdf.md:77
 msgid "`exe_path` / `wkhtmltopdf`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:76
+#: src/migration/wicked-pdf.md:77
 msgid "外部プロセスを使わない"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:77
+#: src/migration/wicked-pdf.md:78
 msgid "`extra`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:77
+#: src/migration/wicked-pdf.md:78
 msgid "生のコマンドライン文字列は受けない。個別のキーで指定する"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:79
+#: src/migration/wicked-pdf.md:80
 msgid "対応していないキーを渡すと、レンダリング時に`Sghtmltopdf::UsageError`が理由付きで上がる(黙って無視はしない)。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:81
+#: src/migration/wicked-pdf.md:82
 msgid "表紙・ヘッダー・フッターのHTML"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:83
+#: src/migration/wicked-pdf.md:84
 msgid ""
 "wicked_pdfはRailsのテンプレート名を受け取って内部で描画するが、sghtmltopdfでは`render_to_string`で描画したHTMLを`header_html_content` "
 "/ `footer_html_content`へ直接渡せます。一時ファイルは不要です。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:87 src/migration/wicked-pdf.md:100
+#: src/migration/wicked-pdf.md:88 src/migration/wicked-pdf.md:101
 msgid "\"invoices/header\""
 msgstr ""
 
-#: src/migration/wicked-pdf.md:93
+#: src/migration/wicked-pdf.md:94
 msgid ""
 "既存のHTMLファイルを使う場合は、`header_html` / "
 "`footer_html`へファイルパスを渡せます。従来どおり、Railsのテンプレートを一時ファイルへ書き出す方法も利用できます。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:96
+#: src/migration/wicked-pdf.md:97
 msgid "\"tempfile\""
 msgstr ""
 
-#: src/migration/wicked-pdf.md:99
+#: src/migration/wicked-pdf.md:100
 msgid "\"header\""
 msgstr ""
 
-#: src/migration/wicked-pdf.md:99
+#: src/migration/wicked-pdf.md:100
 msgid "\".html\""
 msgstr ""
 
-#: src/migration/wicked-pdf.md:109
+#: src/migration/wicked-pdf.md:110
 msgid ""
 "`footer_html`でも同じ方法を使えます。同じ側のパスとHTML文字列を同時に指定すると`Sghtmltopdf::UsageError`になります。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:111
+#: src/migration/wicked-pdf.md:112
 msgid ""
 "表紙の`cover`は引き続きファイルパスを取ります。Railsのテンプレートを表紙に使う場合は、`render_to_string`で描画したHTMLを一時ファイルへ書き出し、そのパスを渡してください。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:113
+#: src/migration/wicked-pdf.md:114
 msgid "ビューヘルパ"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:117
+#: src/migration/wicked-pdf.md:118
 msgid "`wicked_pdf_stylesheet_link_tag`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:117
+#: src/migration/wicked-pdf.md:118
 msgid "`sghtmltopdf_stylesheet_link_tag`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:118
+#: src/migration/wicked-pdf.md:119
 msgid "`wicked_pdf_image_tag`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:118
+#: src/migration/wicked-pdf.md:119
 msgid "`sghtmltopdf_image_tag`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:119
+#: src/migration/wicked-pdf.md:120
 msgid "`wicked_pdf_asset_path`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:119
+#: src/migration/wicked-pdf.md:120
 msgid "`sghtmltopdf_asset_path`(見つからなければ`nil`)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:120
+#: src/migration/wicked-pdf.md:121
 msgid "`wicked_pdf_javascript_include_tag`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:120
+#: src/migration/wicked-pdf.md:121
 msgid "— (JSを実行しないので不要)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:121
+#: src/migration/wicked-pdf.md:122
 msgid "`wicked_pdf_asset_base64`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:121
+#: src/migration/wicked-pdf.md:122
 msgid "— (`sghtmltopdf_image_tag`に`inline: true`)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:123
+#: src/migration/wicked-pdf.md:124
 msgid ""
 "素の`image_tag`も、アセットが`public/`配下へprecompileされていればそのまま動きます。 "
 "PDFのレンダリングはHTTPサーバを介さないので、`/assets/…`のようなURLは`--base-url`(Railsでの既定は`Rails.root/public`)を基準にローカルファイルとして解決される。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:126
+#: src/migration/wicked-pdf.md:127
 msgid ""
 "開発環境のようにアセットがまだ`public/`に無い場合は、パイプラインのロードパスから実ファイルを引くヘルパを使う。 "
 "`sghtmltopdf_stylesheet_link_tag`はCSSを`<style>`へ展開し、`sghtmltopdf_image_tag`は画像をパスで指す(読めない場所にある場合は`data:`URIで埋め込む)。 "
 "`wicked_pdf_image_tag`が`file://`のURLを出していたのに対し、こちらはエンジンがローカルファイルとして読む形になる。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:130
+#: src/migration/wicked-pdf.md:131
 msgid ""
 "CSSについては素の`stylesheet_link_tag`では足りません。 "
 "パイプラインはprecompile時にCSS中の`url()`も書き換えるため、`asset_host`を設定していると`@font-face`の参照がHTTPSの絶対URLになり、取得できずにフォントが既定へ落ちます。 "
 "`sghtmltopdf_stylesheet_link_tag`は展開時にこれをディスク上のファイルへ指し直します。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:139
+#: src/migration/wicked-pdf.md:140
 msgid "既定値の違い"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:141
+#: src/migration/wicked-pdf.md:142
 msgid ""
 "マージン: wkhtmltopdfは四辺10mm。sghtmltopdfは四辺1in(96px)。 同じ見た目にしたければ`margin_*`を明示する"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:143
+#: src/migration/wicked-pdf.md:144
 msgid ""
 "CLIオプションとCSSの`@page`: wkhtmltopdfはCLIが勝つが、sghtmltopdfは `@page` が勝つ(オプションは初期値)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:144
+#: src/migration/wicked-pdf.md:145
 msgid ""
 "ローカルファイルの参照範囲: "
 "Railsでは`--allow-path`(旧`--allow`。別名として受ける)の既定が`public/`とアセットパイプラインのロードパスになる。そこから外れるファイル(例: "
@@ -8527,11 +8596,11 @@ msgid ""
 "}`のように明示する。`--font`系(`gothic_font`など)で渡すフォントはこの制限を受けない"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:145
+#: src/migration/wicked-pdf.md:146
 msgid "リモート取得: `http(s)`のアセット取得は既定で無効。必要なら`allow_remote_assets: true`"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:146
+#: src/migration/wicked-pdf.md:147
 msgid ""
 "`disable_local_file_access`との併用: "
 "`--allow-path`は読み取り範囲を狭めるだけで、許可を与えるものではない。wicked_pdfで`disable_local_file_access: "
@@ -8539,43 +8608,43 @@ msgid ""
 "[dir]`を併用して「dirだけ読める」状態にしていた場合、そのまま持ち込むとローカル読み取りが全て止まる。`allow_path`だけを残すこと"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:150
+#: src/migration/wicked-pdf.md:151
 msgid ""
 "wkhtmltopdfはシステムのフォント設定に依存するが、sghtmltopdfは`gothic_font`/`serif_font`/`mono_font`で指定できる。 "
 "日本語を出す場合は、コンテナのフォント事情に左右されないよう明示するのが安全。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:159
+#: src/migration/wicked-pdf.md:160
 msgid "別プロセスへ逃がす(wicked_pdfには無い選択肢)"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:161
+#: src/migration/wicked-pdf.md:162
 msgid ""
 "wicked_pdfはリクエストごとにwkhtmltopdfのプロセスを起動するが、sghtmltopdfのgemはアプリのプロセス内で変換する(重い処理の間はGVLを解放するのでPumaの他スレッドは止まらない)。 "
 "それでもアプリのCPUを使いたくない場合は、`server_url`で別プロセス(`sghtmltopdf server`)へ委譲できる。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:168
+#: src/migration/wicked-pdf.md:169
 msgid ""
 "負荷分散はLB(nginx・k8s Service)を前段に置く前提で、URLは1つだけ受ける。 "
 "到達できないときは`Sghtmltopdf::ServerError`になり、ローカル変換へはフォールバックしない。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:171
+#: src/migration/wicked-pdf.md:172
 msgid ""
 "サーバモードでは`base_url`・`allow_path`・フォント指定などローカルパスを取るオプションはリクエストから指定できない(サーバ起動時にだけ設定できる)。 "
 "Railtieが入れる既定値は自動的に外れるが、`configure`で明示的に設定している場合は400(`UsageError`)になるので、サーバ側の起動オプションへ移す。"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:174
+#: src/migration/wicked-pdf.md:175
 msgid "まだ無いもの"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:176
+#: src/migration/wicked-pdf.md:177
 msgid "PDFの結合・アウトライン: 非対応"
 msgstr ""
 
-#: src/migration/wicked-pdf.md:178
+#: src/migration/wicked-pdf.md:179
 msgid ""
 "なお逐次出力(ストリーミング)はwicked_pdfには無い機能で、ブロック付きの`render`で使える。 "
 "`ActionController::Live`と組み合わせれば、確定したページから順にレスポンスへ流せます → [Ruby / "
@@ -8719,54 +8788,59 @@ msgstr ""
 msgid "`--grayscale`を指定しても、JPEGとCMYK画像・SVGはカラーのまま残ります"
 msgstr ""
 
-#: src/appendix/limitations.md:46
+#: src/appendix/limitations.md:45
+msgid ""
+"`--enable-smart-shrinking`では、表紙・目次・ヘッダー・フッターも本文と同じ縮尺で描きます。wkhtmltopdfはそれぞれを別々に縮小します"
+msgstr ""
+
+#: src/appendix/limitations.md:47
 msgid "CSSの主な制限"
 msgstr ""
 
-#: src/appendix/limitations.md:48
+#: src/appendix/limitations.md:49
 msgid "機能単位では以下が非対応です。"
 msgstr ""
 
-#: src/appendix/limitations.md:50
+#: src/appendix/limitations.md:51
 msgid ""
 "縦書き(`writing-mode`/`text-orientation`)と`direction`による右横書き(`margin-inline`等の論理プロパティは`horizontal-tb`+LTRの固定写像としてのみ対応)"
 msgstr ""
 
-#: src/appendix/limitations.md:51
+#: src/appendix/limitations.md:52
 msgid "多段組み(`columns`/`column-count`)"
 msgstr ""
 
-#: src/appendix/limitations.md:52
+#: src/appendix/limitations.md:53
 msgid "グラデーション(`linear-gradient()`等)と複数背景"
 msgstr ""
 
-#: src/appendix/limitations.md:53
+#: src/appendix/limitations.md:54
 msgid "相対色構文(`rgb(from ...)`)と`color()`(`color-mix()`は対応済み)"
 msgstr ""
 
-#: src/appendix/limitations.md:54
+#: src/appendix/limitations.md:55
 msgid "アニメーション・トランジション・`filter`(静的な出力のため)"
 msgstr ""
 
-#: src/appendix/limitations.md:55
+#: src/appendix/limitations.md:56
 msgid "`position: sticky`、`display: inline-grid`、subgrid"
 msgstr ""
 
-#: src/appendix/limitations.md:56
+#: src/appendix/limitations.md:57
 msgid "`::first-line`、`::marker`(`:is()`/`:where()`/`:has()`は対応済み)"
 msgstr ""
 
-#: src/appendix/limitations.md:58
+#: src/appendix/limitations.md:59
 msgid ""
 "値の文法では、`calc()`と括弧のネストが32段までです。 それより深い値は無効として宣言ごと無視します。 "
 "再帰的にパースするため、深さの上限を設けないと信頼できないCSSでスタックを使い切らせることができてしまうためです。"
 msgstr ""
 
-#: src/appendix/limitations.md:62
+#: src/appendix/limitations.md:63
 msgid "空白文字の扱い"
 msgstr ""
 
-#: src/appendix/limitations.md:64
+#: src/appendix/limitations.md:65
 msgid ""
 "畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 `&nbsp;`(U+00A0)やthin "
 "space(U+2009)などは畳み込まれない普通の文字として、 フォント本来の字幅で描かれます。改行してよい位置はUAX #14の行分割クラスに従い、 "
@@ -8774,43 +8848,43 @@ msgid ""
 "(`word-break: break-all`を指定した場合も同様です)。"
 msgstr ""
 
-#: src/appendix/limitations.md:70
+#: src/appendix/limitations.md:71
 msgid ""
 "`<wbr>`(と、それと同じ意味を持つU+200B ZERO WIDTH SPACE)は「ここで改行してよい」という "
 "指定として扱います。幅は増えず、PDFのテキスト層にも文字は残りません (`<wbr>`を挟んでも抽出結果は繋がったままです)。"
 msgstr ""
 
-#: src/appendix/limitations.md:74
+#: src/appendix/limitations.md:75
 msgid "この範囲での既知の制限は以下です。"
 msgstr ""
 
-#: src/appendix/limitations.md:76
+#: src/appendix/limitations.md:77
 msgid "`text-align: justify`が行を伸ばす際、`&nbsp;`は伸縮の対象になりません(通常の空白のみ)"
 msgstr ""
 
-#: src/appendix/limitations.md:77
+#: src/appendix/limitations.md:78
 msgid "U+2028/U+2029は本来の強制改行ではなく、通常の空白と同じ扱いになります"
 msgstr ""
 
-#: src/appendix/limitations.md:78
+#: src/appendix/limitations.md:79
 msgid "行末に来た空白の「ぶら下がり」(hanging)は行いません"
 msgstr ""
 
-#: src/appendix/limitations.md:80
+#: src/appendix/limitations.md:81
 msgid "ストリーミングモード固有の制限"
 msgstr ""
 
-#: src/appendix/limitations.md:82
+#: src/appendix/limitations.md:83
 msgid ""
 "`--streaming`では、本文開始後のスタイルシートなどに制約があります。目次(`--toc`)と総ページ数(`counter(pages)`・`[topage]`)には対応しています。 "
 "詳細は[ストリーミングモード](../usage/cli/streaming.md)を参照してください。"
 msgstr ""
 
-#: src/appendix/limitations.md:85
+#: src/appendix/limitations.md:86
 msgid "今後について"
 msgstr ""
 
-#: src/appendix/limitations.md:87
+#: src/appendix/limitations.md:88
 msgid ""
 "JavaScriptエンジンの組み込みは、必要性が出てきた段階での検討事項として残してあります。 "
 "上記のうちPDFのアウトラインなど、設計上の非目標ではないものは将来対応する可能性があります。"
