@@ -1,6 +1,6 @@
 # Benchmark suite
 
-Four `cargo bench` targets share one fixture corpus and one bundled font set
+The `metrics` bench target renders a fixture corpus with one bundled font set
 (`tests/fonts`). Every case also turns the engine's system font search off
 (`--disable-system-fonts`), without which a family that has no matching face
 in the bundled set — `font-family: serif` in italic, say — is filled in from
@@ -8,35 +8,17 @@ whatever the machine has installed, and the PDFs stop being comparable between
 machines. With it, page counts and PDF sizes are identical on macOS aarch64
 and Linux x86_64.
 
-| Target | What it measures | Tool |
-|---|---|---|
-| `phases` | Each pipeline stage in isolation (parse, stylesheet, cascade, box tree, layout, paginate, encode) per fixture, plus one-off startup costs | criterion |
-| `end_to_end` | The `Engine` API in batch and streaming mode, the CLI binary with its option variants (TOC, cover, header/footer, streaming, ...), and HTTP round trips against `sghtmltopdf server` | criterion |
-| `scale` | Synthetic documents of 1k to 60k paragraphs and 1k to 40k table rows (the engine caps a document at 500k DOM nodes), batch and streaming, reported per element | criterion |
-| `metrics` | Deterministic numbers with a baseline gate: allocation count and bytes, peak live heap, page count, PDF size, peak RSS, best-of-N time | custom harness |
+It covers the `Engine` API in batch and streaming mode for every fixture,
+synthetic documents of 1k to 60k elements (the scale series), and the CLI
+binary with its option variants (TOC, cover, header/footer, streaming, ...).
+For each case it records allocation count and bytes, peak live heap, page
+count, PDF size, peak RSS, and best-of-N time.
 
 ## Running
 
 ```sh
-cargo bench -p sghtmltopdf                 # everything (10 minutes or so)
-cargo bench -p sghtmltopdf --bench phases  # one target
-cargo bench -p sghtmltopdf --bench phases -- 'phase/flexbox/'   # regex filter
-cargo bench -p sghtmltopdf --bench scale -- '/20000$'
-cargo bench -p sghtmltopdf --bench end_to_end -- '^cli/'
+cargo bench -p sghtmltopdf --bench metrics
 ```
-
-Criterion keeps its history under `target/criterion` and prints the change
-against the previous run of the same benchmark. To compare a branch against
-`main` explicitly:
-
-```sh
-git switch main
-cargo bench -p sghtmltopdf -- --save-baseline main
-git switch my-branch
-cargo bench -p sghtmltopdf -- --baseline main
-```
-
-HTML reports land in `target/criterion/report/index.html`.
 
 For a local before/after allocation comparison, run the same filtered cases on
 both revisions and save separate JSON files (absolute output paths avoid Cargo's
@@ -87,16 +69,14 @@ a baseline from the same OS and architecture.
 
 CI (`.github/workflows/ci.yml`, job `bench`) runs this same gate against the
 committed baseline with `--no-time`, since a shared runner's clock is not
-comparable but its deterministic numbers are. The criterion targets run once
-each (`--test`) there to catch a bench that stopped working.
+comparable but its deterministic numbers are.
 
 ## Corpus
 
 `fixtures/*.html`, one document per feature area. Each is a few pages long so
-every stage has measurable work. Two flags in `support/mod.rs` describe each
-fixture: `streaming` (no `<body>` decorations or trailing
-`<style>`, so it can run in streaming mode) and `local_assets` (reads images,
-CSS, or fonts from disk, so it cannot be posted to the HTTP server).
+every stage has measurable work. The `streaming` flag in `support/mod.rs`
+marks the fixtures with no `<body>` decorations or trailing `<style>`, which
+can run in streaming mode.
 
 | Fixture | Covers |
 |---|---|
@@ -119,8 +99,9 @@ CSS, or fonts from disk, so it cannot be posted to the HTTP server).
 
 ## Investigating a regression
 
-The benches tell you *that* something got slower and in which stage. To see
-*why*, the examples under `core/examples` are the next step:
+The gate tells you *that* something got slower or bigger, and in which case.
+To see *why*, the examples under `core/examples` are the next step:
 `phase_bench` prints the time and RSS of each stage for a synthetic document,
-`heap_profile` attributes heap usage to call sites with `dhat`, and
-`compare_engines` puts the numbers side by side with wkhtmltopdf and Chrome.
+and `compare_engines` puts the numbers side by side with wkhtmltopdf and
+Chrome. For heap usage by call site, run the release CLI under an external
+heap profiler such as heaptrack.

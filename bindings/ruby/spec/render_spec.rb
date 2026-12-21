@@ -112,6 +112,14 @@ RSpec.describe "Sghtmltopdf.render" do
         .not_to eq(normalize(Sghtmltopdf.render(html)))
     end
 
+    # The global options come first in argv, and the last of the two flags wins.
+    it "lets a call-time disable_smart_shrinking turn off a global enable_smart_shrinking" do
+      plain = normalize(Sghtmltopdf.render(html))
+      Sghtmltopdf.configure { |c| c.enable_smart_shrinking = true }
+      expect(normalize(Sghtmltopdf.render(html))).not_to eq(plain)
+      expect(normalize(Sghtmltopdf.render(html, disable_smart_shrinking: true))).to eq(plain)
+    end
+
     # `allow` is an alias of `allow_path`. If both keys were carried around
     # separately, a default under one and a call-site value under the other
     # would not override each other in the merge, and both would reach argv
@@ -194,6 +202,7 @@ RSpec.describe "matching the CLI's output" do
     ["metadata", ["--title", "請求書", "--author", "わか"], {title: "請求書", author: "わか"}],
     ["no compression", ["--no-pdf-compression"], {no_pdf_compression: true}],
     ["tagged", ["--tagged"], {tagged: true}],
+    ["smart shrinking", ["--enable-smart-shrinking"], {enable_smart_shrinking: true}],
   ].each do |name, cli_args, gem_options|
     it "produces the same PDF as the CLI with #{name}" do
       html = "<html><head><title>t</title></head><body><h1>見出し</h1><p>本文です。</p></body></html>"

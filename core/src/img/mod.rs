@@ -6,6 +6,8 @@ mod fetch;
 mod resolve;
 mod svg_inline;
 
+pub(crate) use resolve::percent_decode;
+
 pub use attrs::{read_img_attrs, ImgAttrs};
 pub use cache::DocumentImageCache;
 pub use fetch::{FetchError, ImageFetcher};

@@ -1666,6 +1666,74 @@ fn toc_adds_pages_and_links_to_every_heading() {
     assert!(count_occurrences(&with, b"/Dests") > 0);
 }
 
+/// Each entry of the table of contents links to its heading (#202): the link's `/Dest` is a
+/// name `/Dests` defines, made from the heading's `id` (or `__sgtoc_N`) as for any `#id`
+/// link, and it points at the page the heading is on.
+#[test]
+fn every_toc_link_names_the_destination_of_its_heading() {
+    let html = r#"<html><head><meta charset="utf-8"></head><body>
+        <h1 id="sec1">With an id</h1>
+        <h2 style="break-before: page">Without an id</h2>
+        <h1 style="break-before: page" id="sec 3">A space in the id</h1>
+        <h1 style="break-before: page" id="はじめに">A non-ASCII id</h1>
+        <h1 style="break-before: page" id="q&amp;&quot;&lt;x">Markup characters in the id</h1>
+        <h1 style="break-before: page" id="sec_3">Like the id with a space</h1>
+        <h1 style="break-before: page" id="おわりに">As long as the other non-ASCII id</h1>
+    </body></html>"#;
+    // A byte that a PDF name can't hold as it is (whitespace, a delimiter, `#`, or outside
+    // `!`..`~`) is written as `#xx` (ISO 32000-1, 7.3.5), so ids that differ stay apart (#207).
+    let expected = [
+        "a_sec1",
+        "a___sgtoc_1",
+        "a_sec#203",
+        "a_#E3#81#AF#E3#81#98#E3#82#81#E3#81#AB",
+        "a_q&\"#3Cx",
+        "a_sec_3",
+        "a_#E3#81#8A#E3#82#8F#E3#82#8A#E3#81#AB",
+    ];
+
+    for (mode, name) in [
+        (None, "toc-dests-batch"),
+        (Some("--streaming"), "toc-dests-streaming"),
+    ] {
+        let mut args = vec!["--toc", "--no-pdf-compression"];
+        args.extend(mode);
+        let bytes = run_cli_with(html, &args, name);
+        let text = String::from_utf8_lossy(&bytes);
+
+        // The document has no links of its own, so these are the TOC's.
+        let links: Vec<&str> = text
+            .split("/Dest /")
+            .skip(1)
+            .map(|rest| {
+                rest.split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(links, expected, "{name}");
+
+        // The page objects in reading order: the TOC's, then one for each heading.
+        let kids = text.split("/Kids [").nth(1).unwrap();
+        let pages: Vec<&str> = kids
+            .split(']')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .step_by(3)
+            .collect();
+        assert_eq!(pages.len(), 1 + expected.len(), "{name}");
+
+        assert!(text.contains("/Dests"), "{name}");
+        for (link, page) in links.iter().zip(&pages[1..]) {
+            assert!(
+                text.contains(&format!("/{link} [{page} 0 R /XYZ")),
+                "{name}: /Dests must send /{link} to its heading's page"
+            );
+        }
+    }
+}
+
 #[test]
 fn disable_toc_links_drops_the_link_annotations() {
     let bytes = run_cli_with(
@@ -1744,6 +1812,36 @@ fn a_cover_renders_its_own_content() {
         text_ops(&with) > text_ops(&plain),
         "the cover's own text must be drawn"
     );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The cover's pages were written with an empty style map, so they drew only their text.
+#[test]
+fn a_cover_draws_its_backgrounds_and_borders() {
+    let dir = std::env::temp_dir().join(format!("sghtmltopdf-e2e-cover3-{}", std::process::id()));
+    let cover = write_temp_html(
+        &dir,
+        "cover.html",
+        r#"<html><head><style>
+            div { height: 20px; background: rgb(0, 0, 255); border: 2px solid rgb(255, 0, 0); }
+        </style></head><body><div></div></body></html>"#,
+    );
+
+    for (mode, name) in [
+        (None, "cover-decoration"),
+        (Some("--streaming"), "cover-decoration-streaming"),
+    ] {
+        let mut args = vec!["--no-pdf-compression", "--cover", cover.to_str().unwrap()];
+        args.extend(mode);
+        let bytes = run_cli_with(TOC_DOC_HTML, &args, name);
+        for (fill, what) in [(&b"0 0 1 rg"[..], "background"), (b"1 0 0 rg", "border")] {
+            assert!(
+                count_occurrences(&bytes, fill) > 0,
+                "{name}: the cover's {what} must be drawn"
+            );
+        }
+    }
 
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -1933,6 +2031,70 @@ fn a_supported_option_is_not_mistaken_for_an_unsupported_one() {
     // `--toc` is supported. This confirms the unsupported list does not catch it by mistake.
     let bytes = run_cli_with(PLAIN_HTML, &["--toc"], "not-unsupported");
     assert!(bytes.starts_with(b"%PDF-"));
+}
+
+#[test]
+fn disable_smart_shrinking_is_accepted_and_changes_nothing() {
+    // wkhtmltopdf and wicked_pdf setups often pass it. Nothing is shrunk unless
+    // --enable-smart-shrinking is given, so there is nothing for it to switch off.
+    let default = run_cli_with(
+        PLAIN_HTML,
+        &["--creation-date", "2026-01-02T03:04:05Z"],
+        "smart-shrinking-default",
+    );
+    let disabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--disable-smart-shrinking",
+        ],
+        "smart-shrinking-disabled",
+    );
+    assert_eq!(default, disabled);
+}
+
+#[test]
+fn the_last_of_enable_and_disable_smart_shrinking_wins() {
+    // As in wkhtmltopdf. The Ruby gem passes a global option before a per-call one, so a
+    // per-call `disable_smart_shrinking: true` turns off a global `enable_smart_shrinking`.
+    let enabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--enable-smart-shrinking",
+        ],
+        "smart-shrinking-enabled",
+    );
+    let enabled_then_disabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--enable-smart-shrinking",
+            "--disable-smart-shrinking",
+        ],
+        "smart-shrinking-enabled-then-disabled",
+    );
+    let disabled_then_enabled = run_cli_with(
+        PLAIN_HTML,
+        &[
+            "--creation-date",
+            "2026-01-02T03:04:05Z",
+            "--disable-smart-shrinking",
+            "--enable-smart-shrinking",
+        ],
+        "smart-shrinking-disabled-then-enabled",
+    );
+    let default = run_cli_with(
+        PLAIN_HTML,
+        &["--creation-date", "2026-01-02T03:04:05Z"],
+        "smart-shrinking-none",
+    );
+    assert_ne!(enabled, default);
+    assert_eq!(enabled_then_disabled, default);
+    assert_eq!(disabled_then_enabled, enabled);
 }
 
 // ---------------------------------------------------------------------------

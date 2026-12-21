@@ -49,47 +49,32 @@ different OS and architecture.
 So a CI failure means the same thing as a local one, and the fix is the same:
 re-record the baseline if the change was intentional, and commit it.
 
-The three criterion targets run once each (`--test`) in the same job. That
-only checks they still work; their timings are ignored.
-
 ## Finding out where the time went
 
-The three criterion targets measure wall-clock time statistically and print
-the change against the previous run:
+`metrics` tells you which case moved. Narrow it down with `--filter` and
+compare two revisions with `--json`, as described in `core/benches/README.md`:
 
 ```sh
-cargo bench -p sghtmltopdf --bench phases      # each pipeline stage, per fixture
-cargo bench -p sghtmltopdf --bench end_to_end  # Engine API, CLI binary, HTTP server
-cargo bench -p sghtmltopdf --bench scale       # 1k to 60k elements, batch and streaming
+cargo bench -p sghtmltopdf --bench metrics -- --filter scale/paragraphs --runs 5 --no-fail
 ```
 
-A full run of all three takes around ten minutes. Narrow it down with a
-regex on the benchmark name:
+To see which stage of the pipeline the time goes to, `phase_bench` prints
+the time and RSS of parsing, styles, box tree, layout, pagination and PDF
+encoding for a synthetic document:
 
 ```sh
-cargo bench -p sghtmltopdf --bench phases -- 'phase/table_pagination/'
-cargo bench -p sghtmltopdf --bench phases -- '/layout$'
-cargo bench -p sghtmltopdf --bench end_to_end -- '^cli/'
+cargo run --release --example phase_bench 20000
 ```
 
-To compare a branch against `main` rather than against your last run:
-
-```sh
-git switch main
-cargo bench -p sghtmltopdf -- --save-baseline main
-git switch my-branch
-cargo bench -p sghtmltopdf -- --baseline main
-```
-
-HTML reports with plots are written to `target/criterion/report/index.html`.
+For heap usage by call site, run the release CLI under an external heap
+profiler such as heaptrack (`heaptrack target/release/sghtmltopdf -o out.pdf in.html`).
 
 ## Adding a fixture
 
 Put an HTML file in `core/benches/fixtures/` and add one line to `FIXTURES`
 in `core/benches/support/mod.rs`. Mark it `streaming: false` if it uses
 `counter(pages)`, `<body>` backgrounds or borders, or a `<style>` after
-`<body>`, and `local_assets: true` if it reads images, CSS or fonts from
-disk. Then run `--save-baseline` so the new case has a reference.
+`<body>`. Then run `--save-baseline` so the new case has a reference.
 
 ## More
 

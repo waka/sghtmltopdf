@@ -113,6 +113,17 @@ That is enough for a precompiled production app; in development the digested `/a
 <%= sghtmltopdf_image_tag "logo.png" %>
 ```
 
+A stylesheet the helper cannot find is left out of the PDF and reported as a warning in the Rails log, so check the log when a PDF comes out unstyled.
+To raise `Sghtmltopdf::MissingStylesheetError` instead, so that a broken lookup fails CI or reaches your error tracker, turn on strict mode — globally, or per call with `strict: true`:
+
+```ruby
+Sghtmltopdf.configure { |c| c.raise_on_missing_stylesheet = !Rails.env.development? }
+```
+
+```erb
+<%= sghtmltopdf_stylesheet_link_tag "pdf", strict: true %>
+```
+
 `sghtmltopdf_stylesheet_link_tag` does not copy the CSS verbatim: it points every `url()` at a file the engine can read and splices in every `@import`.
 With Sprockets, it uses the compiled CSS, so SCSS imports, variables and nesting are resolved by the application's Sass processor before embedding.
 The asset pipeline rewrites `url()` through `asset_path` while precompiling, which turns a `@font-face` source into a digested `/assets/…` path, or into an absolute URL once `asset_host` is set — neither can be fetched while rendering, and a `@font-face` that fails to load falls back to the engine default rather than to the next `font-family`.

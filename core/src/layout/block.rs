@@ -1450,7 +1450,8 @@ pub(crate) fn resolve_border(style: &ComputedStyle) -> EdgeSizes {
 
 /// The used height: the value chosen in the order "explicit `height`, then derived from
 /// `aspect-ratio`, then `auto_height` (the height derived from the content)", clamped by
-/// `min-height`/`max-height`.
+/// `min-height`/`max-height`. A table cell is never shorter than `auto_height`: its `height`
+/// is a minimum (CSS 2.1 section 17.5.3).
 pub(crate) fn resolve_used_height(
     style: &ComputedStyle,
     padding: &EdgeSizes,
@@ -1463,7 +1464,12 @@ pub(crate) fn resolve_used_height(
     let height = resolve_height(style, padding_tb, border_tb)
         .or_else(|| aspect_ratio_height(style, padding, border, content_width))
         .unwrap_or(auto_height);
-    clamp_used_height(style, padding_tb, border_tb, height)
+    let used = clamp_used_height(style, padding_tb, border_tb, height);
+    if style.display == Display::TableCell {
+        used.max(auto_height)
+    } else {
+        used
+    }
 }
 
 /// The content height derived from `aspect-ratio`. `None` if there is no ratio. The box the

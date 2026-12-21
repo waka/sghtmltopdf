@@ -332,6 +332,14 @@ impl Tagger {
         }
     }
 
+    /// Tag the pages drawn from now on by the `roles` of another document. A `NodeId` only
+    /// means something within its own document, so the elements of the one before are
+    /// forgotten as targets: they stay in the tree, and new ones are made for these.
+    pub(super) fn begin_document(&mut self, roles: HashMap<NodeId, TagRole>) {
+        self.roles = roles;
+        self.by_node.clear();
+    }
+
     fn new_stream(&mut self, page: Ref, stm: Option<Ref>) -> usize {
         let key = self.entries.len() as i32;
         let index = self.streams.len();

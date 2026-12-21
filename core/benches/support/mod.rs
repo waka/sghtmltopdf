@@ -1,10 +1,8 @@
 //! Shared harness for the benchmark suite (`core/benches/*.rs`).
 //!
-//! Everything that more than one bench binary needs lives here: the fixture
-//! corpus manifest, the bundled font set, engine construction, the individual
-//! pipeline stages, synthetic document generators for the scale series, and
-//! the deterministic counters (allocations, peak RSS, page count) used by
-//! `metrics.rs`.
+//! The fixture corpus manifest, the bundled font set, engine construction,
+//! synthetic document generators for the scale series, and the deterministic
+//! counters (allocations, peak RSS, page count) used by `metrics.rs`.
 //!
 //! Fonts are always the ones bundled under `tests/fonts`, and every case turns
 //! the engine's system font search off, so a run never depends on what is
@@ -12,20 +10,11 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use sghtmltopdf::engine::{Engine, EngineOptions, FontSpec, GenericFamily, Mode};
-use sghtmltopdf::fonts::{load_font_faces, Font, FontCollection, SystemFonts};
-use sghtmltopdf::html::{self, Dom, NodeId};
-use sghtmltopdf::img::{DocumentImageCache, ImageFetcher};
-use sghtmltopdf::layout::PageSettings;
 use sghtmltopdf::sink::MemorySink;
-use sghtmltopdf::style::{
-    compute_styles, extract_author_stylesheet, user_agent_stylesheet, ComputedStyle, Stylesheet,
-};
 
 pub const MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -84,7 +73,7 @@ fn font_spec(file: &str, index: u32) -> FontSpec {
 }
 
 /// Arguments equivalent to [`EXPLICIT_FONTS`] and [`GENERIC_FONTS`] for the
-/// CLI and the HTTP server.
+/// CLI.
 pub fn cli_font_args() -> Vec<String> {
     let mut args = vec!["--disable-system-fonts".to_string()];
     for font in EXPLICIT_FONTS {
@@ -107,36 +96,6 @@ pub fn cli_font_args() -> Vec<String> {
     args
 }
 
-/// The same font set as a [`FontCollection`], for benches that call the
-/// pipeline stages directly instead of going through the engine.
-/// `@font-face` rules from `author` are loaded the way the engine does it.
-pub fn font_collection(author: &Stylesheet) -> FontCollection {
-    let fonts = EXPLICIT_FONTS
-        .iter()
-        .map(|f| Font::load_indexed(fonts_dir().join(f.file), f.index).expect("bundled font"))
-        .collect();
-    let mut collection = FontCollection::new(fonts);
-    for (family, file) in GENERIC_FONTS {
-        let font = Font::load(fonts_dir().join(file)).expect("bundled font");
-        collection.push_font_face(family.css_name().to_string(), None, None, Vec::new(), font);
-    }
-    if !author.font_faces.is_empty() {
-        let fetcher = ImageFetcher::new(fixtures_dir(), false);
-        // Same reason as `disable_system_fonts` in `engine_options`.
-        let system = SystemFonts::none();
-        for loaded in load_font_faces(&author.font_faces, &fetcher, &system) {
-            collection.push_font_face(
-                loaded.family,
-                Some(loaded.weight),
-                Some(loaded.style),
-                loaded.unicode_range,
-                loaded.font,
-            );
-        }
-    }
-    collection
-}
-
 // ---------------------------------------------------------------------------
 // Fixture corpus
 // ---------------------------------------------------------------------------
@@ -148,9 +107,6 @@ pub struct Fixture {
     /// Can be rendered in `Mode::Streaming` without hitting a hard error
     /// (`<body>` decorations, trailing `<style>`, ...).
     pub streaming: bool,
-    /// Loads images, stylesheets or fonts from disk. Such fixtures cannot be
-    /// posted to the HTTP server, which disables local file access.
-    pub local_assets: bool,
 }
 
 impl Fixture {
@@ -164,34 +120,33 @@ impl Fixture {
 }
 
 macro_rules! fixture {
-    ($name:literal, streaming: $s:literal, local_assets: $l:literal) => {
+    ($name:literal, streaming: $s:literal) => {
         Fixture {
             name: $name,
             file: concat!($name, ".html"),
             streaming: $s,
-            local_assets: $l,
         }
     };
 }
 
 /// The corpus. One document per feature area, plus three realistic ones.
 pub const FIXTURES: &[Fixture] = &[
-    fixture!("text_inline", streaming: true, local_assets: false),
-    fixture!("text_cjk", streaming: true, local_assets: false),
-    fixture!("block_layout", streaming: true, local_assets: false),
-    fixture!("flexbox", streaming: true, local_assets: false),
-    fixture!("grid", streaming: true, local_assets: false),
-    fixture!("table_basic", streaming: true, local_assets: false),
-    fixture!("table_pagination", streaming: true, local_assets: false),
-    fixture!("paged_media", streaming: true, local_assets: false),
-    fixture!("paged_media_total", streaming: false, local_assets: false),
-    fixture!("generated_content", streaming: true, local_assets: false),
-    fixture!("style_engine", streaming: true, local_assets: false),
-    fixture!("images", streaming: true, local_assets: true),
-    fixture!("fonts", streaming: true, local_assets: true),
-    fixture!("real_receipt", streaming: false, local_assets: true),
-    fixture!("real_invoice", streaming: true, local_assets: false),
-    fixture!("real_report", streaming: true, local_assets: true),
+    fixture!("text_inline", streaming: true),
+    fixture!("text_cjk", streaming: true),
+    fixture!("block_layout", streaming: true),
+    fixture!("flexbox", streaming: true),
+    fixture!("grid", streaming: true),
+    fixture!("table_basic", streaming: true),
+    fixture!("table_pagination", streaming: true),
+    fixture!("paged_media", streaming: true),
+    fixture!("paged_media_total", streaming: false),
+    fixture!("generated_content", streaming: true),
+    fixture!("style_engine", streaming: true),
+    fixture!("images", streaming: true),
+    fixture!("fonts", streaming: true),
+    fixture!("real_receipt", streaming: false),
+    fixture!("real_invoice", streaming: true),
+    fixture!("real_report", streaming: true),
 ];
 
 pub fn fixture(name: &str) -> &'static Fixture {
@@ -234,45 +189,6 @@ pub fn render(html: &[u8], mode: Mode) -> Vec<u8> {
         engine.feed(chunk).unwrap_or_else(|e| panic!("feed: {e}"));
     }
     engine.finish().unwrap_or_else(|e| panic!("finish: {e}"))
-}
-
-// ---------------------------------------------------------------------------
-// Pipeline stages (for the per-phase benches)
-// ---------------------------------------------------------------------------
-
-/// Parses the `<style>`/`<link rel=stylesheet>` sources of `dom` into one
-/// author stylesheet, resolving local `<link>`s relative to the fixtures dir.
-pub fn author_stylesheet(dom: &Dom) -> Stylesheet {
-    let fetcher = ImageFetcher::new(fixtures_dir(), false);
-    extract_author_stylesheet(dom, &fetcher, &DocumentImageCache::new())
-}
-
-pub type Styles = HashMap<NodeId, Rc<ComputedStyle>>;
-
-/// The inputs every stage after parsing needs, computed once up front.
-pub struct Prepared {
-    pub dom: Dom,
-    pub ua: Stylesheet,
-    pub author: Stylesheet,
-    pub styles: Styles,
-    pub fonts: FontCollection,
-    pub settings: PageSettings,
-}
-
-pub fn prepare(html: &[u8]) -> Prepared {
-    let dom = html::parse(html);
-    let ua = user_agent_stylesheet();
-    let author = author_stylesheet(&dom);
-    let styles = compute_styles(&dom, &ua, &author);
-    let fonts = font_collection(&author);
-    Prepared {
-        dom,
-        ua,
-        author,
-        styles,
-        fonts,
-        settings: PageSettings::default(),
-    }
 }
 
 // ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ sghtmltopdf big.html -o big.pdf --streaming
 |---|---|
 | `<html>`/`<body>`自身の背景色・枠線 | 複数ページにまたがる装飾の再現が必要になる |
 | `<body>`より後の`<style>` / `<link rel="stylesheet">` | 既に書き出したページへ遡って適用できない |
+| `--enable-smart-shrinking` | 文書全体の幅を測ってから組み直すため、ページを書き出しながらでは使えない |
 
 ## 警告のうえ続行するもの
 

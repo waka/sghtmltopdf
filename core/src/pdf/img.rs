@@ -402,9 +402,9 @@ fn split_interleaved_alpha(buf: &[u8], stride: usize) -> (Vec<u8>, Vec<u8>) {
 // elements), while Ref allocation and writing stay at the existing point, as for fonts.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use pdf_writer::{Chunk, Ref};
 
@@ -559,6 +559,8 @@ pub struct ImageIds {
     /// This is also what goes into the page's `/Resources /XObject` dictionary.
     pub root: Ref,
     kind: ImageIdsKind,
+    /// The image the `Ref`s are for. See [`ids_for_image`].
+    _source: Weak<PreparedImage>,
 }
 
 #[derive(Debug, Clone)]
@@ -583,57 +585,66 @@ enum ImageIdsKind {
 /// (it only registers; the caller writes the XObject with
 /// [`embed_image`]/[`embed_image_streaming_chunks`]).
 ///
-/// `image_ids` is a document-wide map keyed on `Rc::as_ptr` (the identity of the decode
+/// `image_ids` is a map for the whole PDF, keyed on `Rc::as_ptr` (the identity of the decode
 /// result, assuming `ImageAssetCache` returns the same `Rc` for the same `src`). If it is
 /// already registered, that Ref is returned and no new one is allocated
 /// (so the same image is never written to the PDF twice).
 ///
+/// The images of one document can be freed while the PDF is still being written (#173), and
+/// an address alone could then be given to another image. Every entry of `image_ids` and of
+/// `failed` therefore holds a [`Weak`] to its image: it lets the decoded data go, but keeps
+/// the address from being used again.
+///
 /// Returns `None` when an SVG's `Ref` renumbering failed (that image is then not drawn).
-/// `failed` is the set recording those failures, used to **keep the warning to one even when
+/// `failed` is the table recording those failures, used to **keep the warning to one even when
 /// the same SVG is used many times** (a raster image fails at the decode stage before
 /// reaching here and is not covered).
 pub fn ids_for_image<'a>(
     alloc: &mut RefAllocator,
     image_ids: &'a mut HashMap<usize, ImageIds>,
-    failed: &mut HashSet<usize>,
+    failed: &mut HashMap<usize, Weak<PreparedImage>>,
     image: &Rc<PreparedImage>,
 ) -> Option<(&'a mut ImageIds, bool)> {
     let key = Rc::as_ptr(image) as usize;
-    if failed.contains(&key) {
+    if failed.contains_key(&key) {
         return None;
     }
     let is_new = !image_ids.contains_key(&key);
     if is_new {
-        let ids = match &image.content {
+        let (root, kind) = match &image.content {
             PreparedContent::Raster { alpha, .. } => {
                 // Allocate the colour data before the alpha (`/SMask`) so `root` stays stable
                 // (the order itself carries no meaning).
                 let root = alloc.next();
-                ImageIds {
-                    root,
-                    kind: ImageIdsKind::Raster {
-                        alpha: alpha.as_ref().map(|_| alloc.next()),
-                    },
-                }
+                let alpha = alpha.as_ref().map(|_| alloc.next());
+                (root, ImageIdsKind::Raster { alpha })
             }
             #[cfg(feature = "svg")]
             PreparedContent::Vector(graphic) => {
                 match super::svg::renumber_into_document(graphic, alloc) {
-                    Ok(renumbered) => ImageIds {
-                        root: renumbered.root,
-                        kind: ImageIdsKind::Vector {
+                    Ok(renumbered) => (
+                        renumbered.root,
+                        ImageIdsKind::Vector {
                             graphic: Some(Box::new(renumbered)),
                         },
-                    },
+                    ),
                     Err(e) => {
                         eprintln!("warning: {e}");
-                        failed.insert(key);
+                        failed.insert(key, Rc::downgrade(image));
                         return None;
                     }
                 }
             }
         };
-        image_ids.insert(key, ids);
+        let _source = Rc::downgrade(image);
+        image_ids.insert(
+            key,
+            ImageIds {
+                root,
+                kind,
+                _source,
+            },
+        );
     }
     Some((image_ids.get_mut(&key)?, is_new))
 }
@@ -870,6 +881,7 @@ pub fn image_resource_name(root_ref: Ref) -> String {
 mod tests {
     use super::*;
     use flate2::read::ZlibDecoder;
+    use std::collections::HashSet;
     use std::io::Read;
 
     const JPEG_PATH: &str = concat!(
@@ -928,6 +940,66 @@ mod tests {
             "passthrough must not re-encode the JPEG bytes"
         );
         assert_eq!(color.data, bytes);
+    }
+
+    #[test]
+    fn a_new_image_is_not_taken_for_one_that_was_freed() {
+        // #173: a document's images are freed before the next document is read, so a later
+        // image can be allocated at the address of an earlier one. Each is still an image of
+        // its own, with its own XObject.
+        let mut alloc = RefAllocator::default();
+        let mut image_ids = HashMap::new();
+        let mut failed = Default::default();
+        let mut roots = HashSet::new();
+        for index in 0..100 {
+            let image = Rc::new(PreparedImage {
+                width: 1.0,
+                height: 1.0,
+                content: PreparedContent::Raster {
+                    color: ImagePlane {
+                        data: vec![index],
+                        filter: Filter::FlateDecode,
+                        color_space: PlaneColorSpace::Gray,
+                        bits_per_component: 8,
+                    },
+                    alpha: None,
+                },
+            });
+
+            let (ids, is_new) =
+                ids_for_image(&mut alloc, &mut image_ids, &mut failed, &image).unwrap();
+
+            assert!(is_new, "image {index} was taken for an earlier one");
+            assert!(roots.insert(ids.root), "image {index} shares an XObject");
+        }
+    }
+
+    #[cfg(feature = "svg")]
+    #[test]
+    fn a_new_image_is_not_taken_for_an_svg_that_failed_and_was_freed() {
+        // As above, for the record of the SVGs that could not be embedded: it must not make a
+        // later image at the same address disappear.
+        let mut alloc = RefAllocator::default();
+        let mut image_ids = HashMap::new();
+        let mut failed = Default::default();
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+        for index in 0..100 {
+            let image = Rc::new(decode_image(svg, &SvgFontDb::empty()).unwrap());
+            // An SVG can only be renumbered once, so doing it first makes embedding it fail.
+            let PreparedContent::Vector(graphic) = &image.content else {
+                panic!("an SVG decodes to a vector graphic");
+            };
+            super::super::svg::renumber_into_document(graphic, &mut RefAllocator::default())
+                .unwrap();
+            assert!(ids_for_image(&mut alloc, &mut image_ids, &mut failed, &image).is_none());
+            drop(image);
+
+            let next = Rc::new(decode_image(svg, &SvgFontDb::empty()).unwrap());
+            assert!(
+                ids_for_image(&mut alloc, &mut image_ids, &mut failed, &next).is_some(),
+                "image {index} was taken for the one that failed"
+            );
+        }
     }
 
     #[test]

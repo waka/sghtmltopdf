@@ -49,7 +49,7 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect as PdfRect, Ref, TextStr};
 use super::outline::{collect_bookmark_positions, write_outline, Bookmark, OutlineEntry};
 use crate::fonts::{Font, FontCollection};
 use crate::html::NodeId;
-use crate::img::resolve_against_base_href;
+use crate::img::{percent_decode, resolve_against_base_href};
 use crate::layout::{
     resolve_border, shape_standalone_line, EdgeSizes, EmphasisMark, FragmentPosition, LaidOutBox,
     LaidOutContent, LaidOutTable, LaidOutTableRow, Layout, LineBox, Page, PageSettings, Rect,
@@ -385,7 +385,7 @@ pub fn encode_pdf_with_options(
     // first appearance" per page is enough.
     let mut image_ids: HashMap<usize, ImageIds> = HashMap::new();
     // A record so an SVG whose renumbering failed is warned about only once per document.
-    let mut failed_svg_ids: HashSet<usize> = HashSet::new();
+    let mut failed_svg_ids = HashMap::new();
     let mut page_ids = Vec::with_capacity(pages.len());
     // Named destinations (`/Dests`) are resolved once every page has been written.
     let mut destinations: Vec<(String, Ref, f32, f32)> = Vec::new();
@@ -551,10 +551,13 @@ pub fn encode_pdf_with_options(
 
     // Write the annotations themselves. An internal anchor only references a named
     // destination, so which page the target is on (a forward reference or not) does not matter.
+    let anchors: HashSet<&str> = links.anchor_names.values().map(String::as_str).collect();
     for (id, area) in &link_annotations {
         write_link_annotation(
             pdf.annotation(*id),
             area,
+            DestinationScope::FIRST,
+            |id| anchors.contains(anchor_destination_name(id).as_str()),
             links.annotation_base_href(),
             output.scale,
             None,
@@ -625,10 +628,14 @@ fn with_file_identifier(mut bytes: Vec<u8>) -> Vec<u8> {
 }
 
 /// Write one `/Link` annotation. An internal anchor (`#id`) writes a named destination
-/// (`/Dest`), and an external link a `/URI` action.
+/// (`/Dest`) in `scope`, the scope of the document the link is in, and an external link a
+/// `/URI` action. `is_anchor` tells whether an element has an `id` (see
+/// [`link_destination_name`]).
 pub(super) fn write_link_annotation(
     mut annotation: pdf_writer::writers::Annotation<'_>,
     area: &LinkArea,
+    scope: DestinationScope,
+    is_anchor: impl Fn(&str) -> bool,
     base_href: Option<&str>,
     scale: f32,
     struct_parent: Option<i32>,
@@ -653,7 +660,7 @@ pub(super) fn write_link_annotation(
         // target does not exist, the name never appears in `/Dests` and a viewer simply does
         // nothing on a click.
         Some(id) => {
-            let name = anchor_destination_name(id);
+            let name = link_destination_name(scope, id, is_anchor);
             annotation.pair(Name(b"Dest"), Name(name.as_bytes()));
         }
         None => {
@@ -668,23 +675,74 @@ pub(super) fn write_link_annotation(
     }
 }
 
-/// Build the name used for the PDF named destination from an anchor's `id`.
-///
-/// Using the `id` value directly as a name object would require escaping spaces, `#` and
-/// delimiters. Only ASCII alphanumerics plus `-`/`_` are kept, everything else is replaced
-/// with `_`, and a prefix is added (a collision merely resolves "destinations of the same
-/// name to the first one" and breaks nothing).
-pub fn anchor_destination_name(id: &str) -> String {
-    let mut name = String::with_capacity(id.len() + 2);
-    name.push_str("a_");
-    for ch in id.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-            name.push(ch);
-        } else {
-            name.push('_');
+/// The name of the destination that a link to `#fragment` asks for in `scope`, following
+/// "the indicated part" of the HTML Standard: that of the element whose `id` is the fragment
+/// as written, and if there is none, that of the element whose `id` is the fragment
+/// percent-decoded and read as UTF-8. `is_anchor` tells whether an element has an `id`.
+/// When neither does, the name is that of the fragment as written.
+fn link_destination_name(
+    scope: DestinationScope,
+    fragment: &str,
+    is_anchor: impl Fn(&str) -> bool,
+) -> String {
+    if fragment.contains('%') && !is_anchor(fragment) {
+        let decoded = percent_decode(fragment);
+        let decoded = String::from_utf8_lossy(&decoded);
+        if is_anchor(&decoded) {
+            return scope.destination_name(&decoded);
         }
     }
-    name
+    scope.destination_name(fragment)
+}
+
+/// Build the name used for the PDF named destination from an anchor's `id`.
+///
+/// The `id` is kept whole after a prefix, so ids that differ have names that differ (#207).
+/// Writing the name object escapes what PDF syntax cannot hold (spaces, `#`, delimiters and
+/// non-ASCII bytes) as `#xx`; `pdf_writer::Name` does that.
+pub fn anchor_destination_name(id: &str) -> String {
+    DestinationScope::FIRST.destination_name(id)
+}
+
+/// The namespace of the named destinations of one document in a PDF (#173).
+///
+/// Element ids repeat between documents, and so would the destination names made from them.
+/// Each document gets a scope, and its destinations and the `#id` links inside it are named
+/// within it, so a link stays in its own document. The first scope names a destination
+/// `a_<id>`, as a PDF of a single document always did; scope `n` names it `a<n>_<id>`. A
+/// scope's prefix (`a_`, `a1_`, `a2_`...) is never the start of another scope's, so names
+/// from different scopes never collide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct DestinationScope(u32);
+
+impl DestinationScope {
+    /// The scope of the first document, and of a PDF of one document.
+    pub(crate) const FIRST: Self = Self(0);
+
+    /// The scope of the document at `index` (0-based) among the documents of a PDF.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the documents after the first get theirs once a PDF can have several (#173)"
+        )
+    )]
+    pub(crate) fn new(index: u32) -> Self {
+        Self(index)
+    }
+
+    /// The name of the destination of the element with this `id` in this scope. See
+    /// [`anchor_destination_name`] for how `id` is made into a name.
+    pub(crate) fn destination_name(self, id: &str) -> String {
+        let mut name = String::with_capacity(id.len() + 4);
+        name.push('a');
+        if self != Self::FIRST {
+            name.push_str(&self.0.to_string());
+        }
+        name.push('_');
+        name.push_str(id);
+        name
+    }
 }
 
 /// Take the result of [`crate::layout::paginate_document`] all the way through to writing it to `sink`.
@@ -2871,6 +2929,10 @@ type CornerRadiusPx = (f32, f32);
 /// fragments pagination produced ([`FragmentPosition`]). On a continuing fragment
 /// (`Middle`, the top of a `Last`, the bottom of a `First`), the radius of any corner
 /// touching that edge is set to 0, so an edge that has no border is not rounded.
+///
+/// A percentage radius resolves against the border box, and radii too large for it are
+/// scaled down together ([`fit_radii`]), so `50%` draws a circle or ellipse and
+/// `border-radius: 9999px` draws a pill on any box.
 fn effective_radii(
     layout: &Layout,
     style: &ComputedStyle,
@@ -2888,29 +2950,60 @@ fn effective_radii(
         layout.fragment,
         FragmentPosition::Whole | FragmentPosition::Last
     );
-    let px = |r: CornerRadius| (r.horizontal.0, r.vertical.0);
+    let border_box = layout.border_box();
+    let px = |r: CornerRadius| r.resolve_px(border_box.width, border_box.height);
+    let radii = fit_radii(
+        (
+            px(style.border_top_left_radius),
+            px(style.border_top_right_radius),
+            px(style.border_bottom_right_radius),
+            px(style.border_bottom_left_radius),
+        ),
+        border_box.width,
+        border_box.height,
+    );
+    let keep = |keep: bool, radius: CornerRadiusPx| if keep { radius } else { (0.0, 0.0) };
     (
-        if apply_top {
-            px(style.border_top_left_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_top {
-            px(style.border_top_right_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_bottom {
-            px(style.border_bottom_right_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_bottom {
-            px(style.border_bottom_left_radius)
-        } else {
-            (0.0, 0.0)
-        },
+        keep(apply_top, radii.0),
+        keep(apply_top, radii.1),
+        keep(apply_bottom, radii.2),
+        keep(apply_bottom, radii.3),
     )
+}
+
+/// Scale every radius by one factor so that no two adjacent corners overlap along a side
+/// (CSS Backgrounds 3, 5.5): the factor is the smallest of side / sum of the two radii on
+/// it, capped at 1. Negative radii count as 0. Clamping each radius to half its side on its
+/// own would draw a pill (`9999px` on a wide, short box) as an ellipse.
+fn fit_radii(
+    (tl, tr, br, bl): (
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+    ),
+    width: f32,
+    height: f32,
+) -> (
+    CornerRadiusPx,
+    CornerRadiusPx,
+    CornerRadiusPx,
+    CornerRadiusPx,
+) {
+    let positive = |(rx, ry): CornerRadiusPx| (rx.max(0.0), ry.max(0.0));
+    let (tl, tr, br, bl) = (positive(tl), positive(tr), positive(br), positive(bl));
+    let factor = [
+        (width, tl.0 + tr.0),
+        (height, tr.1 + br.1),
+        (width, bl.0 + br.0),
+        (height, tl.1 + bl.1),
+    ]
+    .into_iter()
+    .filter(|&(_, sum)| sum > 0.0)
+    .map(|(side, sum)| side.max(0.0) / sum)
+    .fold(1.0_f32, f32::min);
+    let scale = |(rx, ry): CornerRadiusPx| (rx * factor, ry * factor);
+    (scale(tl), scale(tr), scale(br), scale(bl))
 }
 
 /// The number of alpha quantisation steps (21 steps of 0.05).
@@ -5322,6 +5415,7 @@ mod tests {
     use crate::sink::MemorySink;
     use crate::style::BackgroundPosition;
     use crate::style::{compute_styles, parse_stylesheet, user_agent_stylesheet, Stylesheet};
+    use std::collections::HashSet;
 
     const DEJAVU_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
     const CJK_PATH: &str = concat!(
@@ -6004,6 +6098,39 @@ mod tests {
     }
 
     #[test]
+    fn fit_radii_scale_all_corners_together_when_two_overlap() {
+        // A pill: 9999px on an 80 x 24 box becomes 12px on every corner, not an ellipse.
+        let huge = (9999.0, 9999.0);
+        let (tl, tr, br, bl) = fit_radii((huge, huge, huge, huge), 80.0, 24.0);
+        for corner in [tl, tr, br, bl] {
+            assert!((corner.0 - 12.0).abs() < 0.01 && (corner.1 - 12.0).abs() < 0.01);
+        }
+        // Radii that already fit are left alone, even one longer than half its side.
+        let radii = ((90.0, 10.0), (10.0, 10.0), (10.0, 10.0), (90.0, 10.0));
+        assert_eq!(fit_radii(radii, 100.0, 100.0), radii);
+        // Only the side that overflows sets the factor (0.5), and it applies to all corners.
+        let (tl, tr, br, bl) = fit_radii(
+            ((60.0, 8.0), (40.0, 8.0), (4.0, 4.0), (4.0, 4.0)),
+            50.0,
+            100.0,
+        );
+        assert_eq!(
+            [tl, tr, br, bl],
+            [(30.0, 4.0), (20.0, 4.0), (2.0, 2.0), (2.0, 2.0)]
+        );
+        // A negative radius counts as 0.
+        assert_eq!(
+            fit_radii(
+                ((-5.0, -5.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)),
+                10.0,
+                10.0
+            )
+            .0,
+            (0.0, 0.0)
+        );
+    }
+
+    #[test]
     fn spread_radii_grow_a_box_shadow_shape_as_the_spec_describes() {
         let radii = ((0.0, 0.0), (10.0, 10.0), (2.0, 6.0), (8.0, 8.0));
         let (tl, tr, br, bl) = spread_radii(radii, 4.0);
@@ -6245,6 +6372,41 @@ mod tests {
             !text.contains(" re\n"),
             "rounded box should not use a plain rectangle"
         );
+    }
+
+    /// The decompressed content stream of one `.box` styled with `box_css`.
+    fn content_stream_of_box(box_css: &str) -> Vec<u8> {
+        let ua = user_agent_stylesheet();
+        let fonts = test_fonts();
+        let settings = PageSettings::default();
+        let dom = html::parse(br#"<div class="box"></div>"#);
+        let author = parse_stylesheet(&format!(".box {{ {box_css} }}"));
+        let styles = compute_styles(&dom, &ua, &author);
+        let pages = paginate_document(&dom, &styles, &fonts, &settings);
+        decompressed_stream_bytes(&encode_pdf(
+            &pages,
+            &styles,
+            &HashMap::new(),
+            &fonts,
+            &settings,
+        ))
+    }
+
+    #[test]
+    fn percentage_and_infinite_border_radius_draw_curved_paths() {
+        for radius in ["50%", "9999px", "calc(infinity * 1px)"] {
+            let stream = content_stream_of_box(&format!(
+                "width: 80px; height: 24px; background-color: rgb(0, 0, 255); border-radius: {radius};"
+            ));
+            assert!(
+                count_occurrences(&stream, b" c\n") >= 4,
+                "border-radius: {radius} should round the corners"
+            );
+            assert!(
+                !String::from_utf8_lossy(&stream).contains(" re\n"),
+                "border-radius: {radius} should not draw a plain rectangle"
+            );
+        }
     }
 
     /// Paginate a rounded, bordered box three pages tall onto 400x200 pages with no page
@@ -7723,11 +7885,62 @@ mod tests {
     }
 
     #[test]
-    fn destination_names_are_sanitised_for_pdf_names() {
+    fn the_first_scope_names_a_destination_as_a_single_document_always_did() {
+        for id in ["sec1", "sec 1", "日本語", "a-b_c", "__sgtoc_0"] {
+            assert_eq!(
+                DestinationScope::FIRST.destination_name(id),
+                anchor_destination_name(id)
+            );
+        }
         assert_eq!(anchor_destination_name("sec1"), "a_sec1");
-        assert_eq!(anchor_destination_name("sec 1"), "a_sec_1");
-        assert_eq!(anchor_destination_name("日本語"), "a____");
-        assert_eq!(anchor_destination_name("a-b_c"), "a_a-b_c");
+    }
+
+    #[test]
+    fn a_later_scope_puts_its_number_in_the_prefix() {
+        assert_eq!(DestinationScope::new(1).destination_name("sec1"), "a1_sec1");
+        assert_eq!(
+            DestinationScope::new(12).destination_name("sec 1"),
+            "a12_sec 1"
+        );
+    }
+
+    #[test]
+    fn no_two_scopes_name_a_destination_alike() {
+        // Ids that look like the number of a scope, or of a prefix, are the awkward ones.
+        let ids = [
+            "x",
+            "1_x",
+            "11_x",
+            "_x",
+            "",
+            "a",
+            "a_x",
+            "1",
+            "11",
+            "sec 1",
+            "sec_1",
+            "はじめに",
+            "おわりに",
+        ];
+        let mut seen = HashSet::new();
+        for scope in (0..120).map(DestinationScope::new) {
+            for id in ids {
+                let name = scope.destination_name(id);
+                assert!(
+                    seen.insert(name.clone()),
+                    "{name} came out twice (scope {scope:?}, id {id:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_destination_name_keeps_every_character_of_the_id() {
+        // #207: a name that drops characters is shared by ids that differ only in them.
+        // Escaping for the PDF syntax is left to the writing of the name object.
+        for id in ["sec1", "sec 1", "日本語", "a-b_c", "q&\"<x#/%"] {
+            assert_eq!(anchor_destination_name(id), format!("a_{id}"));
+        }
     }
 
     #[test]
