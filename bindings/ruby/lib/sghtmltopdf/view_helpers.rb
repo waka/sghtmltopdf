@@ -33,6 +33,11 @@ module Sghtmltopdf
   #
   # (the counterparts of wicked_pdf's `wicked_pdf_stylesheet_link_tag` and
   # `wicked_pdf_image_tag`).
+  #
+  # Under `show_as_html` the same HTML is read by a browser instead, which
+  # cannot open a file path and resolves a relative one against the page URL.
+  # There the helpers point assets at the URLs the application serves them
+  # from, and embed the ones it does not serve (see [#sghtmltopdf_asset_src]).
   module ViewHelpers
     # Local file path of an asset, or `nil` when it cannot be found.
     #
@@ -45,6 +50,27 @@ module Sghtmltopdf
     # neither gem becomes a dependency (best effort).
     def sghtmltopdf_asset_path(source)
       resolve_sghtmltopdf_asset(source)&.path
+    end
+
+    # What to write in a `url()` or a `src` to reference an asset, for
+    # whoever reads the HTML: a path the engine may read (a `data:` URI when it
+    # may not) for a PDF, and a URL the application serves (a `data:` URI when
+    # it serves none) under `show_as_html`.
+    #
+    #   <div style="background-image: url('<%= sghtmltopdf_asset_src "seal.png" %>')"></div>
+    #
+    # `sghtmltopdf_asset_path` cannot stand in for it: a file path is
+    # meaningless to the browser, and it says nothing about whether the engine
+    # is allowed to read there. `inline: true` forces embedding.
+    #
+    # A source that is not an asset of this application is left to
+    # `asset_path`, as `sghtmltopdf_image_tag` leaves it to `image_tag`.
+    def sghtmltopdf_asset_src(source, inline: false)
+      path = sghtmltopdf_asset_path(source)
+      return asset_path(source) if path.nil?
+      return data_uri(path) if inline
+
+      referenceable_src(path) || data_uri(path)
     end
 
     # Expands the CSS itself into a `<style>`. Takes several sources; any that
@@ -89,6 +115,9 @@ module Sghtmltopdf
     # blocked path would just disappear from the PDF, since a failed asset fetch
     # is ignored by default.
     #
+    # Under `show_as_html` the `src` is the URL the application serves the
+    # file from instead ([#sghtmltopdf_asset_src]).
+    #
     # `inline: true` forces embedding.
     def sghtmltopdf_image_tag(source, options = {})
       options = options.symbolize_keys
@@ -97,7 +126,7 @@ module Sghtmltopdf
       # Not an asset of this application (a remote URL, say): leave it to Rails.
       return image_tag(source, options) if path.nil?
 
-      if !inline && (src = engine_readable_src(path))
+      if !inline && (src = referenceable_src(path))
         # `image_tag` would rewrite the source (prefixing `/images/`, the asset
         # host, and so on), so the tag is built directly. That skips the one
         # option `image_tag` does more than copy, so `size:` is expanded here.
@@ -193,8 +222,9 @@ module Sghtmltopdf
       css.enum_for(:scan, CSS_COMMENT).map { Regexp.last_match.begin(0)...Regexp.last_match.end(0) }
     end
 
-    # Every `url()` in `css` pointed at something the engine can read: a path
-    # when it may read the file there, a `data:` URI when it may not.
+    # Every `url()` in `css` pointed at something the reader of the HTML can
+    # read: a reference when there is one ([#referenceable_src]), a `data:` URI
+    # when there is not.
     #
     # A reference that names no file of this application is left alone, which
     # covers `data:` URIs, bare fragments, and genuinely remote resources such
@@ -203,7 +233,7 @@ module Sghtmltopdf
       css.gsub(CSS_URL) do
         match = Regexp.last_match
         target = css_url_target(unquote(match[:href]), dir)
-        target ? css_url(engine_readable_src(target.path) || data_uri(target.path)) : match[0]
+        target ? css_url(referenceable_src(target.path) || data_uri(target.path)) : match[0]
       end
     end
 
@@ -231,8 +261,7 @@ module Sghtmltopdf
     # file. `relative_url_root` comes off first: the pipeline writes it in front
     # of every URL, but it is a mount point, not a directory under `public/`.
     def from_site_root(path)
-      root = ::Rails.application.config.try(:relative_url_root).to_s
-      path = path.delete_prefix(root) unless root.empty?
+      path = without_relative_url_root(path)
       candidate = File.join(::Rails.public_path.to_s, path)
       return ResolvedAsset.new(candidate) if File.file?(candidate)
 
@@ -294,13 +323,25 @@ module Sghtmltopdf
     private_constant :CSS_COMMENT
 
     # Takes the path part of the URL `asset_path` returns (which may carry an
-    # asset host) and maps it onto a real file under `public/`.
+    # asset host and the mount point) and maps it onto a real file under
+    # `public/`.
     def from_public_dir(source)
       relative = asset_url_for(source).to_s.sub(%r{\Ahttps?://[^/]+}, "").split(/[?#]/).first.to_s
       return nil if relative.empty?
 
-      candidate = File.join(::Rails.public_path.to_s, relative)
+      candidate = File.join(::Rails.public_path.to_s, without_relative_url_root(relative))
       File.file?(candidate) ? ResolvedAsset.new(candidate) : nil
+    end
+
+    # `path` without the `relative_url_root` that `asset_path` writes in front
+    # of every URL. It is a mount point, not a directory under `public/`.
+    def without_relative_url_root(path)
+      root = (respond_to?(:config) && config.relative_url_root) ||
+        ::Rails.application.config.try(:relative_url_root)
+      root = root.to_s.chomp("/")
+      return path if root.empty? || !path.start_with?("#{root}/")
+
+      path.delete_prefix(root)
     end
 
     # `asset_path` for `source`, falling back to `source` itself.
@@ -350,6 +391,70 @@ module Sghtmltopdf
       "data:#{mime_type_of(path)};base64,#{base64}"
     end
 
+    # The reference to `file` for whoever reads the HTML, or `nil` when it can
+    # only be embedded.
+    def referenceable_src(file)
+      rendering_for_browser? ? browser_url(file) : engine_readable_src(file)
+    end
+
+    # Whether the HTML being rendered goes to a browser (`show_as_html`) rather
+    # than to the engine.
+    def rendering_for_browser?
+      sghtmltopdf_rendering&.[](:show_as_html) == true
+    end
+
+    # The options the engine will convert the HTML with: the global ones, then
+    # those given to `render pdf:`, as `Sghtmltopdf.render` merges them.
+    def engine_options
+      Sghtmltopdf.config.to_h.merge(Options.canonicalize(sghtmltopdf_rendering&.[](:options) || {}))
+    end
+
+    # What `render pdf:` says about the HTML being rendered
+    # ([Renderer::RENDERING_ENV_KEY]), or `nil` outside it. Anything else (a
+    # mailer, `ActionController::Base.helpers`, `render_to_string` before a
+    # separate `Sghtmltopdf.render`) writes for the engine with the global
+    # options.
+    def sghtmltopdf_rendering
+      env = respond_to?(:request) ? request&.env : nil
+      env&.[](Renderer::RENDERING_ENV_KEY)
+    end
+
+    # The URL the application serves `file` from, or `nil` when it serves it
+    # from none: `public/` is served from the site root, and the pipeline's load
+    # paths by the pipeline under their logical paths. `asset_path` adds what
+    # every other URL on the page gets (the digest, `relative_url_root`, the
+    # asset host).
+    def browser_url(file)
+      return nil unless respond_to?(:asset_path)
+
+      if (relative = relative_path_under(::Rails.public_path, file))
+        asset_path("/#{relative}")
+      elsif (logical = logical_asset_path(file))
+        asset_path(logical)
+      end
+    rescue StandardError
+      # The pipeline refuses a file it would not serve (Sprockets without
+      # `compile`, say), which is the same as having no URL for it.
+      nil
+    end
+
+    # The logical path the pipeline serves `file` under: its path relative to
+    # the load path holding it, as long as the pipeline maps that back to
+    # `file`. When two load paths hold the same name (an application and an
+    # engine both providing `logo.png`), the pipeline serves one of them under
+    # it, and the URL would show the other file than the one in the PDF.
+    def logical_asset_path(file)
+      paths = ::Rails.application.config.try(:assets)&.paths
+      Array(paths).each do |dir|
+        relative = relative_path_under(dir, file)
+        next if relative.nil?
+
+        served = from_asset_pipeline(relative)
+        return served && real_path(served.path) == real_path(file) ? relative : nil
+      end
+      nil
+    end
+
     # The `src` to reference `file` by, or `nil` when the engine would not be
     # allowed to read it there.
     def engine_readable_src(file)
@@ -365,14 +470,14 @@ module Sghtmltopdf
     # A run that has no local access at all, or one delegated to a server that
     # may not even share this filesystem, can read nothing here.
     def engine_can_read?(file)
-      config = Sghtmltopdf.config
-      return false if config[:disable_local_file_access] || config[:server_url]
+      options = engine_options
+      return false if options[:disable_local_file_access] || options[:server_url]
 
       file = real_path(file)
       return false if file.nil?
 
-      dirs = Array(config[:allow_path]).filter_map { |dir| real_path(dir) }
-      dirs = [real_path(config[:base_url])].compact if dirs.empty?
+      dirs = Array(options[:allow_path]).filter_map { |dir| real_path(dir) }
+      dirs = [real_path(options[:base_url])].compact if dirs.empty?
       dirs.any? { |dir| file.start_with?(dir + File::SEPARATOR) }
     end
 
@@ -380,7 +485,13 @@ module Sghtmltopdf
     # `base_url` is not a directory holding it (it may be an http(s) URL, or the
     # file may live outside it, as an asset pipeline one in development does).
     def relative_to_base_url(file)
-      base = real_path(Sghtmltopdf.config[:base_url])
+      relative_path_under(engine_options[:base_url], file)
+    end
+
+    # The path of `file` relative to the directory `dir`, or `nil` when `dir`
+    # does not hold it.
+    def relative_path_under(dir, file)
+      base = real_path(dir)
       full = real_path(file)
       return nil if base.nil? || full.nil?
 

@@ -158,7 +158,7 @@ end
 |---|---|
 | ビューの描画へ渡す | `template` `partial` `inline` `file` `plain` `html` `body` `layout` `locals` `formats` `variants` `handlers` `prefixes` `object` `collection` `assigns` `action` |
 | レスポンスの組み立て | `disposition`(既定`inline`) `filename` `status` |
-| デバッグ | `show_as_html`(PDFにせずHTMLを返す) |
+| デバッグ | `show_as_html`(PDFにせずHTMLを返す。アセットの参照は[ブラウザ向け](#show_as_htmlでの参照)になる) |
 | 上記以外すべて | 変換オプション |
 
 `pdf:`の値が空ならアクション名がファイル名になります。
@@ -185,6 +185,7 @@ Railtieが次の既定値を入れます。
 ```erb
 <%= sghtmltopdf_stylesheet_link_tag "pdf" %>
 <%= sghtmltopdf_image_tag "logo.png" %>
+<div style="background-image: url('<%= sghtmltopdf_asset_src "seal.png" %>')"></div>
 <%= sghtmltopdf_asset_path "logo.png" %>   <%# 見つからなければnil %>
 ```
 
@@ -235,10 +236,36 @@ PDFのレンダリングはHTTPサーバを介さないので、どちらもそ�
 エンジンは`base_url`から解決できない絶対パスをファイルシステムのパスとして読むので、開発環境で`app/assets`にあるファイルもそのまま指せます。
 
 パスで指せるのはエンジンがそこを読める場合だけなので、`allow_path`(未設定なら`base_url`)の外にあるファイルは`data:`URIとして埋め込みます。
+`render pdf:`に`allow_path`や`disable_local_file_access`などを渡した場合は、その値で判定します。
 取得の失敗は既定で無視されるため、パスで指したまま読めないと画像が無言で消えてしまうからです。
 同じ理由で、`server_url`を設定して別プロセスへ委譲する場合も埋め込みます。委譲先が同じファイルシステムを見ているとは限りません。
 
 `inline: true`を渡すと常に埋め込みます。
+
+`style`属性やテンプレート内の`<style>`で画像を指すときは、`sghtmltopdf_asset_src`を使います。
+`sghtmltopdf_image_tag`の`src`と同じ値を返します。
+`sghtmltopdf_asset_path`はファイルシステムのパスを返すだけで、エンジンがそこを読めるかどうかは考慮しません。
+
+#### `show_as_html`での参照
+
+`show_as_html`のHTMLを読むのはエンジンではなくブラウザです。
+ブラウザはファイルシステムのパスを開けず、相対パスはページのURLを基準に解決します。
+そのため、`show_as_html`で描画している間は、ヘルパが参照をブラウザ向けに切り替えます。
+
+| ファイルの場所 | PDF | `show_as_html` |
+|---|---|---|
+| `public/` | `base_url`からの相対パス | `/logo.png`(`relative_url_root`と`asset_host`を反映) |
+| パイプラインのロードパス | 絶対パス | パイプラインが配信するURL(`/assets/logo-<digest>.png`) |
+| それ以外(`allow_path`で足した`storage/`など) | 絶対パス | `data:`URI |
+
+ロードパスのファイルでも、同じ論理パスの別ファイル(アプリとengineの両方にある`logo.png`など)がパイプラインから配信される場合は`data:`URIにします。
+URLにするとPDFとは別の画像が表示されるためです。
+
+対象は`sghtmltopdf_image_tag`、`sghtmltopdf_asset_src`、`sghtmltopdf_stylesheet_link_tag`の中の`url()`です。
+ヘルパを通さずに書いたパスや`sghtmltopdf_asset_path`の戻り値は切り替わらないので、ブラウザでは表示されません。
+
+ヘルパの出力はPDFと`show_as_html`で変わるので、`cache`ブロックのフラグメントキャッシュは両者で別のキーになります。
+PDF用のキーは変わらないので、既存のキャッシュはそのまま使われます。
 
 ## サーバへ委譲する
 

@@ -3,6 +3,7 @@
 require "fileutils"
 require "rails_helper"
 require "stringio"
+require "tempfile"
 require "tmpdir"
 
 # Confirm a PDF comes back from a controller of the dummy Rails app (spec/dummy).
@@ -377,6 +378,162 @@ RSpec.describe "a Rails controller", type: :rails do
         expect(last_response.body).to include("/Subtype /Image")
         expect(last_response.body).to include("/Width 20")
         expect(last_response.body).to include("/Height 16")
+      end
+    end
+
+    describe "sghtmltopdf_asset_src" do
+      let(:view) { InvoicesController.new.view_context }
+
+      it "gives the same reference as sghtmltopdf_image_tag's src" do
+        expect(view.sghtmltopdf_asset_src("logo.png")).to eq("logo.png")
+      end
+
+      it "embeds a data URI with inline: true" do
+        expect(view.sghtmltopdf_asset_src("logo.png", inline: true)).to start_with("data:image/png;base64,")
+      end
+
+      it "embeds a file outside allow_path" do
+        outside = Rails.root.join("app/assets/images/pipeline-logo.png").to_s
+
+        expect(view.sghtmltopdf_asset_src(outside)).to start_with("data:image/png;base64,")
+      end
+
+      it "leaves anything that is not an app asset to asset_path" do
+        expect(view.sghtmltopdf_asset_src("https://example.com/logo.png")).to eq("https://example.com/logo.png")
+      end
+
+      # The engine converts with the options of `render pdf:` too, which may
+      # keep it from reading a file the global configuration allows.
+      it "embeds what the options of render pdf: keep the engine from reading" do
+        controller = InvoicesController.new.tap do |instance|
+          instance.set_request!(ActionDispatch::TestRequest.create)
+          instance.set_response!(ActionDispatch::TestResponse.new)
+        end
+        erb = %(<div style="width: 20px; height: 16px; background-image: url('<%= sghtmltopdf_asset_src "logo.png" %>')"></div>)
+
+        pdf = controller.render_to_string(pdf: "x", inline: erb, layout: false, disable_local_file_access: true)
+
+        expect(pdf).to include("/Subtype /Image")
+      end
+
+      # A fragment cached where the engine may read the file holds its path, which the engine
+      # of a render that may not would drop.
+      it "does not serve a fragment cached under other options of render pdf:" do
+        controller = InvoicesController.new.tap do |instance|
+          instance.set_request!(ActionDispatch::TestRequest.create)
+          instance.set_response!(ActionDispatch::TestResponse.new)
+        end
+        controller.config.perform_caching = true
+        controller.config.cache_store = ActiveSupport::Cache::MemoryStore.new
+        erb = %(<% cache "seal", skip_digest: true do %><%= sghtmltopdf_image_tag "logo.png" %><% end %>)
+
+        controller.render_to_string(pdf: "x", inline: erb, layout: false)
+        pdf = controller.render_to_string(pdf: "x", inline: erb, layout: false, disable_local_file_access: true)
+
+        expect(pdf).to include("/Subtype /Image")
+      end
+
+      it "puts a style-attribute background into the PDF" do
+        html = view.render(inline: <<~ERB)
+          <div style="width: 20px; height: 16px; background-image: url('<%= sghtmltopdf_asset_src "logo.png" %>')"></div>
+        ERB
+
+        expect(Sghtmltopdf.render(html)).to include("/Subtype /Image")
+      end
+    end
+
+    # The debug HTML is read by a browser, which can neither open a file path
+    # nor resolve a relative one against `base_url`.
+    describe "under show_as_html" do
+      let(:controller) do
+        InvoicesController.new.tap do |instance|
+          instance.set_request!(ActionDispatch::TestRequest.create)
+          instance.set_response!(ActionDispatch::TestResponse.new)
+        end
+      end
+
+      def render_as_html(erb)
+        controller.render_to_string(pdf: "debug", inline: erb, layout: false, show_as_html: true)
+      end
+
+      it "points sghtmltopdf_image_tag at the URL public/ is served from" do
+        expect(render_as_html(%(<%= sghtmltopdf_image_tag "logo.png" %>))).to eq(%(<img src="/logo.png">))
+      end
+
+      it "points sghtmltopdf_asset_src at the URL public/ is served from" do
+        expect(render_as_html(%(<%= sghtmltopdf_asset_src "logo.png" %>))).to eq("/logo.png")
+      end
+
+      it "points url() in an inlined stylesheet at the URL public/ is served from" do
+        Tempfile.create(["debug", ".css"], Rails.public_path) do |file|
+          file.write("body { background-image: url(logo.png); }")
+          file.flush
+
+          html = render_as_html(%(<%= sghtmltopdf_stylesheet_link_tag #{file.path.inspect} %>))
+
+          expect(html).to include(%(url("/logo.png")))
+        end
+      end
+
+      # `asset_path` puts the mount point in front of a public/ file's URL, and
+      # the file is looked up from that URL.
+      it "finds public/ files by name under relative_url_root" do
+        controller.config.relative_url_root = "/billing"
+        erb = %(<%= sghtmltopdf_image_tag "logo.png" %>|<%= sghtmltopdf_stylesheet_link_tag "invoice" %>)
+
+        browser = render_as_html(erb)
+        engine = controller.render_to_string(inline: erb, layout: false)
+
+        expect(browser).to start_with(%(<img src="/billing/logo.png">|<style))
+        expect(engine).to start_with(%(<img src="logo.png">|<style))
+      end
+
+      it "does not serve a fragment cached for the engine to the browser, or the other way round" do
+        controller.config.perform_caching = true
+        controller.config.cache_store = ActiveSupport::Cache::MemoryStore.new
+        erb = %(<% cache "seal", skip_digest: true do %><%= sghtmltopdf_image_tag "logo.png" %><% end %>)
+
+        engine = controller.render_to_string(inline: erb, layout: false)
+        browser = render_as_html(erb)
+
+        expect(engine).to eq(%(<img src="logo.png">))
+        expect(browser).to eq(%(<img src="/logo.png">))
+        expect(controller.render_to_string(inline: erb, layout: false)).to eq(engine)
+      end
+
+      # A file read through `allow_path` (say `storage/`) has no URL at all.
+      it "embeds a file the application does not serve" do
+        Dir.mktmpdir do |dir|
+          file = File.join(dir, "seal.png")
+          FileUtils.cp(Rails.root.join("public/logo.png"), file)
+
+          expect(render_as_html(%(<%= sghtmltopdf_asset_src #{file.inspect} %>)))
+            .to start_with("data:image/png;base64,")
+        end
+      end
+
+      it "writes for the engine again once the HTML is rendered" do
+        render_as_html("")
+
+        html = controller.render_to_string(inline: %(<%= sghtmltopdf_asset_src "logo.png" %>), layout: false)
+
+        expect(html).to eq("logo.png")
+      end
+
+      it "keeps writing for the engine when rendering a PDF" do
+        html = controller.render_to_string(inline: %(<%= sghtmltopdf_image_tag "logo.png" %>), layout: false)
+
+        expect(html).to eq(%(<img src="logo.png">))
+      end
+
+      it "serves the image the debug HTML points at" do
+        get "/invoices/with_image_as_html"
+        src = last_response.body[/src="([^"]+)"/, 1]
+        get src
+
+        expect(src).to eq("/logo.png")
+        expect(last_response.status).to eq(200)
+        expect(last_response.content_type).to eq("image/png")
       end
     end
 
