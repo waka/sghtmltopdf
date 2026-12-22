@@ -9,6 +9,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use common::{font, Pdf};
 use sghtmltopdf::engine::{DocumentOptions, Engine, EngineOptions, FontSpec, Mode};
@@ -564,6 +565,296 @@ fn a_single_document_begun_explicitly_gives_the_same_bytes() {
     }
 }
 
+/// Options with a table of contents of one line per heading: a link to it, then its page.
+fn with_toc(mode: Mode) -> EngineOptions {
+    let mut options = options(mode);
+    options.toc.enabled = true;
+    options.toc.build_html = Rc::new(|headings| {
+        headings
+            .iter()
+            .map(|h| {
+                format!(
+                    "<p><a href='#{}'>{}</a> {}</p>",
+                    h.anchor, h.title, h.body_page
+                )
+            })
+            .collect()
+    });
+    options
+}
+
+/// `TocHeading::anchor` is what an entry links to (`#anchor`), so its link goes to the page
+/// of its heading, whether the heading has an `id` or not.
+#[test]
+fn a_table_of_contents_entry_links_to_its_heading() {
+    let html = "<h1 id='a'>A</h1><h1 style='break-before: page'>B</h1>";
+    for mode in MODES {
+        let pdf = convert(with_toc(mode), &[doc(html)]);
+        assert_eq!(pdf.link_target_pages(0), [Some(1), Some(2)], "{mode:?}");
+    }
+}
+
+#[test]
+fn the_table_of_contents_comes_after_the_cover_and_covers_every_document() {
+    // The same `id` in both, and a heading without one in both.
+    let first = "<h1 id='s'>One</h1><h1>Auto</h1>";
+    let second = "<h1 id='s'>Two</h1><h1>Auto</h1>";
+    for mode in MODES {
+        let mut options = with_toc(mode);
+        options.cover_html = Some("<p>cover</p>".to_owned());
+        let pdf = convert(options, &[doc(first), doc(second)]);
+        // The page numbers start at the table of contents.
+        assert_eq!(
+            pdf.page_texts(),
+            ["cover", "One2Auto2Two3Auto3", "OneAuto", "TwoAuto"],
+            "{mode:?}"
+        );
+        assert_eq!(
+            pdf.link_target_pages(1),
+            [Some(2), Some(2), Some(3), Some(3)],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn page_numbers_and_totals_count_the_table_of_contents_of_several_documents() {
+    for mode in MODES {
+        let mut options = with_toc(mode);
+        options.extra_page_css = Some(
+            "@page { @bottom-center { content: \"p\" counter(page) \"of\" counter(pages) } }"
+                .to_owned(),
+        );
+        options.header_footer_html.footer = Some("<div>n[page]t[topage]</div>".to_owned());
+        options.header_footer_html.placeholders.page_token = "[page]".to_owned();
+        options.header_footer_html.placeholders.total_pages_token = "[topage]".to_owned();
+        let pdf = convert(options, &[doc("<h1>One</h1>"), doc("<h1>Two</h1>")]);
+        let texts = pdf.page_texts();
+        assert!(texts[0].contains("p1of3"), "{mode:?} {texts:?}");
+        assert_eq!(texts[1..], ["Onen2t3p2of3", "Twon3t3p3of3"], "{mode:?}");
+    }
+}
+
+/// Without a total nothing but the table of contents' length makes the page numbers wait.
+#[test]
+fn page_numbers_alone_count_the_table_of_contents_of_several_documents() {
+    for mode in MODES {
+        let mut options = with_toc(mode);
+        options.extra_page_css =
+            Some("@page { @top-center { content: \"p\" counter(page) } }".to_owned());
+        options.header_footer_html.footer = Some("<div>n[page]</div>".to_owned());
+        options.header_footer_html.placeholders.page_token = "[page]".to_owned();
+        options.header_footer_html.placeholders.total_pages_token = "[topage]".to_owned();
+        let pdf = convert(options, &[doc("<h1>One</h1>"), doc("<h1>Two</h1>")]);
+        let texts = pdf.page_texts();
+        for (page, expected) in [(1, ["p2", "n2"]), (2, ["p3", "n3"])] {
+            for part in expected {
+                assert!(texts[page].contains(part), "{mode:?} {texts:?}");
+            }
+        }
+    }
+}
+
+/// A heading is drawn in its document with a font only that document has, and is listed with
+/// the same characters.
+#[test]
+fn the_table_of_contents_can_draw_the_headings_of_every_document() {
+    let second = format!(
+        "{}<h1 style='font-family: x'>\u{3042}</h1>",
+        face("x", "NotoSansCJK-Regular.ttc")
+    );
+    let fonts = font("");
+    for mode in MODES {
+        let documents = [
+            doc("<h1>One</h1>"),
+            Doc {
+                html: &second,
+                base_dir: Some(&fonts),
+            },
+        ];
+        let pdf = convert(with_toc(mode), &documents);
+        assert_eq!(pdf.page_texts()[0], "One2\u{3042}3", "{mode:?}");
+        // Not as the `.notdef` of a font without it: with the font of the heading.
+        for name in pdf.page_fonts(2) {
+            assert!(pdf.page_fonts(0).contains(&name), "{mode:?} {name}");
+        }
+    }
+}
+
+#[test]
+fn the_outline_points_past_the_table_of_contents() {
+    let html = "<style>h1 { bookmark-level: 1 }</style><h1>H</h1>";
+    for mode in MODES {
+        let pdf = convert(with_toc(mode), &[doc(html), doc(html)]);
+        assert_eq!(
+            pdf.outline(),
+            [("H".to_owned(), 0, 1), ("H".to_owned(), 0, 2)],
+            "{mode:?}"
+        );
+    }
+}
+
+/// Options whose header and footer know every placeholder.
+fn with_placeholders(mode: Mode) -> EngineOptions {
+    let mut options = options(mode);
+    let placeholders = &mut options.header_footer_html.placeholders;
+    placeholders.page_token = "[page]".to_owned();
+    placeholders.total_pages_token = "[topage]".to_owned();
+    placeholders.site_page_token = "[sitepage]".to_owned();
+    placeholders.site_pages_token = "[sitepages]".to_owned();
+    placeholders.title_token = "[title]".to_owned();
+    placeholders.doctitle_token = "[doctitle]".to_owned();
+    placeholders.webpage_token = "[webpage]".to_owned();
+    options
+}
+
+/// Convert documents given as where they came from and their HTML.
+fn convert_pages_of(options: EngineOptions, documents: &[(&str, &str)]) -> Vec<String> {
+    let mut engine = Engine::new(options, MemorySink::new());
+    for (webpage, html) in documents {
+        let mut document = DocumentOptions::default();
+        document.webpage = Some((*webpage).to_owned());
+        engine.begin_document(document).unwrap();
+        engine.feed(html.as_bytes()).unwrap();
+    }
+    Pdf::parse(&engine.finish().unwrap()).page_texts()
+}
+
+const TWO_PAGES: &str = "<title>One</title><p>x</p><p style='break-before: page'>x</p>";
+const ONE_PAGE: &str = "<title>Two</title><p>x</p>";
+
+#[test]
+fn the_html_footer_knows_the_page_within_its_document_and_the_titles() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.header_footer_html.footer = Some(
+            "<div>[sitepage]/[sitepages]|[page]/[topage]|[title]|[doctitle]|[webpage]</div>"
+                .to_owned(),
+        );
+        assert_eq!(
+            convert_pages_of(options, &[("a.html", TWO_PAGES), ("b.html", ONE_PAGE)]),
+            [
+                "x1/2|1/3|One|One|a.html",
+                "x2/2|2/3|One|One|a.html",
+                "x1/1|3/3|Two|One|b.html",
+            ],
+            "{mode:?}"
+        );
+    }
+}
+
+/// Without a page number the footer is laid out once and reused, but not for another title.
+#[test]
+fn a_footer_with_only_titles_is_each_documents_own() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.header_footer_html.footer = Some("<div>|[title]|[webpage]</div>".to_owned());
+        assert_eq!(
+            convert_pages_of(options, &[("a", ONE_PAGE), ("b", "<title>B</title>x")]),
+            ["x|Two|a", "x|B|b"],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn the_title_option_is_the_pdfs_title_and_not_a_documents() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.output.metadata.title = Some("All".to_owned());
+        options.header_footer_html.footer = Some("<div>|[title]|[doctitle]</div>".to_owned());
+        assert_eq!(
+            convert_pages_of(options, &[("a", ONE_PAGE), ("b", "x")]),
+            ["x|Two|All", "x||All"],
+            "{mode:?}"
+        );
+    }
+}
+
+/// A title is text, also in the HTML of a footer.
+#[test]
+fn a_title_with_markup_characters_is_drawn_as_text() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.header_footer_html.footer = Some("<div>|[title]</div>".to_owned());
+        assert_eq!(
+            convert_pages_of(
+                options,
+                &[("a", "<title>a&lt;b&gt;&amp;[webpage]</title>x")]
+            ),
+            ["x|a<b>&[webpage]"],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn margin_boxes_of_the_shared_footer_know_the_document_too() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.extra_page_css = Some(
+            "@page { @bottom-center { content: counter(sitepage) \"/\" counter(sitepages) \
+             \"|[title]|[doctitle]|[webpage]\" } }"
+                .to_owned(),
+        );
+        assert_eq!(
+            convert_pages_of(options, &[("a", TWO_PAGES), ("b", ONE_PAGE)]),
+            ["x1/2|One|One|a", "x2/2|One|One|a", "x1/1|Two|One|b"],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_documents_own_margin_boxes_are_drawn_as_written() {
+    let html = "<title>T</title><style>@page { @bottom-center { content: \"[title]\" } }</style>x";
+    for mode in MODES {
+        assert_eq!(
+            convert_pages_of(with_placeholders(mode), &[("a", html)]),
+            ["x[title]"],
+            "{mode:?}"
+        );
+    }
+}
+
+/// The table of contents belongs to the PDF rather than to a document: it has the PDF's
+/// title, and its pages are counted by themselves.
+#[test]
+fn the_margin_boxes_of_the_table_of_contents_are_titled_as_the_pdf() {
+    for mode in MODES {
+        let mut options = with_toc(mode);
+        options.header_footer_html.placeholders =
+            with_placeholders(mode).header_footer_html.placeholders;
+        options.extra_page_css = Some(
+            "@page { @bottom-center { content: counter(sitepage) \"/\" counter(sitepages) \
+             \"|[title]|[webpage]|\" } }"
+                .to_owned(),
+        );
+        let texts = convert_pages_of(
+            options,
+            &[
+                ("a", "<title>A</title><h1>H</h1>"),
+                ("b", "<title>B</title>x"),
+            ],
+        );
+        assert_eq!(texts, ["H21/1|A||", "H1/1|A|a|", "x1/1|B|b|"], "{mode:?}");
+    }
+}
+
+/// The number of a document's pages is not known before it ends, also with no `[topage]`.
+#[test]
+fn the_pages_of_a_document_are_counted_without_a_total_of_the_pdf() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.header_footer_html.footer = Some("<div>|[sitepage]/[sitepages]</div>".to_owned());
+        assert_eq!(
+            convert_pages_of(options, &[("a", TWO_PAGES), ("b", ONE_PAGE)]),
+            ["x|1/2", "x|2/2", "x|1/1"],
+            "{mode:?}"
+        );
+    }
+}
+
 #[test]
 fn a_document_ending_inside_an_unclosed_element_or_comment_still_has_its_page() {
     for unclosed in ["<style>p{}", "<title>t", "<script>var a", "<!-- abc"] {
@@ -573,25 +864,6 @@ fn a_document_ending_inside_an_unclosed_element_or_comment_still_has_its_page() 
                 assert_eq!(pdf.page_count(), 2, "{mode:?}: {documents:?}");
             }
         }
-    }
-}
-
-#[test]
-fn a_table_of_contents_is_refused_for_a_second_document() {
-    for mode in MODES {
-        let mut options = options(mode);
-        options.toc.enabled = true;
-        let mut engine = Engine::new(options, MemorySink::new());
-        engine.begin_document(DocumentOptions::default()).unwrap();
-        engine.feed(b"<h1>a</h1>").unwrap();
-        let outcome = engine.begin_document(DocumentOptions::default());
-        assert!(
-            matches!(
-                outcome,
-                Err(sghtmltopdf::engine::EngineError::UnsupportedWithSeveralDocuments(_))
-            ),
-            "{mode:?}: {outcome:?}"
-        );
     }
 }
 
@@ -634,5 +906,62 @@ fn a_font_face_of_the_footer_serves_every_document_after_its_own() {
             ["DejaVuSans", "DejaVuSansMono"],
             "{mode:?}"
         );
+    }
+}
+
+/// The HTML header and footer are on the pages of the table of contents as the margin boxes
+/// are, with the same values: those of the PDF, as it belongs to no document.
+#[test]
+fn the_table_of_contents_has_the_html_header_and_footer() {
+    let documents = [
+        ("a.html", "<title>A</title><h1>a</h1>"),
+        ("b.html", "<title>B</title><h1>b</h1>"),
+    ];
+    let expected: [&[&str]; 2] = [
+        &["a2|1/2|1/1|A||", "a|2/2|1/1|A|a.html|"],
+        &[
+            "a2b3|1/3|1/1|A||",
+            "a|2/3|1/1|A|a.html|",
+            "b|3/3|1/1|B|b.html|",
+        ],
+    ];
+    for mode in MODES {
+        for (count, expected) in [1, 2].into_iter().zip(expected) {
+            let mut options = with_toc(mode);
+            options.cover_html = Some("<p>cover</p>".to_owned());
+            options.header_footer_html.placeholders =
+                with_placeholders(mode).header_footer_html.placeholders;
+            options.header_footer_html.footer = Some(
+                "<div>|[page]/[topage]|[sitepage]/[sitepages]|[title]|[webpage]|</div>".to_owned(),
+            );
+            let texts = convert_pages_of(options, &documents[..count]);
+            // The cover has none.
+            assert_eq!(texts[0], "cover", "{mode:?}");
+            assert_eq!(texts[1..], *expected, "{mode:?}");
+        }
+    }
+}
+
+/// Without a placeholder to change them, too, and over a table of contents of two pages,
+/// which are counted by themselves.
+#[test]
+fn every_page_of_the_table_of_contents_has_the_header_and_footer() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.toc.enabled = true;
+        options.toc.build_html =
+            Rc::new(|_| "<p>x</p><p style='break-before: page'>y</p>".to_owned());
+        options.header_footer_html.header = Some("<div>top</div>".to_owned());
+        options.header_footer_html.footer = Some("<div>|[sitepage]/[sitepages]|</div>".to_owned());
+        let texts = convert_pages_of(options, &[("a", "<h1>a</h1>")]);
+        assert_eq!(texts.len(), 3, "{mode:?}: {texts:?}");
+        for (page, (body, footer)) in [("x", "|1/2|"), ("y", "|2/2|"), ("a", "|1/1|")]
+            .into_iter()
+            .enumerate()
+        {
+            for part in [body, "top", footer] {
+                assert!(texts[page].contains(part), "{mode:?}: {texts:?}");
+            }
+        }
     }
 }

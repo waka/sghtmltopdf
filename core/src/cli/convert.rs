@@ -13,7 +13,7 @@ use crate::sink::{FileSink, Sink, StdoutSink};
 
 use super::header_footer::PlaceholderValues;
 use super::options::{ConvertArgs, FontArg};
-use super::toc::{build_toc_html, TocEntry};
+use super::toc::{build_toc_html_of_documents, TocEntry};
 use super::ConvertError;
 
 /// Wraps the output target (file or stdout) in a single type.
@@ -126,7 +126,14 @@ pub(crate) fn render_with<S: Sink<Error = io::Error>>(
                     back_anchor: back_links.then(|| format!("__sgtocback_{i}")),
                 })
                 .collect();
-            build_toc_html(&entries, &toc_options)
+            let mut documents = Vec::new();
+            let mut rest = entries.as_slice();
+            for run in headings.chunk_by(|a, b| a.document_index == b.document_index) {
+                let (document, after) = rest.split_at(run.len());
+                documents.push(document);
+                rest = after;
+            }
+            build_toc_html_of_documents(&documents, &toc_options)
         }),
         back_links,
     };
@@ -143,6 +150,7 @@ pub(crate) fn render_with<S: Sink<Error = io::Error>>(
         placeholders: HeaderFooterPlaceholders {
             page_token: "[page]".to_string(),
             total_pages_token: "[topage]".to_string(),
+            ..Default::default()
         },
     };
 

@@ -59,7 +59,7 @@ use crate::sink::Sink;
 use crate::style::{
     compose_transform, resolve_margin_box_content, resolve_page_rules, BackgroundRepeat,
     BackgroundSize, BorderCollapse, BorderStyle, Color, ComputedBoxShadow, ComputedStyle,
-    CornerRadius, EmphasisPosition, EmphasisShape, EmphasisStyle, EmptyCells, Length,
+    CornerRadius, DocumentPage, EmphasisPosition, EmphasisShape, EmphasisStyle, EmptyCells, Length,
     LengthPercentage, LengthPercentageOrAuto, MarginBoxArea, ObjectFit, PageRule, Position,
     PropertyDeclaration, RgbaColor,
 };
@@ -557,7 +557,7 @@ pub fn encode_pdf_with_options(
         write_link_annotation(
             pdf.annotation(*id),
             area,
-            DestinationScope::FIRST,
+            Some(DestinationScope::FIRST),
             |id| anchors.contains(anchor_destination_name(id).as_str()),
             links.annotation_base_href(),
             output.scale,
@@ -631,11 +631,12 @@ fn with_file_identifier(mut bytes: Vec<u8>) -> Vec<u8> {
 /// Write one `/Link` annotation. An internal anchor (`#id`) writes a named destination
 /// (`/Dest`) in `scope`, the scope of the document the link is in, and an external link a
 /// `/URI` action. `is_anchor` tells whether an element has an `id` (see
-/// [`link_destination_name`]).
+/// [`link_destination_name`]). With no `scope`, as in a table of contents over several
+/// documents, what follows the `#` is already the destination's name.
 pub(super) fn write_link_annotation(
     mut annotation: pdf_writer::writers::Annotation<'_>,
     area: &LinkArea,
-    scope: DestinationScope,
+    scope: Option<DestinationScope>,
     is_anchor: impl Fn(&str) -> bool,
     base_href: Option<&str>,
     scale: f32,
@@ -661,7 +662,10 @@ pub(super) fn write_link_annotation(
         // target does not exist, the name never appears in `/Dests` and a viewer simply does
         // nothing on a click.
         Some(id) => {
-            let name = link_destination_name(scope, id, is_anchor);
+            let name = match scope {
+                Some(scope) => link_destination_name(scope, id, is_anchor),
+                None => id.to_owned(),
+            };
             annotation.pair(Name(b"Dest"), Name(name.as_bytes()));
         }
         None => {
@@ -717,6 +721,11 @@ pub fn anchor_destination_name(id: &str) -> String {
 pub(crate) struct DestinationScope(u32);
 
 impl DestinationScope {
+    /// The 0-based place of the scope's document among the documents of a PDF.
+    pub(crate) fn index(self) -> u32 {
+        self.0
+    }
+
     /// The scope of the first document, and of a PDF of one document.
     pub(crate) const FIRST: Self = Self(0);
 
@@ -5320,14 +5329,14 @@ fn shape_margin_boxes_for_page(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
-    starts_document: bool,
+    at: DocumentPage,
     total_pages: Option<usize>,
 ) -> Vec<ShapedMarginBox> {
     if page_rules.is_empty() {
         return Vec::new();
     }
     // `:first` is page number 1, and the first page of each document after the first (#173).
-    let is_first = page_number == 1 || starts_document;
+    let is_first = page_number == 1 || at.starts;
     let is_left = page_number.is_multiple_of(2);
     let resolved = resolve_page_rules(page_rules, is_first, is_left);
 
@@ -5340,7 +5349,7 @@ fn shape_margin_boxes_for_page(
                 _ => None,
             })?;
             let parts = content_decl?;
-            let text = resolve_margin_box_content(&parts, page_number, total_pages);
+            let text = resolve_margin_box_content(&parts, page_number, total_pages, at);
             if text.is_empty() {
                 return None;
             }
@@ -5366,18 +5375,13 @@ pub(super) fn render_margin_boxes(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
-    starts_document: bool,
+    at: DocumentPage,
     total_pages: Option<usize>,
     text_fonts: &TextFonts<'_>,
 ) {
-    for shaped in shape_margin_boxes_for_page(
-        settings,
-        fonts,
-        page_rules,
-        page_number,
-        starts_document,
-        total_pages,
-    ) {
+    for shaped in
+        shape_margin_boxes_for_page(settings, fonts, page_rules, page_number, at, total_pages)
+    {
         let mut line = shaped.line;
         line.rect.x = match shaped.h_align {
             HAlign::Left => shaped.rect.x,
@@ -5400,18 +5404,13 @@ pub(super) fn collect_margin_box_usage(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
-    starts_document: bool,
+    at: DocumentPage,
     total_pages: Option<usize>,
     usages: &mut [FontUsage],
 ) {
-    for shaped in shape_margin_boxes_for_page(
-        settings,
-        fonts,
-        page_rules,
-        page_number,
-        starts_document,
-        total_pages,
-    ) {
+    for shaped in
+        shape_margin_boxes_for_page(settings, fonts, page_rules, page_number, at, total_pages)
+    {
         collect_line_usage(&shaped.line, fonts, usages);
     }
 }

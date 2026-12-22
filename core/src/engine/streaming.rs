@@ -7,10 +7,10 @@ use std::rc::Rc;
 use super::{
     append_user_stylesheets, apply_content_options, apply_page_rule_settings_override,
     build_page_overlays, check_deadline, checked_page_count_add, collect_bookmarks,
-    collect_headings, ensure_default_font, fonts_for_document, load_overlay_font_faces,
-    page_rules_with_extra, record_streaming_headings, render_standalone_document,
-    warn_unresolved_font_families, Engine, EngineError, EngineOptions, Fonts, OverlayCache, Pdf,
-    TocHeading,
+    collect_headings, ensure_default_font, fonts_for_document, front_setup,
+    load_overlay_font_faces, page_rules_with_extra, pdf_title, record_streaming_headings,
+    render_standalone_document, warn_unresolved_font_families, Engine, EngineError, EngineOptions,
+    Fonts, OverlayCache, PageValues, Pdf, TocHeading,
 };
 use crate::fonts::{
     ensure_cjk_fallback_font, load_new_font_faces, warn_uncovered_chars, FontCollection,
@@ -30,14 +30,14 @@ use crate::layout::{
     StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
-    DestinationScope, DocumentSetup, ImageAssetCache, LinkSettings, PageRole, PreparedImage,
-    StreamingPdfWriter, SvgFontDb,
+    DestinationScope, DocumentSetup, DocumentValues, ImageAssetCache, LinkSettings, PageRole,
+    PreparedImage, StreamingPdfWriter, SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
     compute_single_element_style, compute_styles_with_parent, extract_author_stylesheet,
     needs_preceding_siblings, root_custom_properties, streaming_unsafe_selectors,
-    user_agent_stylesheet, ComputedStyle, Float, LengthPercentageOrAuto, Stylesheet,
+    user_agent_stylesheet, ComputedStyle, DocumentPage, Float, LengthPercentageOrAuto, Stylesheet,
 };
 
 /// Builds the one box of a run of top-level nodes.
@@ -111,6 +111,10 @@ pub(super) struct StreamingState {
     /// kept. Without it, a later element would see itself as "the first child".
     release_whole_subtree: bool,
     paginator: StreamingPaginator,
+    /// What the header and footer say about the document.
+    values: DocumentValues,
+    /// The 0-based place of the document among the documents of the PDF.
+    document_index: u32,
     /// The pages of the documents before, which the paginator's page indices do not count.
     pages_before: usize,
     /// `--page-offset`, added to every displayed page number.
@@ -266,10 +270,21 @@ impl<S: Sink> Engine<S> {
             extract_author_stylesheet(&dom, &css_fetcher, &css_cache)
         };
         let root_properties = root_custom_properties(&self.parser.dom(), &ua, &author);
+        let title = find_document_title(&self.parser.dom()).unwrap_or_default();
+        let values = DocumentValues {
+            doctitle: match &self.pdf {
+                Some(pdf) => pdf.first.values.doctitle.clone(),
+                None => pdf_title(&self.options.output, &title),
+            },
+            title,
+            webpage: self.document.webpage.clone().unwrap_or_default(),
+        };
         let page_rules = page_rules_with_extra(
             self.options.extra_page_css.as_deref(),
             &author.page_rules,
             &root_properties,
+            &self.options.header_footer_html.placeholders,
+            &values,
         );
         let page_settings = apply_page_rule_settings_override(self.options.settings, &page_rules);
         // A backward-referencing selector always fails to match. It is not an error, but the
@@ -402,6 +417,7 @@ impl<S: Sink> Engine<S> {
             page_rules: page_rules.clone(),
             base_href: base_href.clone(),
             fonts: fonts.view(),
+            values: values.clone(),
         });
         // The first document makes the writer, and the cover comes before its pages.
         if self.pdf.is_none() {
@@ -440,10 +456,16 @@ impl<S: Sink> Engine<S> {
             // The cover is a separate document whose `NodeId`s would collide with the body's
             // anchors. It has none that anything links to, and is in the first scope, as it
             // always was: its `#id` links go to the first document's destinations.
+            let front_setup = front_setup(
+                &document,
+                &self.options,
+                &author.page_rules,
+                &root_properties,
+            );
             if let Some(html) = &self.options.cover_html {
                 writer.begin_document(
                     DestinationScope::FIRST,
-                    Rc::clone(&document),
+                    Rc::clone(&front_setup),
                     HashMap::new(),
                     None,
                 );
@@ -457,14 +479,19 @@ impl<S: Sink> Engine<S> {
                         .map_err(EngineError::Io)?;
                 }
             }
-            self.pdf = Some(Pdf::new(writer, Rc::clone(&document)));
+            self.pdf = Some(Pdf::new(writer, front_setup));
         }
         let pdf = self.pdf.as_mut().expect("made for the first document");
+        if self.document_index > 0 {
+            pdf.later_fonts.push(document.fonts.clone());
+        }
         pdf.writer.begin_document(scope, document, anchor_ids, None);
         // With a TOC, every body page number moves by the TOC's length, which is only known
         // at the end, so the HTML header/footer is drawn then as well.
         pdf.writer.defer_page_overlays(
-            self.options.toc.enabled || self.options.header_footer_html.uses_total_pages(),
+            self.options.toc.enabled
+                || self.options.header_footer_html.uses_total_pages()
+                || self.options.header_footer_html.uses_site_pages(),
         );
         let pages_before = pdf.writer.body_page_count();
         let image_cache = ImageAssetCache::with_fetcher(
@@ -509,7 +536,9 @@ impl<S: Sink> Engine<S> {
             warned_unplaced_absolute: false,
             release_whole_subtree,
             paginator: StreamingPaginator::new(page_settings.content_height()),
+            values,
             pages_before,
+            document_index: self.document_index,
             page_offset: self.options.page_offset,
             pending_headings: HashMap::new(),
             image_cache,
@@ -784,6 +813,7 @@ impl<S: Sink> Engine<S> {
                     [std::slice::from_ref(&laid_out)],
                     &mut anchors,
                     pdf.heading_serial,
+                    state.document_index,
                 ) {
                     pdf.heading_serial += 1;
                     state.pending_headings.insert(heading_node, heading);
@@ -951,8 +981,16 @@ fn write_streamed_page<S: Sink>(
             &options.header_footer_html,
             fonts,
             &state.page_settings,
-            page_number,
-            None,
+            &PageValues {
+                number: page_number,
+                total: None,
+                at: DocumentPage {
+                    starts: false,
+                    number: pdf.writer.body_page_count() - state.pages_before + 1,
+                    count: None,
+                },
+                document: &state.values,
+            },
             options.allow_remote_assets,
             overlay_cache,
             options.content.load_images,

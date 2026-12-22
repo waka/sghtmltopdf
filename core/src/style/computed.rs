@@ -1903,19 +1903,21 @@ pub(crate) fn format_counter_value(style: ListStyleType, n: i32) -> String {
 
 /// Resolve the `content` of a margin box (`@top-left` and friends). The timing differs
 /// fundamentally from `content: counter` in the body (a DOM-order counter scope, `compute_recursive`), being after pagination, so this is a separate path.
-/// Only `counter(page)`/`counter(pages)` have a value (the `counters` form included, where the separator means nothing);
+/// Only `counter(page)`/`counter(pages)`, and `counter(sitepage)`/`counter(sitepages)` for the
+/// page's place in its document (#173), have a value (the `counters` form included, where the separator means nothing);
 /// any other named counter, `attr` and quotes are always empty
 pub fn resolve_margin_box_content(
     parts: &[ContentPart],
     page_number: usize,
     total_pages: Option<usize>,
+    at: DocumentPage,
 ) -> String {
     let mut out = String::new();
     for part in parts {
         match part {
             ContentPart::String(s) => out.push_str(s),
             ContentPart::Counter(name, style) | ContentPart::Counters(name, _, style) => {
-                if let Some(n) = page_counter_value(name, page_number, total_pages) {
+                if let Some(n) = page_counter_value(name, page_number, total_pages, at) {
                     out.push_str(&format_counter_value(*style, n));
                 }
             }
@@ -1929,14 +1931,31 @@ pub fn resolve_margin_box_content(
     out
 }
 
-fn page_counter_value(name: &str, page_number: usize, total_pages: Option<usize>) -> Option<i32> {
-    if name == "page" {
-        Some(page_number as i32)
-    } else if name == "pages" {
-        total_pages.map(|n| n as i32)
-    } else {
-        None
+fn page_counter_value(
+    name: &str,
+    page_number: usize,
+    total_pages: Option<usize>,
+    at: DocumentPage,
+) -> Option<i32> {
+    match name {
+        "page" => Some(page_number as i32),
+        "pages" => total_pages.map(|n| n as i32),
+        "sitepage" => Some(at.number as i32),
+        "sitepages" => at.count.map(|n| n as i32),
+        _ => None,
     }
+}
+
+/// Where a page is within its document, in a PDF of one or several documents (#173).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DocumentPage {
+    /// Whether it is the first page of a document after the first, which `@page :first`
+    /// matches as it does page number 1.
+    pub starts: bool,
+    /// `counter(sitepage)`: the page's number within its document, from 1.
+    pub number: usize,
+    /// `counter(sitepages)`: the number of pages of its document, once known.
+    pub count: Option<usize>,
 }
 
 /// Read an HTML attribute value from `element` (for `content: attr(name)`).
@@ -4810,7 +4829,7 @@ mod tests {
             ContentPart::Counter("pages".to_string(), ListStyleType::Decimal),
         ];
         assert_eq!(
-            resolve_margin_box_content(&parts, 3, Some(10)),
+            resolve_margin_box_content(&parts, 3, Some(10), DocumentPage::default()),
             "Page 3 of 10"
         );
     }
@@ -4824,7 +4843,10 @@ mod tests {
             "pages".to_string(),
             ListStyleType::Decimal,
         )];
-        assert_eq!(resolve_margin_box_content(&parts, 1, None), "");
+        assert_eq!(
+            resolve_margin_box_content(&parts, 1, None, DocumentPage::default()),
+            ""
+        );
     }
 
     #[test]
@@ -4833,7 +4855,10 @@ mod tests {
             "page".to_string(),
             ListStyleType::UpperRoman,
         )];
-        assert_eq!(resolve_margin_box_content(&parts, 4, None), "IV");
+        assert_eq!(
+            resolve_margin_box_content(&parts, 4, None, DocumentPage::default()),
+            "IV"
+        );
     }
 
     #[test]
@@ -4845,7 +4870,10 @@ mod tests {
             ContentPart::String("x".to_string()),
             ContentPart::CloseQuote,
         ];
-        assert_eq!(resolve_margin_box_content(&parts, 1, None), "x");
+        assert_eq!(
+            resolve_margin_box_content(&parts, 1, None, DocumentPage::default()),
+            "x"
+        );
     }
 
     #[test]

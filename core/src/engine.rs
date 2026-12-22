@@ -35,15 +35,16 @@ use crate::layout::{
     LaidOutBox, LaidOutContent, Page, PageSettings, Rect,
 };
 use crate::pdf::{
-    collect_tag_roles, Bookmark, DestinationScope, DocumentSetup, ImageAssetCache, LinkSettings,
-    PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
+    collect_tag_roles, Bookmark, DestinationScope, DocumentSetup, DocumentValues, ImageAssetCache,
+    LinkSettings, PageOverlay, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter,
+    SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
     compute_styles, extract_author_stylesheet, resolve_page_rule_variables, resolve_page_rules,
     root_custom_properties, rules_use_page_count, user_agent_stylesheet, BookmarkLabelPart,
-    BookmarkState, ComputedStyle, CustomProperties, Display, LengthPercentageOrAuto, PageRule,
-    Position, RgbaColor, Stylesheet,
+    BookmarkState, ComputedStyle, ContentPart, CustomProperties, Display, DocumentPage,
+    LengthPercentageOrAuto, PageRule, Position, PropertyDeclaration, RgbaColor, Stylesheet,
 };
 use crate::style::{FontStyle, FontWeight};
 
@@ -61,6 +62,9 @@ pub struct DocumentOptions {
     /// [`LocalAccess::allowed_dirs`], the only one it may read local files from. `None` uses
     /// [`EngineOptions::base_dir`].
     pub base_dir: Option<PathBuf>,
+    /// Where the document came from, which
+    /// [`HeaderFooterPlaceholders::webpage_token`] stands for.
+    pub webpage: Option<String>,
 }
 
 /// The fonts of a PDF, and the system fonts they are looked up in.
@@ -74,9 +78,13 @@ struct Pdf<S: Sink> {
     writer: StreamingPdfWriter<S>,
     /// The first document's setup, which the cover and the table of contents are drawn with.
     first: Rc<DocumentSetup>,
+    /// The fonts of the documents after the first, which the table of contents falls back to
+    /// for the headings the first one's fonts cannot draw.
+    later_fonts: Vec<FontView>,
     /// The number of bookmarked elements so far, so each continues the document order.
     bookmark_count: usize,
-    /// Under `Mode::Streaming`, the TOC headings whose page is known, in document order.
+    /// The TOC headings whose page is known, in document order, where the TOC is written
+    /// after the body (under `Mode::Streaming`, and with several documents).
     headings: Vec<TocHeading>,
     /// The number of headings collected so far, so automatic anchors stay unique.
     heading_serial: usize,
@@ -87,11 +95,45 @@ impl<S: Sink> Pdf<S> {
         Self {
             writer,
             first,
+            later_fonts: Vec::new(),
             bookmark_count: 0,
             headings: Vec::new(),
             heading_serial: 0,
         }
     }
+}
+
+/// The title of the PDF: `--title`, else the first document's `<title>`.
+fn pdf_title(output: &PdfOutputOptions, first_title: &str) -> String {
+    let mut metadata = output.metadata.clone();
+    metadata.fill_title_from_document(Some(first_title.to_owned()));
+    metadata.title.unwrap_or_default()
+}
+
+/// The setup the cover and the table of contents are written with: the first document's,
+/// with the PDF's title for a title and no source.
+fn front_setup(
+    first: &DocumentSetup,
+    options: &EngineOptions,
+    author: &[PageRule],
+    root_properties: &CustomProperties,
+) -> Rc<DocumentSetup> {
+    let values = DocumentValues {
+        title: first.values.doctitle.clone(),
+        doctitle: first.values.doctitle.clone(),
+        webpage: String::new(),
+    };
+    Rc::new(DocumentSetup {
+        page_rules: page_rules_with_extra(
+            options.extra_page_css.as_deref(),
+            author,
+            root_properties,
+            &options.header_footer_html.placeholders,
+            &values,
+        ),
+        values,
+        ..first.clone()
+    })
 }
 
 /// The fonts, with the view of a new document: `--font` and the generic fonts, which every
@@ -339,11 +381,16 @@ pub struct HeaderFooterHtml {
     pub placeholders: HeaderFooterPlaceholders,
 }
 
-/// The text that stands for a page number in [`HeaderFooterHtml`] templates.
+/// The text that stands for a page number in [`HeaderFooterHtml`] templates, and for what
+/// differs between the documents of a PDF of several (#173). An empty one of those stands
+/// for nothing.
 ///
 /// Any other placeholder is expected to be expanded by the caller before the templates are
-/// passed in; only the page numbers change from page to page. The command uses `[page]` and
-/// `[topage]`.
+/// passed in. The command uses `[page]` and `[topage]`.
+///
+/// The title, PDF title and source tokens are also replaced in the text of the margin boxes
+/// of [`EngineOptions::extra_page_css`], where the page's number within its document and the
+/// number of its pages are `counter(sitepage)` and `counter(sitepages)`.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct HeaderFooterPlaceholders {
@@ -351,6 +398,21 @@ pub struct HeaderFooterPlaceholders {
     pub page_token: String,
     /// Replaced with the total number of pages, including in [`Mode::Streaming`].
     pub total_pages_token: String,
+    /// Replaced with the page's number within its document, from 1.
+    #[doc(hidden)]
+    pub site_page_token: String,
+    /// Replaced with the number of pages of the page's document.
+    #[doc(hidden)]
+    pub site_pages_token: String,
+    /// Replaced with the `<title>` of the page's document.
+    #[doc(hidden)]
+    pub title_token: String,
+    /// Replaced with the title of the PDF.
+    #[doc(hidden)]
+    pub doctitle_token: String,
+    /// Replaced with where the page's document came from ([`DocumentOptions::webpage`]).
+    #[doc(hidden)]
+    pub webpage_token: String,
 }
 
 impl HeaderFooterHtml {
@@ -363,13 +425,25 @@ impl HeaderFooterHtml {
     /// across pages).
     #[doc(hidden)]
     pub fn depends_on_page(&self) -> bool {
+        let placeholders = &self.placeholders;
         [self.header.as_deref(), self.footer.as_deref()]
             .into_iter()
             .flatten()
             .any(|html| {
-                html.contains(&self.placeholders.page_token)
-                    || html.contains(&self.placeholders.total_pages_token)
+                html.contains(&placeholders.page_token)
+                    || html.contains(&placeholders.total_pages_token)
+                    || contains_token(html, &placeholders.site_page_token)
+                    || contains_token(html, &placeholders.site_pages_token)
             })
+    }
+
+    /// Whether it uses the number of pages of a document, which under `Mode::Streaming` is
+    /// only known once the document ends.
+    fn uses_site_pages(&self) -> bool {
+        [self.header.as_deref(), self.footer.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|html| contains_token(html, &self.placeholders.site_pages_token))
     }
 
     /// Whether it uses the total page count, requiring deferred overlays in streaming mode.
@@ -384,12 +458,78 @@ impl HeaderFooterHtml {
             .any(|html| html.contains(&self.placeholders.total_pages_token))
     }
 
-    fn expand(&self, template: &str, page: usize, total_pages: Option<usize>) -> String {
-        let total = total_pages.map(|t| t.to_string()).unwrap_or_default();
-        template
-            .replace(&self.placeholders.page_token, &page.to_string())
-            .replace(&self.placeholders.total_pages_token, &total)
+    fn expand(&self, template: &str, page: &PageValues<'_>) -> String {
+        let number_or_empty = |n: Option<usize>| n.map(|n| n.to_string()).unwrap_or_default();
+        let placeholders = &self.placeholders;
+        let numbered = template
+            .replace(&placeholders.page_token, &page.number.to_string())
+            .replace(
+                &placeholders.total_pages_token,
+                &number_or_empty(page.total),
+            );
+        // The titles come last and all at once, so nothing in one is taken for a placeholder.
+        replace_tokens(
+            &numbered,
+            &[
+                (&placeholders.site_page_token, &page.at.number.to_string()),
+                (
+                    &placeholders.site_pages_token,
+                    &number_or_empty(page.at.count),
+                ),
+                (
+                    &placeholders.title_token,
+                    &escape_html(&page.document.title),
+                ),
+                (
+                    &placeholders.doctitle_token,
+                    &escape_html(&page.document.doctitle),
+                ),
+                (
+                    &placeholders.webpage_token,
+                    &escape_html(&page.document.webpage),
+                ),
+            ],
+        )
     }
+}
+
+/// The values of one page's header and footer.
+struct PageValues<'a> {
+    /// The displayed page number.
+    number: usize,
+    total: Option<usize>,
+    at: DocumentPage,
+    document: &'a DocumentValues,
+}
+
+fn contains_token(text: &str, token: &str) -> bool {
+    !token.is_empty() && text.contains(token)
+}
+
+/// Replace every token of `replacements` in one pass over `text`, leaving empty tokens out.
+fn replace_tokens(text: &str, replacements: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((at, token, value)) = replacements
+        .iter()
+        .filter(|(token, _)| !token.is_empty())
+        .filter_map(|&(token, value)| Some((rest.find(token)?, token, value)))
+        .min_by_key(|&(at, ..)| at)
+    {
+        out.push_str(&rest[..at]);
+        out.push_str(value);
+        rest = &rest[at + token.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 /// Build the `PageSettings` and clip rectangle relative to the margin area, for the header
@@ -513,10 +653,10 @@ pub(crate) fn load_overlay_font_faces(
 /// resource identities remain stable and repeated logos are embedded only once.
 #[derive(Default)]
 struct OverlayCache {
-    /// The overlays of templates without a page number, and the page they were laid out
-    /// for: the header and footer are shared by the documents of a PDF, whose pages can
-    /// differ in size and margins (#173).
-    pages: Option<(PageSettings, Vec<PageOverlay>)>,
+    /// The overlays of templates without a page number, and the page and titles they were
+    /// laid out for: the header and footer are shared by the documents of a PDF, which can
+    /// differ in them (#173).
+    pages: Option<(PageSettings, DocumentValues, Vec<PageOverlay>)>,
     images: Option<ImageAssetCache>,
     /// Fetched stylesheets, kept so a remote `<link>` is not fetched again for every page.
     stylesheets: DocumentImageCache,
@@ -526,14 +666,63 @@ struct OverlayCache {
     view: Option<FontView>,
 }
 
+/// The header and footer of one page, failing where an image of theirs did not load and
+/// that is to abort the conversion.
+fn checked_page_overlays<E>(
+    options: &EngineOptions,
+    fonts: &FontCollection,
+    settings: &PageSettings,
+    page: &PageValues<'_>,
+    cache: &mut OverlayCache,
+) -> Result<Vec<PageOverlay>, EngineError<E>> {
+    if options.header_footer_html.is_empty() {
+        return Ok(Vec::new());
+    }
+    let overlays = build_page_overlays(
+        &options.header_footer_html,
+        fonts,
+        settings,
+        page,
+        options.allow_remote_assets,
+        cache,
+        options.content.load_images,
+    );
+    if options.content.abort_on_media_error {
+        if let Some(err) = cache.images.as_ref().and_then(ImageAssetCache::had_errors) {
+            return Err(EngineError::MediaLoad(err));
+        }
+    }
+    Ok(overlays)
+}
+
+/// The values of the header and footer of one page of the table of contents. It belongs to
+/// the PDF rather than to a document, and its pages are counted by themselves.
+fn toc_page_values(
+    number: usize,
+    total: Option<usize>,
+    index: usize,
+    count: usize,
+    setup: &DocumentSetup,
+) -> PageValues<'_> {
+    PageValues {
+        number,
+        total,
+        at: DocumentPage {
+            starts: false,
+            number: index + 1,
+            count: Some(count),
+        },
+        document: &setup.values,
+    }
+}
+
 /// Build the header/footer overlays to composite onto this page.
 #[allow(clippy::too_many_arguments)]
 fn build_page_overlays(
     html: &HeaderFooterHtml,
     fonts: &FontCollection,
     settings: &PageSettings,
-    page_number: usize,
-    total_pages: Option<usize>,
+    page: &PageValues<'_>,
     allow_remote_assets: bool,
     cached: &mut OverlayCache,
     load_images: bool,
@@ -551,8 +740,8 @@ fn build_page_overlays(
     // Where no page number is involved, the layout is reused for pages like the one it
     // was made for.
     if !html.depends_on_page() {
-        if let Some((laid_out_for, overlays)) = cached.pages.as_ref() {
-            if laid_out_for == settings {
+        if let Some((laid_out_for, values, overlays)) = cached.pages.as_ref() {
+            if laid_out_for == settings && values == page.document {
                 return overlays.clone();
             }
         }
@@ -572,7 +761,7 @@ fn build_page_overlays(
     let mut overlays = Vec::new();
     for (template, top) in [(&html.header, true), (&html.footer, false)] {
         let Some(template) = template else { continue };
-        let text = html.expand(template, page_number, total_pages);
+        let text = html.expand(template, page);
         if let Some(overlay) = layout_overlay(
             &text,
             fonts,
@@ -586,7 +775,7 @@ fn build_page_overlays(
         }
     }
     if !html.depends_on_page() {
-        cached.pages = Some((*settings, overlays.clone()));
+        cached.pages = Some((*settings, page.document.clone(), overlays.clone()));
     }
     overlays
 }
@@ -644,7 +833,13 @@ pub struct TocHeading {
     /// The heading's `id`, or `__sgtoc_N` for a heading without one. Link to the heading
     /// with `href="#<anchor>"`, as to any element. It is the value as the document has it,
     /// so escape it for the HTML.
+    ///
+    /// In a PDF of several documents the same `id` can be in more than one, so the anchor is
+    /// the name of the heading's destination in full, which a link names as it is (#173).
     pub anchor: String,
+    /// The 0-based place of the heading's document among those of the PDF (#173).
+    #[doc(hidden)]
+    pub document_index: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -726,6 +921,7 @@ fn collect_headings<'a>(
     pages: impl IntoIterator<Item = &'a [LaidOutBox]>,
     anchor_ids: &mut HashMap<NodeId, String>,
     serial_start: usize,
+    document_index: u32,
 ) -> Vec<(NodeId, TocHeading)> {
     fn heading_level(dom: &Dom, node: NodeId) -> Option<u8> {
         let NodeData::Element { name, .. } = &dom.node(node).data else {
@@ -829,6 +1025,7 @@ fn collect_headings<'a>(
                     title: title.split_whitespace().collect::<Vec<_>>().join(" "),
                     body_page,
                     anchor,
+                    document_index,
                 },
             )
         })
@@ -1142,6 +1339,23 @@ fn warn_unresolved_font_families(
     }
 }
 
+/// Replace tokens in the strings of the margin boxes' `content`.
+fn replace_in_margin_boxes(rules: &mut [PageRule], replacements: &[(&str, &str)]) {
+    let boxes = rules
+        .iter_mut()
+        .flat_map(|rule| rule.margin_boxes.values_mut());
+    for declaration in boxes.flatten() {
+        let PropertyDeclaration::Content(Some(parts)) = declaration else {
+            continue;
+        };
+        for part in parts {
+            if let ContentPart::String(text) = part {
+                *text = replace_tokens(text, replacements);
+            }
+        }
+    }
+}
+
 /// Return the `@page` rules of `EngineOptions::extra_page_css` placed before the author's rules.
 ///
 /// `var()` inside `@page` is resolved against the custom properties of the root element
@@ -1150,10 +1364,22 @@ fn page_rules_with_extra(
     extra_css: Option<&str>,
     author: &[PageRule],
     root_properties: &CustomProperties,
+    placeholders: &HeaderFooterPlaceholders,
+    values: &DocumentValues,
 ) -> Vec<PageRule> {
     let mut rules = extra_css
         .map(|css| crate::style::parse_stylesheet(css).page_rules)
         .unwrap_or_default();
+    // The shared header and footer say what each document's are. The documents' own rules
+    // are left as written.
+    replace_in_margin_boxes(
+        &mut rules,
+        &[
+            (&placeholders.title_token, &values.title),
+            (&placeholders.doctitle_token, &values.doctitle),
+            (&placeholders.webpage_token, &values.webpage),
+        ],
+    );
     rules.extend_from_slice(author);
     resolve_page_rule_variables(&rules, root_properties)
 }
@@ -1393,7 +1619,7 @@ impl<S: Sink> Engine<S> {
     /// document's is matched by its page number, as in a PDF of one document, so with
     /// `page_offset` set it has no `:first` page.
     ///
-    /// A second document is refused with a table of contents or smart shrinking.
+    /// A second document is refused with smart shrinking.
     ///
     /// Call it before feeding the first document too, to give that one its options. An error
     /// leaves the engine unusable, and fails the whole PDF.
@@ -1409,12 +1635,6 @@ impl<S: Sink> Engine<S> {
                 return Err(EngineError::UnsupportedWithSeveralDocuments(
                     "smart shrinking cannot be used with several documents in one PDF\n  \
                      (it draws the pages of each document at a scale of its own, and a PDF has one).\n  \
-                     To use it, give one document",
-                ));
-            }
-            if self.options.toc.enabled {
-                return Err(EngineError::UnsupportedWithSeveralDocuments(
-                    "a table of contents over several documents is not implemented yet (#173).\n  \
                      To use it, give one document",
                 ));
             }
@@ -1494,11 +1714,6 @@ impl<S: Sink> Engine<S> {
     /// Do what is left of the current document, writing its pages. `last` is whether no
     /// other follows it.
     fn finish_document(&mut self, last: bool) -> Result<(), EngineError<S::Error>> {
-        // The documents of a PDF with several have no table of contents yet.
-        assert!(
-            !self.options.toc.enabled || (last && self.document_index == 0),
-            "a table of contents over several documents is not implemented yet (#173)"
-        );
         if self.options.mode != Mode::Streaming {
             return self.render_batch_document(last);
         }
@@ -1547,10 +1762,22 @@ impl<S: Sink> Engine<S> {
         let mut anchor_ids: HashMap<NodeId, String> =
             collect_anchor_targets(&dom).into_iter().collect();
         let root_properties = root_custom_properties(&dom, &ua, &author);
+        let title = find_document_title(&dom).unwrap_or_default();
+        let values = DocumentValues {
+            doctitle: match &self.pdf {
+                Some(pdf) => pdf.first.values.doctitle.clone(),
+                None => pdf_title(&options.output, &title),
+            },
+            title,
+            webpage: self.document.webpage.clone().unwrap_or_default(),
+        };
+        let placeholders = &options.header_footer_html.placeholders;
         let page_rules = page_rules_with_extra(
             options.extra_page_css.as_deref(),
             &author.page_rules,
             &root_properties,
+            placeholders,
+            &values,
         );
         let mut page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
 
@@ -1653,33 +1880,49 @@ impl<S: Sink> Engine<S> {
             }
         }
 
+        let pages_before = self
+            .pdf
+            .as_ref()
+            .map_or(0, |pdf| pdf.writer.body_page_count());
+        // A table of contents over several documents is only complete after the last, so it
+        // is written then, as under `Mode::Streaming`.
+        let toc_at_end = options.toc.enabled && several;
+
         // Collecting the headings for the table of contents. A heading with no `id` is given
         // an automatic `id`, which is added to `anchor_ids`.
-        let headings = if options.toc.enabled {
+        let headings: Vec<TocHeading> = if options.toc.enabled {
             collect_headings(
                 &dom,
                 pages.iter().map(|page| page.boxes.as_slice()),
                 &mut anchor_ids,
                 0,
+                scope.index(),
             )
             .into_iter()
-            .map(|(_, heading)| heading)
+            .map(|(_, mut heading)| {
+                heading.body_page += pages_before;
+                heading
+            })
             .collect()
         } else {
             Vec::new()
         };
 
-        // What this document's own `@page` rules, `<base href>` and fonts say. The cover and
-        // the TOC are written with the first document's.
+        // What this document's own `@page` rules, `<base href>`, fonts and titles say.
         let document = Rc::new(DocumentSetup {
             settings: page_settings,
             page_rules: page_rules.clone(),
             base_href: base_href.clone(),
             fonts: fonts.view(),
+            values,
         });
 
         // The cover page is assembled first, as an independent document.
         let first_document = self.pdf.is_none();
+        // The cover and the TOC are written with the first document's setup, as pages of the
+        // PDF rather than of that document.
+        let front_setup = first_document
+            .then(|| front_setup(&document, options, &author.page_rules, &root_properties));
         let (cover_pages, cover_styles) = match &options.cover_html {
             Some(html) if first_document => render_standalone_document(html, fonts, &page_settings),
             _ => (Vec::new(), HashMap::new()),
@@ -1687,7 +1930,7 @@ impl<S: Sink> Engine<S> {
 
         // The table of contents shifts the body's page numbers by its own page count, so it
         // is rebuilt up to three times until the page count converges.
-        let (toc_pages, toc_styles) = if options.toc.enabled {
+        let (toc_pages, toc_styles) = if options.toc.enabled && !toc_at_end {
             build_toc_pages(
                 &headings,
                 &options.toc,
@@ -1699,10 +1942,6 @@ impl<S: Sink> Engine<S> {
             (Vec::new(), HashMap::new())
         };
 
-        let pages_before = self
-            .pdf
-            .as_ref()
-            .map_or(0, |pdf| pdf.writer.body_page_count());
         let numbering = PageNumberPlan::new(
             cover_pages.len(),
             toc_pages.len(),
@@ -1752,7 +1991,10 @@ impl<S: Sink> Engine<S> {
                 tag_roles,
             )
             .map_err(EngineError::Io)?;
-            writer.defer_page_overlays(several && options.header_footer_html.uses_total_pages());
+            // With the TOC at the end, every body page number moves by its length.
+            writer.defer_page_overlays(
+                toc_at_end || (several && options.header_footer_html.uses_total_pages()),
+            );
 
             // The write order is cover, then TOC, then body. Page numbers do not count the
             // cover and start from `1 + --page-offset` at the TOC.
@@ -1762,9 +2004,10 @@ impl<S: Sink> Engine<S> {
             // anything links to, and whose `NodeId`s would collide with the body's. They are
             // in the first scope, as they always were: their `#id` links go to the first
             // document's destinations.
+            let front_setup = front_setup.expect("made for the first document");
             writer.begin_document(
                 DestinationScope::FIRST,
-                Rc::clone(&document),
+                Rc::clone(&front_setup),
                 HashMap::new(),
                 None,
             );
@@ -1778,21 +2021,39 @@ impl<S: Sink> Engine<S> {
             }
 
             for (index, page) in toc_pages.iter().enumerate() {
+                let number = numbering.displayed_toc_page(index)?;
+                if !writer.defers_page_overlays() {
+                    let count = toc_pages.len();
+                    writer.set_page_overlays(checked_page_overlays(
+                        options,
+                        fonts,
+                        &front_setup.settings,
+                        &toc_page_values(number, total_pages, index, count, &front_setup),
+                        &mut self.overlay_cache,
+                    )?);
+                }
                 writer.set_next_page_role(PageRole::Toc);
-                writer.set_next_page_number(Some(numbering.displayed_toc_page(index)?));
+                writer.set_next_page_number(Some(number));
                 writer
                     .write_page(page, &toc_styles, &empty_images, fonts, total_pages)
                     .map_err(EngineError::Io)?;
             }
-            self.pdf = Some(Pdf::new(writer, Rc::clone(&document)));
+            self.pdf = Some(Pdf::new(writer, front_setup));
             None
         } else {
             Some(tag_roles)
         };
 
         let pdf = self.pdf.as_mut().expect("made for the first document");
+        if self.document_index > 0 {
+            pdf.later_fonts.push(document.fonts.clone());
+        }
+        if toc_at_end {
+            pdf.headings.extend(headings);
+        }
         // The cover and the TOC are separate documents whose `NodeId`s would collide with the
         // body's, so the body's bookmarks are registered only after them.
+        let values = document.values.clone();
         pdf.writer
             .begin_document(scope, document, anchor_ids, tag_roles);
         pdf.writer.add_bookmarks(collect_bookmarks(
@@ -1810,8 +2071,16 @@ impl<S: Sink> Engine<S> {
                     &options.header_footer_html,
                     fonts,
                     &page_settings,
-                    page_number,
-                    total_pages,
+                    &PageValues {
+                        number: page_number,
+                        total: total_pages,
+                        at: DocumentPage {
+                            starts: false,
+                            number: index + 1,
+                            count: Some(pages.len()),
+                        },
+                        document: &values,
+                    },
                     options.allow_remote_assets,
                     &mut self.overlay_cache,
                     options.content.load_images,
@@ -1859,11 +2128,33 @@ impl<S: Sink> Engine<S> {
         let fonts = &mut fonts.collection;
 
         // The TOC pages are written after the body, but the page tree lists them before it.
-        if self.options.mode == Mode::Streaming && self.options.toc.enabled {
+        // The TOC of a single batch document is already written.
+        if self.options.toc.enabled
+            && (self.options.mode == Mode::Streaming || self.document_index > 0)
+        {
             check_deadline(self.options.deadline)?;
             fonts.use_view(&pdf.first.fonts);
+            for later in &pdf.later_fonts {
+                fonts.show_view(later);
+            }
+            // Over several documents the same `id` can be in more than one, so a link names its
+            // heading's destination in full.
+            let several = self.document_index > 0;
+            let headings: Vec<TocHeading> = if several {
+                pdf.headings
+                    .iter()
+                    .map(|heading| TocHeading {
+                        anchor: DestinationScope::new(heading.document_index)
+                            .destination_name(&heading.anchor),
+                        ..heading.clone()
+                    })
+                    .collect()
+            } else {
+                std::mem::take(&mut pdf.headings)
+            };
+            pdf.writer.name_toc_destinations(several);
             let (toc_pages, toc_styles) = build_toc_pages(
-                &pdf.headings,
+                &headings,
                 &self.options.toc,
                 self.options.page_offset,
                 fonts,
@@ -1885,19 +2176,32 @@ impl<S: Sink> Engine<S> {
                 ))?;
             pdf.writer.defer_page_overlays(false);
             // The TOC is a separate document whose `NodeId`s must not alias the body's anchors
-            // or bookmarks. Like the cover, it is in the first scope.
+            // or bookmarks. Like the cover, it is in the first scope. Its pages are the first
+            // document's, but its fonts are those just put together.
+            let setup = Rc::new(DocumentSetup {
+                fonts: fonts.view(),
+                ..(*pdf.first).clone()
+            });
             pdf.writer.begin_document(
                 DestinationScope::FIRST,
-                Rc::clone(&pdf.first),
+                Rc::clone(&setup),
                 HashMap::new(),
                 None,
             );
             let total = numbering.total_pages()?;
             for (index, page) in toc_pages.iter().enumerate() {
                 check_deadline(self.options.deadline)?;
+                let number = numbering.displayed_toc_page(index)?;
+                let count = toc_pages.len();
+                pdf.writer.set_page_overlays(checked_page_overlays(
+                    &self.options,
+                    fonts,
+                    &setup.settings,
+                    &toc_page_values(number, Some(total), index, count, &setup),
+                    &mut self.overlay_cache,
+                )?);
                 pdf.writer.set_next_page_role(PageRole::Toc);
-                pdf.writer
-                    .set_next_page_number(Some(numbering.displayed_toc_page(index)?));
+                pdf.writer.set_next_page_number(Some(number));
                 pdf.writer
                     .write_page(page, &toc_styles, &HashMap::new(), fonts, Some(total))
                     .map_err(EngineError::Io)?;
@@ -1906,20 +2210,22 @@ impl<S: Sink> Engine<S> {
 
         let options = &self.options;
         let overlay_cache = &mut self.overlay_cache;
-        let deferred_overlays =
-            options.toc.enabled || options.header_footer_html.uses_total_pages();
         pdf.writer
-            .write_deferred_decorations(fonts, |fonts, page, total, settings| {
+            .write_deferred_decorations(fonts, |fonts, page| {
                 check_deadline(options.deadline)?;
-                if !deferred_overlays {
+                if !page.overlays {
                     return Ok(Vec::new());
                 }
                 let overlays = build_page_overlays(
                     &options.header_footer_html,
                     fonts,
-                    settings,
-                    page,
-                    Some(total),
+                    &page.document.settings,
+                    &PageValues {
+                        number: page.page_number,
+                        total: Some(page.total_pages),
+                        at: page.at,
+                        document: &page.document.values,
+                    },
                     options.allow_remote_assets,
                     overlay_cache,
                     options.content.load_images,
@@ -2495,6 +2801,7 @@ mod tests {
             placeholders: HeaderFooterPlaceholders {
                 page_token: "[page]".to_string(),
                 total_pages_token: "[topage]".to_string(),
+                ..Default::default()
             },
         };
         assert!(!html.depends_on_page());
@@ -2506,8 +2813,20 @@ mod tests {
 
         let mut cached = OverlayCache::default();
         let mut header_for = |settings: &PageSettings| {
-            let overlays =
-                build_page_overlays(&html, &fonts, settings, 1, None, false, &mut cached, false);
+            let overlays = build_page_overlays(
+                &html,
+                &fonts,
+                settings,
+                &PageValues {
+                    number: 1,
+                    total: None,
+                    at: DocumentPage::default(),
+                    document: &DocumentValues::default(),
+                },
+                false,
+                &mut cached,
+                false,
+            );
             let clip = overlays[0].clip;
             (clip.x, clip.width, clip.height)
         };
@@ -2906,6 +3225,7 @@ mod tests {
                 placeholders: HeaderFooterPlaceholders {
                     page_token: "[page]".into(),
                     total_pages_token: "[topage]".into(),
+                    ..Default::default()
                 },
                 ..HeaderFooterHtml::default()
             },
@@ -2991,6 +3311,7 @@ mod tests {
                 placeholders: HeaderFooterPlaceholders {
                     page_token: "[page]".into(),
                     total_pages_token: "[topage]".into(),
+                    ..Default::default()
                 },
                 ..HeaderFooterHtml::default()
             },
