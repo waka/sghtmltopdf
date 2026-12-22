@@ -1,0 +1,1 @@
+`PdfOutputOptions::scale_from_dpi_and_zoom` (#215). `--dpi` no longer changes the scale, and `PdfOutputOptions::zoom` zooms the content and keeps the paper. To read a CSS px at another dpi, set `scale` to `72 / dpi`.

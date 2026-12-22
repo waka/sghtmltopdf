@@ -1703,8 +1703,8 @@ msgid "96"
 msgstr "96"
 
 #: src/usage/cli/reference.md:91
-msgid "CSS pxを何dpiとして解釈するか。`72`にすると1px=1pt"
-msgstr "How many dpi a CSS px stands for. At `72`, 1px equals 1pt"
+msgid "受け付けるが、レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
+msgstr "Accepted, but changes neither the layout nor the paper, as in wkhtmltopdf"
 
 #: src/usage/cli/reference.md:92
 msgid "`--zoom <FACTOR>`"
@@ -9969,8 +9969,8 @@ msgid "`-d, --dpi <dpi>`"
 msgstr "`-d, --dpi <dpi>`"
 
 #: src/migration/wkhtmltopdf-options.md:34
-msgid "既定96"
-msgstr "96 by default"
+msgid "既定96。レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
+msgstr "96 by default. Changes neither the layout nor the paper, as in wkhtmltopdf"
 
 #: src/migration/wkhtmltopdf-options.md:35
 msgid "`-H, --extended-help`"

@@ -2,7 +2,7 @@
 //!
 //! A type grouping the settings that change only how the PDF is written, never the layout
 //! result, so they can be carried around together. The CLI's `--title`,
-//! `--no-pdf-compression`, `--grayscale`, `--dpi` and `--zoom` all end up here.
+//! `--no-pdf-compression`, `--grayscale` and `--zoom` all end up here.
 
 /// The document metadata written to the PDF Info dictionary and the XMP metadata stream, and
 /// the language to the catalog.
@@ -124,15 +124,6 @@ impl Default for PdfOutputOptions {
 }
 
 impl PdfOutputOptions {
-    /// Derive the conversion factor from `--dpi` and `--zoom`.
-    ///
-    /// `dpi` is "what dpi a CSS px is read as". The default of 96dpi gives 0.75, and passing
-    /// 72 makes 1 CSS px = 1 pt. A `zoom` in `scale` scales the paper and the margins too;
-    /// [`PdfOutputOptions::zoom`] keeps them.
-    pub fn scale_from_dpi_and_zoom(dpi: f32, zoom: f32) -> f32 {
-        72.0 / dpi * zoom
-    }
-
     /// The conversion for values written directly in page coordinates (MediaBox, annotation Rects, Dests coordinates).
     pub fn to_pt(&self, px: f32) -> f32 {
         px * self.scale
@@ -341,14 +332,6 @@ mod tests {
         // A4 is 793.7 x 1122.5 CSS px, which in pt is 595.3 x 841.9 (= 210 x 297mm).
         assert!((options.to_pt(793.7) - 595.275).abs() < 0.1);
         assert!((options.to_pt(1122.5) - 841.875).abs() < 0.1);
-    }
-
-    #[test]
-    fn dpi_72_keeps_one_css_px_as_one_pt() {
-        assert!((PdfOutputOptions::scale_from_dpi_and_zoom(72.0, 1.0) - 1.0).abs() < 1e-6);
-        assert!((PdfOutputOptions::scale_from_dpi_and_zoom(96.0, 1.0) - 0.75).abs() < 1e-6);
-        // zoom multiplies the factor.
-        assert!((PdfOutputOptions::scale_from_dpi_and_zoom(96.0, 2.0) - 1.5).abs() < 1e-6);
     }
 
     #[test]

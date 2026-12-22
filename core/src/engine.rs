@@ -1432,7 +1432,7 @@ impl<S: Sink> Engine<S> {
         // Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always
         // on a page at least 1.25 times wider, drawn smaller to keep the paper size, then once
         // more on a page as wide as its content when that is wider, at most twice as wide in
-        // all, whatever `--zoom` or `--dpi`. Content that is still wider, such as a box wider
+        // all, whatever `--zoom`. Content that is still wider, such as a box wider
         // than the page area, is cut: measuring again would shrink it on every pass.
         if options.smart_shrinking {
             page_settings = scaled_page_settings(&page_settings, SMART_SHRINKING_MIN_FACTOR);
