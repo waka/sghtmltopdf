@@ -222,6 +222,7 @@ pub fn looks_like_it_has_text(bytes: &[u8]) -> bool {
 mod convert {
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
 
     use pdf_writer::{Chunk, Ref};
 
@@ -242,6 +243,18 @@ mod convert {
         chunk: RefCell<Option<Chunk>>,
         /// The Ref of the Form XObject within `chunk` (what the content stream does `Do` on).
         root: Ref,
+    }
+
+    impl VectorGraphic {
+        /// Hash what will be written, and return its length. `None` once it has been taken
+        /// by [`renumber_into_document`].
+        pub(in crate::pdf) fn hash_content(&self, state: &mut impl Hasher) -> Option<usize> {
+            let chunk = self.chunk.borrow();
+            let chunk = chunk.as_ref()?;
+            self.root.get().hash(state);
+            chunk.as_bytes().hash(state);
+            Some(chunk.len())
+        }
     }
 
     /// An SVG renumbered into the document's `Ref` space.

@@ -636,3 +636,84 @@ fn a_font_face_of_the_footer_serves_every_document_after_its_own() {
         );
     }
 }
+
+/// A directory holding a copy of the test image `source` as `name`.
+fn image_dir(dir: &str, name: &str, source: &str) -> Dir {
+    let dir = Dir::new(dir, &[]);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/images")
+        .join(source);
+    std::fs::copy(source, dir.0.join(name)).unwrap();
+    dir
+}
+
+/// Two documents, each showing `i` from its own directory.
+fn two_images(mode: Mode, one: &Dir, two: &Dir) -> Pdf {
+    let html = "<img src='i'>";
+    let documents = [one, two].map(|dir| Doc {
+        html,
+        base_dir: Some(&dir.0),
+    });
+    convert(options(mode), &documents)
+}
+
+#[test]
+fn an_image_two_documents_use_is_embedded_once() {
+    // With an alpha channel, one image is two XObjects: the colour and its mask.
+    for source in [
+        "spike_opaque.png",
+        "spike_gradient.jpg",
+        "spike_gradient_alpha.png",
+    ] {
+        let one = image_dir(&format!("shared-one-{source}"), "i", source);
+        let two = image_dir(&format!("shared-two-{source}"), "i", source);
+        for mode in MODES {
+            let alone = two_images_alone(mode, &one);
+            let pdf = two_images(mode, &one, &two);
+            assert_eq!(
+                pdf.count("/Subtype /Image"),
+                alone.count("/Subtype /Image"),
+                "{mode:?} {source}"
+            );
+            assert_eq!(pdf.page_images(0).len(), 1, "{mode:?} {source}");
+            assert_eq!(pdf.page_images(0), pdf.page_images(1), "{mode:?} {source}");
+        }
+    }
+}
+
+fn two_images_alone(mode: Mode, dir: &Dir) -> Pdf {
+    let document = Doc {
+        html: "<img src='i'>",
+        base_dir: Some(&dir.0),
+    };
+    convert(options(mode), &[document])
+}
+
+#[test]
+fn different_images_of_the_same_name_stay_apart() {
+    let one = image_dir("apart-one", "i", "spike_opaque.png");
+    let two = image_dir("apart-two", "i", "spike_gray.png");
+    for mode in MODES {
+        let pdf = two_images(mode, &one, &two);
+        assert_eq!(pdf.count("/Subtype /Image"), 2, "{mode:?}");
+        assert_ne!(pdf.page_images(0), pdf.page_images(1), "{mode:?}");
+    }
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn an_svg_two_documents_use_is_embedded_once() {
+    let one = Dir::new("svg-shared-one", &[("i", &svg(20))]);
+    let two = Dir::new("svg-shared-two", &[("i", &svg(20))]);
+    for mode in MODES {
+        let alone = two_images_alone(mode, &one);
+        let pdf = two_images(mode, &one, &two);
+        assert_eq!(
+            pdf.count("/Subtype /Form"),
+            alone.count("/Subtype /Form"),
+            "{mode:?}"
+        );
+        assert_eq!(pdf.page_forms(0), pdf.page_forms(1), "{mode:?}");
+        assert_eq!(pdf.page_forms(1), alone.page_forms(0), "{mode:?}");
+    }
+}
