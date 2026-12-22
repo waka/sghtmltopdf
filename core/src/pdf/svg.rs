@@ -54,14 +54,17 @@ impl SvgFontDb {
         Self::default()
     }
 
-    /// Build from the document's font collection.
+    /// Build from the faces of the current document's view of the font collection.
     #[cfg(feature = "svg-text")]
     pub fn from_collection(fonts: &crate::fonts::FontCollection) -> Self {
         use svg2pdf::usvg::fontdb;
 
         let mut db = fontdb::Database::new();
         let mut default_family = None;
-        for (index, font) in fonts.fonts().iter().enumerate() {
+        for (index, font) in fonts
+            .visible()
+            .filter_map(|index| Some((index, fonts.get(index)?)))
+        {
             // The font bytes are passed straight through (the file is not re-read, since some
             // paths have no file at all, such as a `data:` URI or an HTTP fetch in
             // `@font-face`). For a multi-face file such as a TTC, `load_font_source`

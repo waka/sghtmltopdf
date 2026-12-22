@@ -53,6 +53,9 @@ pub fn load_font_faces(
 ///
 /// Only the faces added by earlier calls are looked at, not those of this call: a document
 /// that declares the same face twice still gets both, as it always did.
+///
+/// Every rule's face ends up in the current document's view of `fonts`, in the order of the
+/// rules, whether this call loaded it or an earlier one did.
 #[doc(hidden)]
 pub fn load_new_font_faces(
     font_faces: &[FontFaceRule],
@@ -60,20 +63,32 @@ pub fn load_new_font_faces(
     system: &SystemFonts,
     fonts: &mut FontCollection,
 ) {
-    let loaded: Vec<_> = font_faces
+    let found: Vec<_> = font_faces
         .iter()
         .filter_map(|rule| {
             let sources = resolve_sources(rule, fetcher);
             let key = FontFaceKey::new(rule, &sources, fetcher.base_dir());
-            if fonts.has_loaded_face(&key) {
-                return None;
+            if let Some(index) = fonts.loaded_face(&key) {
+                return Some(Found::Earlier(index));
             }
-            Some((key, load_one(rule, sources, fetcher, system)?))
+            let face = load_one(rule, sources, fetcher, system)?;
+            Some(Found::New(key, Box::new(face)))
         })
         .collect();
-    for (key, face) in loaded {
-        fonts.push_loaded_face(key, face);
+    for face in found {
+        match face {
+            Found::Earlier(index) => fonts.show(index),
+            Found::New(key, face) => fonts.push_loaded_face(key, *face),
+        }
     }
+}
+
+/// The face of one `@font-face` rule, for [`load_new_font_faces`].
+enum Found {
+    /// Added to the collection by an earlier call, at this index.
+    Earlier(usize),
+    /// Loaded now.
+    New(FontFaceKey, Box<LoadedFontFace>),
 }
 
 /// What makes one `@font-face` the same as another, for [`load_new_font_faces`].

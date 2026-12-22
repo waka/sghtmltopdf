@@ -1,0 +1,638 @@
+//! Several documents in one PDF (#173): `Engine::begin_document`.
+//!
+//! The expected values come from the rules agreed in the issue: each document starts on a
+//! new page; page numbers and `counter(pages)` run across the PDF; CSS and `@page` are each
+//! document's own, as are fonts, `id`s and base directories; the cover, header, footer and
+//! user style sheets are shared. Where a document is meant to look as it would by itself,
+//! the expected value is what converting it by itself gives.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{font, Pdf};
+use sghtmltopdf::engine::{DocumentOptions, Engine, EngineOptions, FontSpec, Mode};
+use sghtmltopdf::sink::MemorySink;
+
+const MODES: [Mode; 2] = [Mode::Batch, Mode::Streaming];
+
+fn options(mode: Mode) -> EngineOptions {
+    let mut options = EngineOptions::default();
+    options.mode = mode;
+    options.disable_system_fonts = true;
+    // Without a date the PDF carries the current time.
+    options.output.metadata.creation_date = Some(0);
+    options.fonts = vec![FontSpec {
+        path: font("DejaVuSans.ttf"),
+        index: 0,
+    }];
+    options
+}
+
+/// A document and the directory its relative references are read from.
+struct Doc<'a> {
+    html: &'a str,
+    base_dir: Option<&'a Path>,
+}
+
+fn doc(html: &str) -> Doc<'_> {
+    Doc {
+        html,
+        base_dir: None,
+    }
+}
+
+fn try_convert(options: EngineOptions, documents: &[Doc<'_>]) -> Result<Vec<u8>, String> {
+    let mut engine = Engine::new(options, MemorySink::new());
+    for document in documents {
+        let mut document_options = DocumentOptions::default();
+        document_options.base_dir = document.base_dir.map(Path::to_path_buf);
+        engine
+            .begin_document(document_options)
+            .map_err(|e| e.to_string())?;
+        engine
+            .feed(document.html.as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    engine.finish().map_err(|e| e.to_string())
+}
+
+fn convert(options: EngineOptions, documents: &[Doc<'_>]) -> Pdf {
+    Pdf::parse(&try_convert(options, documents).unwrap())
+}
+
+fn convert_all(mode: Mode, documents: &[&str]) -> Pdf {
+    let documents: Vec<Doc<'_>> = documents.iter().map(|html| doc(html)).collect();
+    convert(options(mode), &documents)
+}
+
+/// A temporary directory holding `files`, removed when dropped.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("sghtmltopdf-multi-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        for (file, contents) in files {
+            std::fs::write(path.join(file), contents).unwrap();
+        }
+        Self(path)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const NUMBERED: &str = "<style>@page { @bottom-center { \
+                        content: \"p\" counter(page) \"of\" counter(pages) } }</style>";
+
+#[test]
+fn each_document_starts_on_a_new_page_and_page_numbers_run_across() {
+    let first = format!("{NUMBERED}<p>alpha</p>");
+    let second = format!("{NUMBERED}<p>beta</p><p style='break-before: page'>gamma</p>");
+    for mode in MODES {
+        let pdf = convert_all(mode, &[&first, &second]);
+        assert_eq!(
+            pdf.page_texts(),
+            ["alphap1of3", "betap2of3", "gammap3of3"],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn counter_pages_of_a_later_document_alone_counts_every_page() {
+    let second = format!("{NUMBERED}<p>beta</p>");
+    for mode in MODES {
+        let pdf = convert_all(mode, &["<p>alpha</p>", &second]);
+        assert_eq!(pdf.page_texts(), ["alpha", "betap2of2"], "{mode:?}");
+    }
+}
+
+#[test]
+fn page_offset_applies_once_to_the_whole_pdf() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.page_offset = 3;
+        options.extra_page_css =
+            Some("@page { @bottom-center { content: \"p\" counter(page) } }".to_owned());
+        let pdf = convert(options, &[doc("<p>a</p>"), doc("<p>b</p>")]);
+        assert_eq!(pdf.page_texts(), ["ap4", "bp5"], "{mode:?}");
+    }
+}
+
+#[test]
+fn the_shared_html_footer_numbers_the_pages_across_the_documents() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.header_footer_html.footer = Some("<div>n[page]t[topage]</div>".to_owned());
+        options.header_footer_html.placeholders.page_token = "[page]".to_owned();
+        options.header_footer_html.placeholders.total_pages_token = "[topage]".to_owned();
+        let pdf = convert(options, &[doc("<p>a</p>"), doc("<p>b</p>")]);
+        assert_eq!(pdf.page_texts(), ["an1t2", "bn2t2"], "{mode:?}");
+    }
+}
+
+#[test]
+fn each_document_has_its_own_at_page_size_starting_from_the_options() {
+    let first = "<style>@page { size: 200px 300px }</style><p>a</p>";
+    let second = "<p>b</p>";
+    let third = "<style>@page { size: 400px 100px }</style><p>c</p>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[first, second, third]);
+        let alone = convert_all(mode, &[second]);
+        // 1 CSS px is 0.75 pt.
+        assert_eq!(pdf.page_size(0), (150.0, 225.0), "{mode:?}");
+        assert_eq!(pdf.page_size(1), alone.page_size(0), "{mode:?}");
+        assert_eq!(pdf.page_size(2), (300.0, 75.0), "{mode:?}");
+    }
+}
+
+#[test]
+fn css_applies_to_its_own_document_only() {
+    let first = "<style>p { display: none } p::after { content: \"x\" }</style><p>a</p>b";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[first, "<p>visible</p>"]);
+        assert_eq!(pdf.page_texts(), ["b", "visible"], "{mode:?}");
+    }
+}
+
+#[test]
+fn at_page_first_is_the_first_page_of_each_document() {
+    let html = "<style>@page :first { @bottom-center { content: \"first\" } }</style>\
+                <p>a</p><p style='break-before: page'>b</p>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[html, html]);
+        assert_eq!(pdf.page_texts(), ["afirst", "b", "afirst", "b"], "{mode:?}");
+    }
+}
+
+#[test]
+fn user_style_sheets_apply_to_every_document() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.content.user_stylesheets = vec!["p::after { content: \"u\" }".to_owned()];
+        let pdf = convert(options, &[doc("<p>a</p>"), doc("<p>b</p>")]);
+        assert_eq!(pdf.page_texts(), ["au", "bu"], "{mode:?}");
+    }
+}
+
+#[test]
+fn ids_and_internal_links_stay_in_their_own_document() {
+    let html = "<a href='#t'>go</a><p id='t' style='break-before: page'>target</p>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[html, html]);
+        assert_eq!(pdf.link_target_pages(0), [Some(1)], "{mode:?}");
+        assert_eq!(pdf.link_target_pages(2), [Some(3)], "{mode:?}");
+    }
+}
+
+#[test]
+fn ids_with_characters_outside_ascii_name_their_own_documents_destinations() {
+    // #207 and the percent-encoded links of the HTML Standard, in a document that is not the
+    // first: a link finds the element whose id it writes, as written or percent-decoded, and
+    // not the one of the same id in another document.
+    let html = "<a href='#%E3%81%AF'>a</a><a href='#は'>b</a>\
+                <p id='は' style='break-before: page'>target</p>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[html, html]);
+        assert_eq!(pdf.link_target_pages(0), [Some(1), Some(1)], "{mode:?}");
+        assert_eq!(pdf.link_target_pages(2), [Some(3), Some(3)], "{mode:?}");
+    }
+}
+
+#[test]
+fn smart_shrinking_is_refused_for_a_second_document() {
+    // A PDF has one scale, and smart shrinking gives each document its own.
+    let with_smart_shrinking = || {
+        let mut options = options(Mode::Batch);
+        options.smart_shrinking = true;
+        options
+    };
+    let documents = [doc("<p>a</p>"), doc("<p>b</p>")];
+    let error = try_convert(with_smart_shrinking(), &documents).unwrap_err();
+    assert!(error.contains("smart shrinking"), "{error}");
+    // One document is what it was.
+    assert!(try_convert(with_smart_shrinking(), &documents[..1]).is_ok());
+}
+
+#[test]
+fn a_link_does_not_reach_an_id_of_another_document() {
+    let first = "<p id='only-here'>a</p>";
+    let second = "<a href='#only-here'>go</a>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[first, second]);
+        assert_eq!(pdf.link_target_pages(1), [None], "{mode:?}");
+    }
+}
+
+#[test]
+fn the_cover_comes_once_before_the_first_document() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.cover_html = Some("<p>cover</p>".to_owned());
+        let pdf = convert(options, &[doc("<p>a</p>"), doc("<p>b</p>")]);
+        assert_eq!(pdf.page_texts(), ["cover", "a", "b"], "{mode:?}");
+    }
+}
+
+/// As a batch document with no content has one page by itself, so it has one among others.
+#[test]
+fn an_empty_document_still_has_its_page() {
+    for mode in MODES {
+        assert_eq!(
+            convert_all(mode, &["", "<p>b</p>", ""]).page_texts(),
+            ["", "b", ""],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn the_title_and_language_are_those_of_the_first_document() {
+    let first = "<html lang='ja'><head><title>One</title></head><body>a</body></html>";
+    let second = "<html lang='fr'><head><title>Two</title></head><body>b</body></html>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[first, second]);
+        assert!(pdf.contains("/Title (One)"), "{mode:?}");
+        assert!(!pdf.contains("(Two)"), "{mode:?}");
+        assert!(pdf.contains("/Lang (ja)"), "{mode:?}");
+        assert!(!pdf.contains("/Lang (fr)"), "{mode:?}");
+
+        let untitled = convert_all(mode, &["<p>a</p>", second]);
+        assert!(!untitled.contains("/Title (Two)"), "{mode:?}");
+        assert!(!untitled.contains("/Lang"), "{mode:?}");
+
+        let mut options = options(mode);
+        options.output.metadata.title = Some("Given".to_owned());
+        let given = convert(options, &[doc(first), doc(second)]);
+        assert!(given.contains("/Title (Given)"), "{mode:?}");
+    }
+}
+
+#[test]
+fn each_document_reads_its_relative_references_from_its_own_base_dir() {
+    let one = Dir::new("own-one", &[("s.css", "p::after { content: \"one\" }")]);
+    let two = Dir::new("own-two", &[("s.css", "p::after { content: \"two\" }")]);
+    let html = "<link rel='stylesheet' href='s.css'><p>x</p>";
+    for mode in MODES {
+        let documents = [
+            Doc {
+                html,
+                base_dir: Some(&one.0),
+            },
+            Doc {
+                html,
+                base_dir: Some(&two.0),
+            },
+        ];
+        let pdf = convert(options(mode), &documents);
+        assert_eq!(pdf.page_texts(), ["xone", "xtwo"], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_document_reads_another_documents_directory_only_if_it_is_allowed() {
+    let one = Dir::new("access-one", &[("s.css", "p::after { content: \"one\" }")]);
+    let two = Dir::new("access-two", &[]);
+    let name = one.0.file_name().unwrap().to_str().unwrap();
+    let second = format!("<link rel='stylesheet' href='../{name}/s.css'><p>b</p>");
+    for mode in MODES {
+        let documents = [
+            Doc {
+                html: "<p>a</p>",
+                base_dir: Some(&one.0),
+            },
+            Doc {
+                html: &second,
+                base_dir: Some(&two.0),
+            },
+        ];
+        let pdf = convert(options(mode), &documents);
+        assert_eq!(pdf.page_texts(), ["a", "b"], "{mode:?}");
+
+        let mut allowed = options(mode);
+        allowed.local_access.allowed_dirs = vec![one.0.clone(), two.0.clone()];
+        let pdf = convert(allowed, &documents);
+        assert_eq!(pdf.page_texts(), ["a", "bone"], "{mode:?}");
+    }
+}
+
+fn svg(width: u32) -> String {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='10'>\
+         <rect width='{width}' height='10'/></svg>"
+    )
+}
+
+#[test]
+fn an_image_of_the_same_name_is_each_documents_own() {
+    let one = Dir::new("img-one", &[("i.svg", &svg(20))]);
+    let two = Dir::new("img-two", &[("i.svg", &svg(70))]);
+    let html = "<img src='i.svg'>";
+    for mode in MODES {
+        let second = Doc {
+            html,
+            base_dir: Some(&two.0),
+        };
+        let alone = convert(options(mode), &[second]);
+        let documents = [
+            Doc {
+                html,
+                base_dir: Some(&one.0),
+            },
+            Doc {
+                html,
+                base_dir: Some(&two.0),
+            },
+        ];
+        let pdf = convert(options(mode), &documents);
+        assert_eq!(pdf.page_forms(1), alone.page_forms(0), "{mode:?}");
+        assert_ne!(pdf.page_forms(0), pdf.page_forms(1), "{mode:?}");
+    }
+}
+
+fn face(family: &str, file: &str) -> String {
+    format!("<style>@font-face {{ font-family: {family}; src: url({file}) }}</style>")
+}
+
+/// The fonts each page of `documents` draws its text with, with the test fonts as the base
+/// directory.
+fn page_fonts(mode: Mode, documents: &[&str]) -> Vec<Vec<String>> {
+    let fonts = font("");
+    let documents: Vec<Doc<'_>> = documents
+        .iter()
+        .map(|html| Doc {
+            html,
+            base_dir: Some(&fonts),
+        })
+        .collect();
+    let pdf = convert(options(mode), &documents);
+    (0..pdf.page_count()).map(|i| pdf.page_fonts(i)).collect()
+}
+
+const USES_X: &str = "<p style='font-family: x'>text</p>";
+
+#[test]
+fn a_family_declared_by_an_earlier_document_is_not_available_to_a_later_one() {
+    let first = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    for mode in MODES {
+        let pages = page_fonts(mode, &[&first, USES_X]);
+        assert_eq!(pages[0], ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(pages[1], ["DejaVuSans"], "{mode:?}");
+    }
+}
+
+#[test]
+fn the_same_family_name_means_each_documents_own_file() {
+    let first = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    let second = format!("{}{USES_X}", face("x", "DejaVuSansMono.ttf"));
+    for mode in MODES {
+        let pages = page_fonts(mode, &[&first, &second]);
+        assert_eq!(pages[0], ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(pages[1], ["DejaVuSansMono"], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_face_two_documents_declare_serves_both_and_is_embedded_once() {
+    let html = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    for mode in MODES {
+        let fonts = font("");
+        let documents = [
+            Doc {
+                html: &html,
+                base_dir: Some(&fonts),
+            },
+            Doc {
+                html: &html,
+                base_dir: Some(&fonts),
+            },
+        ];
+        let pdf = convert(options(mode), &documents);
+        assert_eq!(pdf.page_fonts(0), ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(pdf.page_fonts(1), ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(pdf.embedded_fonts(), ["DejaVuSans-Bold"], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_character_the_documents_fonts_lack_is_not_taken_from_another_documents_face() {
+    // DejaVu Sans has no kana, so by itself the second document cannot draw them.
+    let first = format!(
+        "{}<p style='font-family: x'>\u{3042}</p>",
+        face("x", "NotoSansCJK-Regular.ttc")
+    );
+    let second = "<p>\u{3042}</p>";
+    for mode in MODES {
+        let pages = page_fonts(mode, &[&first, second]);
+        assert_eq!(pages[1], page_fonts(mode, &[second])[0], "{mode:?}");
+        assert_ne!(pages[0], pages[1], "{mode:?}");
+    }
+}
+
+/// Without `svg-text` the text of an SVG is not drawn at all.
+#[cfg(feature = "svg-text")]
+#[test]
+fn svg_text_is_drawn_with_the_documents_own_fonts() {
+    let first = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    let second = "<svg width='200' height='40'>\
+                  <text x='0' y='30' font-family='x' font-size='30'>text</text></svg>";
+    for mode in MODES {
+        let pages = page_fonts(mode, &[&first, second]);
+        assert_eq!(pages[1], ["DejaVuSans"], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_document_with_no_font_of_its_own_does_not_borrow_an_earlier_ones() {
+    let first = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    let fonts = font("");
+    for mode in MODES {
+        let mut no_fonts = options(mode);
+        no_fonts.fonts = Vec::new();
+        let documents = [
+            Doc {
+                html: &first,
+                base_dir: Some(&fonts),
+            },
+            doc("<p>text</p>"),
+        ];
+        // By itself the second document has no usable font.
+        let mut alone = options(mode);
+        alone.fonts = Vec::new();
+        let alone = try_convert(alone, &[doc("<p>text</p>")]).unwrap_err();
+        assert_eq!(
+            try_convert(no_fonts, &documents).unwrap_err(),
+            alone,
+            "{mode:?}"
+        );
+    }
+}
+
+/// `MAX_NODES` is 500,000; a comment is a node that costs nothing to lay out.
+#[test]
+fn the_node_limit_applies_to_each_document() {
+    let comments = |count: usize| format!("<p>a</p>{}", "<!---->".repeat(count));
+    let within = comments(300_000);
+    assert!(try_convert(options(Mode::Batch), &[doc(&within), doc(&within)]).is_ok());
+    let over = comments(500_000);
+    assert!(try_convert(options(Mode::Batch), &[doc("<p>a</p>"), doc(&over)]).is_err());
+}
+
+/// `EngineOptions::deadline` is for the whole PDF: it keeps counting across the start of a
+/// further document, which is not given a deadline of its own.
+#[test]
+fn the_deadline_covers_the_whole_run() {
+    let documents = [doc("<p>a</p>"), doc("<p>b</p>")];
+    for mode in MODES {
+        // Without a deadline the same documents convert.
+        assert!(try_convert(options(mode), &documents).is_ok(), "{mode:?}");
+
+        // A deadline that is far enough for the first document and the start of the second,
+        // and passes while the second is being fed.
+        let duration = std::time::Duration::from_secs(1);
+        let mut engine_options = options(mode);
+        engine_options.deadline = Some(std::time::Instant::now() + duration);
+        let mut engine = Engine::new(engine_options, MemorySink::new());
+        engine.begin_document(DocumentOptions::default()).unwrap();
+        engine.feed(b"<p>a</p>").unwrap();
+        engine.begin_document(DocumentOptions::default()).unwrap();
+        std::thread::sleep(duration + std::time::Duration::from_millis(100));
+        let outcome = engine
+            .feed(b"<p>b</p>")
+            .and_then(|()| engine.finish().map(|_| ()));
+        assert!(
+            matches!(outcome, Err(sghtmltopdf::engine::EngineError::TimedOut)),
+            "{mode:?}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn a_failure_in_any_document_fails_the_conversion() {
+    let missing = "<img src='no-such-file.png'>";
+    for mode in MODES {
+        for documents in [[missing, "<p>b</p>"], ["<p>a</p>", missing]] {
+            let mut strict = options(mode);
+            strict.content.abort_on_media_error = true;
+            let documents = documents.map(doc);
+            assert!(try_convert(strict, &documents).is_err(), "{mode:?}");
+        }
+    }
+}
+
+#[test]
+fn the_outline_covers_every_document_each_starting_at_the_top() {
+    let first = "<style>h1 { bookmark-level: 1 }</style><h1>One</h1>";
+    // A level-2 heading with no level-1 before it in its own document.
+    let second = "<style>h2 { bookmark-level: 2 }</style><h2>Two</h2>";
+    for mode in MODES {
+        let pdf = convert_all(mode, &[first, second]);
+        assert_eq!(
+            pdf.outline(),
+            [("One".to_owned(), 0, 0), ("Two".to_owned(), 0, 1)],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_tagged_pdf_tags_the_elements_of_every_document() {
+    let mut tagged = options(Mode::Batch);
+    tagged.output.tagged = true;
+    let pdf = convert(tagged, &[doc("<h1>a</h1>"), doc("<h1>b</h1>")]);
+    assert_eq!(pdf.count("/S /H1"), 2);
+}
+
+#[test]
+fn a_single_document_begun_explicitly_gives_the_same_bytes() {
+    let html = format!("{NUMBERED}<h1 id='t'>a</h1><a href='#t'>go</a>");
+    for mode in MODES {
+        let mut engine = Engine::new(options(mode), MemorySink::new());
+        engine.feed(html.as_bytes()).unwrap();
+        let plain = engine.finish().unwrap();
+        assert_eq!(
+            try_convert(options(mode), &[doc(&html)]).unwrap(),
+            plain,
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_document_ending_inside_an_unclosed_element_or_comment_still_has_its_page() {
+    for unclosed in ["<style>p{}", "<title>t", "<script>var a", "<!-- abc"] {
+        for mode in MODES {
+            for documents in [[unclosed, "<p>z</p>"], ["<p>z</p>", unclosed]] {
+                let pdf = convert_all(mode, &documents);
+                assert_eq!(pdf.page_count(), 2, "{mode:?}: {documents:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_table_of_contents_is_refused_for_a_second_document() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.toc.enabled = true;
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine.begin_document(DocumentOptions::default()).unwrap();
+        engine.feed(b"<h1>a</h1>").unwrap();
+        let outcome = engine.begin_document(DocumentOptions::default());
+        assert!(
+            matches!(
+                outcome,
+                Err(sghtmltopdf::engine::EngineError::UnsupportedWithSeveralDocuments(_))
+            ),
+            "{mode:?}: {outcome:?}"
+        );
+    }
+}
+
+/// A footer declaring the family `x` from the test font `file`, and drawing with it. The
+/// header and footer do not read local files, so the font is inline.
+fn footer_with_face(file: &str) -> String {
+    use base64::Engine as _;
+    let bytes = std::fs::read(font(file)).unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!(
+        "<style>@font-face {{ font-family: x; src: url(data:font/ttf;base64,{data}) }}</style>\
+         <div style='font-family: x'>f</div>"
+    )
+}
+
+#[test]
+fn a_font_face_of_the_footer_serves_every_document_after_its_own() {
+    // The second document declares the family itself, and the body's face wins (#198).
+    let second = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    for mode in MODES {
+        let mut options = options(mode);
+        options.header_footer_html.footer = Some(footer_with_face("DejaVuSansMono.ttf"));
+        // Empty tokens, the default, would match between every character.
+        options.header_footer_html.placeholders.page_token = "[page]".to_owned();
+        options.header_footer_html.placeholders.total_pages_token = "[topage]".to_owned();
+        let fonts = font("");
+        let documents = ["<p>a</p>", &second, "<p>c</p>"].map(|html| Doc {
+            html,
+            base_dir: Some(&fonts),
+        });
+        let pdf = convert(options, &documents);
+        assert_eq!(
+            pdf.page_fonts(0),
+            ["DejaVuSans", "DejaVuSansMono"],
+            "{mode:?}"
+        );
+        assert_eq!(pdf.page_fonts(1), ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(
+            pdf.page_fonts(2),
+            ["DejaVuSans", "DejaVuSansMono"],
+            "{mode:?}"
+        );
+    }
+}

@@ -475,6 +475,16 @@ impl ImageAssetCache {
         self
     }
 
+    /// Draw SVG `<text>` with other fonts from now on. The vector images made with the
+    /// previous ones are made again when next asked for; raster images, which use no font,
+    /// are kept, so the PDF still holds one copy of each.
+    pub(crate) fn replace_svg_fonts(&mut self, fonts: SvgFontDb) {
+        self.svg_fonts = fonts;
+        self.decoded
+            .get_mut()
+            .retain(|_, result| !matches!(result, Ok(image) if image.raster().is_none()));
+    }
+
     /// Whether at least one reference failed to fetch or decode
     /// (for the `--load-media-error-handling abort` decision).
     pub fn had_errors(&self) -> Option<String> {

@@ -2,20 +2,18 @@
 //! through style computation, layout, pagination, PDF writing and DOM release as soon as it
 //! is final (see the parent module's docs).
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::rc::Rc;
 
 use super::{
     append_user_stylesheets, apply_content_options, apply_page_rule_settings_override,
-    build_page_overlays, build_toc_pages, check_deadline, checked_page_count_add,
-    collect_bookmarks, collect_headings, ensure_default_font, load_explicit_fonts,
-    load_overlay_font_faces, page_rules_with_extra, record_streaming_headings,
-    register_generic_fonts, render_standalone_document, warn_unresolved_font_families, Engine,
-    EngineError, OverlayCache, PageNumberPlan, TocHeading,
+    build_page_overlays, check_deadline, checked_page_count_add, collect_bookmarks,
+    collect_headings, ensure_default_font, fonts_for_document, load_overlay_font_faces,
+    page_rules_with_extra, record_streaming_headings, render_standalone_document,
+    warn_unresolved_font_families, Engine, EngineError, EngineOptions, Fonts, OverlayCache, Pdf,
+    TocHeading,
 };
 use crate::fonts::{
     ensure_cjk_fallback_font, load_new_font_faces, warn_uncovered_chars, FontCollection,
-    SystemFonts,
 };
 use crate::html::{
     collect_anchor_targets, collect_anchor_targets_in_subtree, find_base_href,
@@ -28,7 +26,7 @@ use crate::layout::{
     layout_document_from_with_absolutes, layout_out_of_flow_root, resolve_background_images,
     resolve_border, resolve_images, resolve_lpa_or_zero, resolve_padding,
     resolve_width_and_horizontal_margins, shift_box_y_in_place, top_level_kind, LaidOutBox,
-    LayoutBox, PageSettings, PositionedBox, PositionedKind, PositionedLeftovers,
+    LayoutBox, Page, PageSettings, PositionedBox, PositionedKind, PositionedLeftovers,
     StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
@@ -45,12 +43,11 @@ use crate::style::{
 /// Builds the one box of a run of top-level nodes.
 type BuildRunBox = fn(&Dom, &HashMap<NodeId, Rc<ComputedStyle>>, &[NodeId]) -> Option<LayoutBox>;
 
-/// The state needed to process top-level elements under `Mode::Streaming`, settled once when
-/// `<head>` closes (that is, when `<body>` is detected).
-pub(super) struct StreamingState<S: Sink> {
+/// The state needed to process the top-level elements of one document under
+/// `Mode::Streaming`, settled once when `<head>` closes (that is, when `<body>` is detected).
+pub(super) struct StreamingState {
     ua: Stylesheet,
     author: Stylesheet,
-    fonts: FontCollection,
     /// The persistent map accumulating the styles of every top-level element processed.
     /// One page can hold boxes from several top-level elements, so
     /// `StreamingPdfWriter::write_page` needs all of it.
@@ -96,10 +93,6 @@ pub(super) struct StreamingState<S: Sink> {
     finished_runs: Vec<(usize, Vec<NodeId>)>,
     /// The page geometry (used to compute the overlay areas).
     page_settings: PageSettings,
-    /// What the document's own `@page` rules and `<base href>` say, as given to the writer.
-    document: Rc<DocumentSetup>,
-    /// The layout result of a header/footer HTML that does not depend on the page number.
-    overlay_cache: OverlayCache,
     /// The `font-family` names already warned about as unresolvable (so the same warning is
     /// not repeated).
     warned_font_families: Vec<String>,
@@ -111,9 +104,6 @@ pub(super) struct StreamingState<S: Sink> {
     /// warned about as not drawn (each is warned about once per document).
     warned_unplaced_fixed: bool,
     warned_unplaced_absolute: bool,
-    /// The number of bookmarked elements so far, so each top-level element's bookmarks
-    /// continue the document order.
-    bookmark_count: usize,
     /// Whether a processed top-level element may be freed along with its subtree.
     ///
     /// In a document using selectors that need the preceding sibling, such as `+`/`~` or
@@ -121,15 +111,12 @@ pub(super) struct StreamingState<S: Sink> {
     /// kept. Without it, a later element would see itself as "the first child".
     release_whole_subtree: bool,
     paginator: StreamingPaginator,
-    writer: StreamingPdfWriter<S>,
+    /// The pages of the documents before, which the paginator's page indices do not count.
+    pages_before: usize,
     /// `--page-offset`, added to every displayed page number.
     page_offset: usize,
-    /// The TOC headings whose body page is known, in document order.
-    headings: Vec<TocHeading>,
     /// The TOC headings laid out but not on a written page yet, keyed on their element.
     pending_headings: HashMap<NodeId, TocHeading>,
-    /// The number of headings collected so far, so automatic anchors stay unique.
-    heading_serial: usize,
     /// The cache memoising `<img>` fetch and decode results within the document.
     image_cache: ImageAssetCache,
 }
@@ -162,8 +149,9 @@ fn warn_unplaced_positioned(
 /// Lay out one in-flow top-level element below the ones before it, the way the block loop of
 /// `<body>` does in batch: its top margin collapses with the previous sibling's bottom margin
 /// and, for the first one, with `<body>`'s own top margin (CSS2.1 section 8.3.1).
-fn lay_out_in_flow_item<S: Sink>(
-    state: &mut StreamingState<S>,
+fn lay_out_in_flow_item(
+    state: &mut StreamingState,
+    fonts: &FontCollection,
     item_box: &LayoutBox,
     item_style: Option<&ComputedStyle>,
     page_area: (f32, f32),
@@ -179,7 +167,7 @@ fn lay_out_in_flow_item<S: Sink>(
     let (mut laid_out, positioned) = layout_document_from_with_absolutes(
         item_box,
         &state.styles,
-        &state.fonts,
+        fonts,
         state.content_width,
         state.start_x,
         state.cursor_y,
@@ -202,7 +190,7 @@ fn lay_out_in_flow_item<S: Sink>(
     (laid_out, positioned)
 }
 
-impl<S: Sink> StreamingState<S> {
+impl StreamingState {
     /// Add the nodes of `root`'s subtree to the pinned set, whose styles and background images
     /// the per-page freeing leaves alone. `dom` may already be tombstoned under `root`, since
     /// the tree links survive.
@@ -232,9 +220,8 @@ fn release_processed(mut dom: std::cell::RefMut<'_, Dom>, node: NodeId, whole: b
 }
 
 impl<S: Sink> Engine<S> {
-    /// Create the `StreamingState` if `<body>` has been detected and one has not been created
-    /// yet. `sink` is moved into `StreamingState::writer` here (`self.sink` is `None` from
-    /// then on).
+    /// Create the `StreamingState` of the current document if its `<body>` has been detected
+    /// and one has not been created yet.
     pub(super) fn ensure_streaming_state_initialized(
         &mut self,
     ) -> Result<(), EngineError<S::Error>> {
@@ -244,43 +231,35 @@ impl<S: Sink> Engine<S> {
         let Some(body) = self.parser.body_node() else {
             return Ok(());
         };
-        let sink = self
-            .sink
-            .take()
-            .expect("the sink is taken exactly once, when the streaming state is initialised");
-        let state = self.init_streaming_state(body, sink)?;
+        let state = self.init_streaming_state(body)?;
         self.streaming = Some(state);
         Ok(())
     }
 
-    /// The initialisation done once when `<head>` closes (that is, when `<body>` is
-    /// detected): resolving the fonts, computing the `<html>`/`<body>` styles, checking
-    /// `<body>`'s decoration, and building the `StreamingPdfWriter`.
+    /// The initialisation done once per document when `<head>` closes (that is, when `<body>`
+    /// is detected): resolving the fonts, computing the `<html>`/`<body>` styles, checking
+    /// `<body>`'s decoration, and starting the document in the `StreamingPdfWriter`, which the
+    /// first one makes.
     fn init_streaming_state(
-        &self,
+        &mut self,
         body: NodeId,
-        sink: S,
-    ) -> Result<StreamingState<S>, EngineError<S::Error>> {
+    ) -> Result<StreamingState, EngineError<S::Error>> {
+        let scope = DestinationScope::new(self.document_index);
+        let base_dir = self.base_dir();
         let mut ua = user_agent_stylesheet();
         append_user_stylesheets(&mut ua, &self.options.content.user_stylesheets);
-        let base_dir = self
-            .options
-            .base_dir
-            .as_deref()
-            .unwrap_or_else(|| Path::new("."));
         // The fetcher and cache for retrieving external stylesheets (`<link>`). It is a
         // separate instance from the image `ImageAssetCache` (`image_cache` below).
         // `<base href>` appears in `<head>`, so it is already parsed by this point (when the
         // first top-level element becomes final).
         let base_href =
             find_base_href(&self.parser.dom()).or_else(|| self.options.base_href.clone());
-        let css_fetcher =
-            ImageFetcher::new(base_dir.to_path_buf(), self.options.allow_remote_assets)
-                .with_base_href(base_href.clone())
-                .with_local_access(
-                    self.options.local_access.allow,
-                    self.options.local_access.allowed_dirs.clone(),
-                );
+        let css_fetcher = ImageFetcher::new(base_dir.clone(), self.options.allow_remote_assets)
+            .with_base_href(base_href.clone())
+            .with_local_access(
+                self.options.local_access.allow,
+                self.options.local_access.allowed_dirs.clone(),
+            );
         let css_cache = DocumentImageCache::new();
         let author = {
             let dom = self.parser.dom();
@@ -305,15 +284,11 @@ impl<S: Sink> Engine<S> {
             );
         }
 
-        let system_fonts = if self.options.disable_system_fonts {
-            SystemFonts::none()
-        } else {
-            SystemFonts::scan()
-        };
-        let mut fonts = FontCollection::new(load_explicit_fonts(&self.options.fonts)?);
-
-        register_generic_fonts(&mut fonts, &self.options.generic_fonts)?;
-        load_new_font_faces(&author.font_faces, &css_fetcher, &system_fonts, &mut fonts);
+        let Fonts {
+            system: system_fonts,
+            collection: fonts,
+        } = fonts_for_document(&mut self.fonts, &self.options)?;
+        load_new_font_faces(&author.font_faces, &css_fetcher, system_fonts, fonts);
         // `load_missing_system_fonts` and `load_fonts_for_uncovered_chars` need the whole
         // document's styles (and characters), which genuine streaming never holds at once, so
         // they are not called here.
@@ -322,19 +297,19 @@ impl<S: Sink> Engine<S> {
         // Nothing is added unasked when `--font`/`@font-face` has supplied a font, to avoid
         // affecting the order of the faces (`unicode-range` being first-wins) and the
         // principle that "the font passed with `--font` is the default".
-        let had_no_fonts = fonts.is_empty();
-        ensure_default_font(&mut fonts, &system_fonts)?;
+        let had_no_fonts = fonts.view_is_empty();
+        ensure_default_font(fonts, system_fonts)?;
         if had_no_fonts {
-            ensure_cjk_fallback_font(&mut fonts, &system_fonts);
+            ensure_cjk_fallback_font(fonts, system_fonts);
         }
-        let overlay_cache = OverlayCache::default();
         load_overlay_font_faces(
             &self.options.header_footer_html,
             self.options.allow_remote_assets,
-            &system_fonts,
-            &overlay_cache.stylesheets,
-            &mut fonts,
+            system_fonts,
+            &self.overlay_cache.stylesheets,
+            fonts,
         );
+        let fonts = &*fonts;
 
         // The CSS counters and quote depth are state depending on document order, so the same
         // state is carried consistently from <html> through each top-level element directly
@@ -422,82 +397,87 @@ impl<S: Sink> Engine<S> {
             && matches!(body_style.height, LengthPercentageOrAuto::Auto))
         .then_some(body_margin_top);
 
-        // With no `--title`, the `<title>` becomes the PDF's `/Title`. `<html lang>` becomes
-        // the catalog's `/Lang`.
-        let mut output = self.options.output.clone();
-        output
-            .metadata
-            .fill_title_from_document(find_document_title(&self.parser.dom()));
-        output
-            .metadata
-            .fill_language_from_document(find_document_language(&self.parser.dom()));
-
-        let mut writer = StreamingPdfWriter::with_options(
-            &fonts,
-            page_settings,
-            sink,
-            page_rules.clone(),
-            LinkSettings {
-                anchor_names: HashMap::new(),
-                base_href: base_href.clone(),
-                external: self.options.content.external_links,
-                internal: self.options.content.internal_links,
-                keep_relative: self.options.content.keep_relative_links,
-                bookmarks: HashMap::new(),
-            },
-            output,
-            // Tagging is refused in streaming mode above.
-            HashMap::new(),
-        )
-        .map_err(EngineError::Io)?;
-        // The cover and the TOC are written with the body's setup too.
         let document = Rc::new(DocumentSetup {
             settings: page_settings,
-            page_rules,
+            page_rules: page_rules.clone(),
             base_href: base_href.clone(),
+            fonts: fonts.view(),
         });
-        // The cover is a separate document whose `NodeId`s would collide with the body's
-        // anchors. It has none that anything links to, and is in the first scope, as it always
-        // was: its `#id` links go to the body's destinations.
-        if let Some(html) = &self.options.cover_html {
-            writer.begin_document(
-                DestinationScope::FIRST,
-                Rc::clone(&document),
+        // The first document makes the writer, and the cover comes before its pages.
+        if self.pdf.is_none() {
+            // With no `--title`, the `<title>` becomes the PDF's `/Title`. `<html lang>` becomes
+            // the catalog's `/Lang`.
+            let mut output = self.options.output.clone();
+            output
+                .metadata
+                .fill_title_from_document(find_document_title(&self.parser.dom()));
+            output
+                .metadata
+                .fill_language_from_document(find_document_language(&self.parser.dom()));
+
+            let sink = self
+                .sink
+                .take()
+                .expect("the sink is held until the writer is made");
+            let mut writer = StreamingPdfWriter::with_options(
+                fonts,
+                page_settings,
+                sink,
+                page_rules,
+                LinkSettings {
+                    anchor_names: HashMap::new(),
+                    base_href: base_href.clone(),
+                    external: self.options.content.external_links,
+                    internal: self.options.content.internal_links,
+                    keep_relative: self.options.content.keep_relative_links,
+                    bookmarks: HashMap::new(),
+                },
+                output,
+                // Tagging is refused in streaming mode above.
                 HashMap::new(),
-                None,
-            );
-            let (pages, styles) = render_standalone_document(html, &fonts, &page_settings);
-            for page in pages {
-                check_deadline(self.options.deadline)?;
-                writer.set_next_page_role(PageRole::Cover);
-                writer.set_next_page_number(None);
-                writer
-                    .write_page(&page, &styles, &HashMap::new(), &fonts, None)
-                    .map_err(EngineError::Io)?;
+            )
+            .map_err(EngineError::Io)?;
+            // The cover is a separate document whose `NodeId`s would collide with the body's
+            // anchors. It has none that anything links to, and is in the first scope, as it
+            // always was: its `#id` links go to the first document's destinations.
+            if let Some(html) = &self.options.cover_html {
+                writer.begin_document(
+                    DestinationScope::FIRST,
+                    Rc::clone(&document),
+                    HashMap::new(),
+                    None,
+                );
+                let (pages, styles) = render_standalone_document(html, fonts, &page_settings);
+                for page in pages {
+                    check_deadline(self.options.deadline)?;
+                    writer.set_next_page_role(PageRole::Cover);
+                    writer.set_next_page_number(None);
+                    writer
+                        .write_page(&page, &styles, &HashMap::new(), fonts, None)
+                        .map_err(EngineError::Io)?;
+                }
             }
+            self.pdf = Some(Pdf::new(writer, Rc::clone(&document)));
         }
-        writer.begin_document(
-            DestinationScope::FIRST,
-            Rc::clone(&document),
-            anchor_ids,
-            None,
-        );
+        let pdf = self.pdf.as_mut().expect("made for the first document");
+        pdf.writer.begin_document(scope, document, anchor_ids, None);
         // With a TOC, every body page number moves by the TOC's length, which is only known
         // at the end, so the HTML header/footer is drawn then as well.
-        writer.defer_page_overlays(
+        pdf.writer.defer_page_overlays(
             self.options.toc.enabled || self.options.header_footer_html.uses_total_pages(),
         );
+        let pages_before = pdf.writer.body_page_count();
         let image_cache = ImageAssetCache::with_fetcher(
-            ImageFetcher::new(base_dir.to_path_buf(), self.options.allow_remote_assets)
+            ImageFetcher::new(base_dir, self.options.allow_remote_assets)
                 .with_base_href(base_href)
                 .with_local_access(
                     self.options.local_access.allow,
                     self.options.local_access.allowed_dirs.clone(),
                 ),
         )
-        // `<text>` inside an SVG is drawn with the document's fonts. `fonts` is complete by
-        // this point (and never changes afterwards), so it can be built here.
-        .with_svg_fonts(SvgFontDb::from_collection(&fonts));
+        // `<text>` inside an SVG is drawn with the document's fonts. The document's are all
+        // in `fonts` by this point (and none is added afterwards), so it can be built here.
+        .with_svg_fonts(SvgFontDb::from_collection(fonts));
 
         // In a document not using selectors that need the preceding sibling, the whole subtree
         // is freed as before (keeping the element would accumulate one node per top-level
@@ -507,7 +487,6 @@ impl<S: Sink> Engine<S> {
         Ok(StreamingState {
             ua,
             author,
-            fonts,
             styles: HashMap::new(),
             background_images: HashMap::new(),
             root_font_size,
@@ -524,20 +503,15 @@ impl<S: Sink> Engine<S> {
             table_run: Vec::new(),
             finished_runs: Vec::new(),
             page_settings,
-            document,
-            overlay_cache,
             warned_font_families: Vec::new(),
             warned_uncovered_chars: HashSet::new(),
             warned_unplaced_fixed: false,
             warned_unplaced_absolute: false,
-            bookmark_count: 0,
             release_whole_subtree,
             paginator: StreamingPaginator::new(page_settings.content_height()),
-            writer,
+            pages_before,
             page_offset: self.options.page_offset,
-            headings: Vec::new(),
             pending_headings: HashMap::new(),
-            heading_serial: 0,
             image_cache,
         })
     }
@@ -555,12 +529,16 @@ impl<S: Sink> Engine<S> {
             parser,
             streaming,
             options,
+            fonts,
+            pdf,
             ..
         } = self;
         let options_content = &options.content;
         let state = streaming.as_mut().expect(
             "process_top_level_element is only called after the streaming state is initialised",
         );
+        let fonts = &fonts.as_ref().expect("made for the document").collection;
+        let pdf = pdf.as_mut().expect("made for the first document");
 
         let (sub_styles, kind) = {
             let dom = parser.dom();
@@ -576,25 +554,16 @@ impl<S: Sink> Engine<S> {
             );
             let mut sub_styles = sub_styles;
             apply_content_options(&mut sub_styles, options_content);
-            warn_unresolved_font_families(
-                &sub_styles,
-                &state.fonts,
-                &mut state.warned_font_families,
-            );
+            warn_unresolved_font_families(&sub_styles, fonts, &mut state.warned_font_families);
             // Streaming cannot top up fonts from the characters, so an undrawable character
             // is warned about each time one appears.
-            warn_uncovered_chars(
-                &state.fonts,
-                &dom,
-                &sub_styles,
-                &mut state.warned_uncovered_chars,
-            );
+            warn_uncovered_chars(fonts, &dom, &sub_styles, &mut state.warned_uncovered_chars);
             // Read here, while the subtree's text and attributes are still in the DOM.
-            state.writer.add_bookmarks(collect_bookmarks(
+            pdf.writer.add_bookmarks(collect_bookmarks(
                 &dom,
                 &sub_styles,
                 node,
-                &mut state.bookmark_count,
+                &mut pdf.bookmark_count,
             ));
             let kind = top_level_kind(&dom, &sub_styles, node);
             (sub_styles, kind)
@@ -755,11 +724,15 @@ impl<S: Sink> Engine<S> {
             parser,
             streaming,
             options,
+            fonts,
+            pdf,
             ..
         } = self;
         let state = streaming
             .as_mut()
             .expect("place_item is only called after the streaming state is initialised");
+        let fonts = &fonts.as_ref().expect("made for the document").collection;
+        let pdf = pdf.as_mut().expect("made for the first document");
 
         // The `absolute`/`fixed` boxes are laid out against the page area, as `Mode::Batch`
         // lays them out, and overlaid once the element is paginated.
@@ -786,10 +759,10 @@ impl<S: Sink> Engine<S> {
         {
             // In batch the block loop of `<body>` takes this element out of the flow: it
             // takes no space, so the flow and its margins are left as they are.
-            layout_out_of_flow_root(&item_box, &state.styles, &state.fonts, page_area)
+            layout_out_of_flow_root(&item_box, &state.styles, fonts, page_area)
         } else {
             let (mut laid_out, positioned) =
-                lay_out_in_flow_item(state, &item_box, item_style.as_deref(), page_area);
+                lay_out_in_flow_item(state, fonts, &item_box, item_style.as_deref(), page_area);
 
             // Where this top-level element itself carries no decoration (a background,
             // borders or a background-image; `has_visible_decoration` covers
@@ -810,9 +783,9 @@ impl<S: Sink> Engine<S> {
                     &parser.dom(),
                     [std::slice::from_ref(&laid_out)],
                     &mut anchors,
-                    state.heading_serial,
+                    pdf.heading_serial,
                 ) {
-                    state.heading_serial += 1;
+                    pdf.heading_serial += 1;
                     state.pending_headings.insert(heading_node, heading);
                 }
             }
@@ -820,7 +793,7 @@ impl<S: Sink> Engine<S> {
             positioned
         };
 
-        state.writer.extend_anchor_names(anchors);
+        pdf.writer.extend_anchor_names(anchors);
 
         // Layout is already complete and this DOM subtree (its text content, attributes and
         // so on) is never read again, so it can be freed immediately without waiting for the
@@ -849,50 +822,7 @@ impl<S: Sink> Engine<S> {
             &mut state.warned_unplaced_absolute,
         );
         for page in &pages {
-            record_streaming_headings(
-                &state.writer,
-                page,
-                &mut state.pending_headings,
-                &mut state.headings,
-            );
-            let page_number = body_page_number(state.page_offset, state.writer.body_page_count())?;
-            // Overlays that depend on the TOC's length or the total are drawn at the end.
-            if !options.header_footer_html.is_empty() && !state.writer.defers_page_overlays() {
-                let overlays = build_page_overlays(
-                    &options.header_footer_html,
-                    &state.fonts,
-                    &state.page_settings,
-                    page_number,
-                    None,
-                    options.allow_remote_assets,
-                    &mut state.overlay_cache,
-                    options.content.load_images,
-                );
-                if options.content.abort_on_media_error {
-                    if let Some(err) = state
-                        .overlay_cache
-                        .images
-                        .as_ref()
-                        .and_then(ImageAssetCache::had_errors)
-                    {
-                        return Err(EngineError::MediaLoad(err));
-                    }
-                }
-                state.writer.set_page_overlays(overlays);
-            }
-            state.writer.set_next_page_number(Some(page_number));
-            state
-                .writer
-                // Margin boxes that need the total are drawn at the end, as forms the page
-                // refers to now.
-                .write_page(
-                    page,
-                    &state.styles,
-                    &state.background_images,
-                    &state.fonts,
-                    None,
-                )
-                .map_err(EngineError::Io)?;
+            write_streamed_page(options, fonts, pdf, &mut self.overlay_cache, state, page)?;
         }
 
         // Free the `ComputedStyle`s and background images of the descendant nodes really
@@ -921,8 +851,9 @@ impl<S: Sink> Engine<S> {
                 &state.pinned,
             );
         }
-        // Compared with the paginator's page indices, which count body pages only.
-        let written = state.writer.body_page_count();
+        // Compared with the paginator's page indices, which count the body pages of this
+        // document only.
+        let written = pdf.writer.body_page_count() - state.pages_before;
         state.finished_runs.retain(|(last_page, nodes)| {
             if *last_page >= written {
                 return true;
@@ -943,12 +874,21 @@ impl<S: Sink> Engine<S> {
         Ok(())
     }
 
-    /// The `Mode::Streaming` half of [`Engine::finish`]: every top-level element not yet
-    /// processed (including the last one, which was being held back) is processed, and then
-    /// `StreamingPdfWriter::finish` writes the font embedding, xref and trailer.
-    pub(super) fn finish_streaming(mut self) -> Result<S::Output, EngineError<S::Error>> {
+    /// Finish the current document: every top-level element not yet processed (including
+    /// the last one, which was being held back) is processed, and the last pages are
+    /// written. `last` is whether no other document follows.
+    pub(super) fn finish_streaming_document(
+        &mut self,
+        last: bool,
+    ) -> Result<(), EngineError<S::Error>> {
         self.ensure_depth_within_limit()?;
         self.check_deadline()?;
+        // A document of a PDF of several has a page of its own, as in batch, also when
+        // nothing of it made a `<body>`: ending the input makes one.
+        if !last || self.document_index > 0 {
+            self.parser.end_input();
+            self.ensure_depth_within_limit()?;
+        }
         self.ensure_streaming_state_initialized()?;
         let remaining = self.parser.take_all_remaining_top_level_children();
         for node in remaining {
@@ -958,138 +898,82 @@ impl<S: Sink> Engine<S> {
             self.flush_runs()?;
         }
 
-        match self.streaming {
-            Some(state) => {
-                let StreamingState {
-                    styles,
-                    background_images,
-                    fonts,
-                    mut writer,
-                    paginator,
-                    image_cache,
-                    page_settings,
-                    document,
-                    mut overlay_cache,
-                    page_offset,
-                    mut headings,
-                    mut pending_headings,
-                    ..
-                } = state;
-                if self.options.content.abort_on_media_error {
-                    if let Some(err) = image_cache.had_errors() {
-                        return Err(EngineError::MediaLoad(err));
-                    }
-                }
-                for page in paginator.finish() {
-                    record_streaming_headings(&writer, &page, &mut pending_headings, &mut headings);
-                    let page_number = body_page_number(page_offset, writer.body_page_count())?;
-                    if !self.options.header_footer_html.is_empty() && !writer.defers_page_overlays()
-                    {
-                        let overlays = build_page_overlays(
-                            &self.options.header_footer_html,
-                            &fonts,
-                            &page_settings,
-                            page_number,
-                            None,
-                            self.options.allow_remote_assets,
-                            &mut overlay_cache,
-                            self.options.content.load_images,
-                        );
-                        if self.options.content.abort_on_media_error {
-                            if let Some(err) = overlay_cache
-                                .images
-                                .as_ref()
-                                .and_then(ImageAssetCache::had_errors)
-                            {
-                                return Err(EngineError::MediaLoad(err));
-                            }
-                        }
-                        writer.set_page_overlays(overlays);
-                    }
-                    writer.set_next_page_number(Some(page_number));
-                    writer
-                        .write_page(&page, &styles, &background_images, &fonts, None)
-                        .map_err(EngineError::Io)?;
-                }
-                // The TOC pages are written after the body, but the page tree lists them
-                // before it.
-                if self.options.toc.enabled {
-                    check_deadline(self.options.deadline)?;
-                    let (toc_pages, toc_styles) = build_toc_pages(
-                        &headings,
-                        &self.options.toc,
-                        page_offset,
-                        &fonts,
-                        &page_settings,
-                    )?;
-                    let numbering = PageNumberPlan::new(
-                        0,
-                        toc_pages.len(),
-                        writer.body_page_count(),
-                        page_offset,
-                    )?;
-                    if writer.body_page_count() > 0 {
-                        numbering.displayed_body_page::<S::Error>(writer.body_page_count() - 1)?;
-                    }
-                    writer.shift_deferred_page_numbers(toc_pages.len()).ok_or(
-                        EngineError::PageNumberOverflow("the body page number overflowed"),
-                    )?;
-                    writer.defer_page_overlays(false);
-                    // The TOC is a separate document whose `NodeId`s must not alias the
-                    // body's anchors or bookmarks. Like the cover, it is in the first scope.
-                    writer.begin_document(DestinationScope::FIRST, document, HashMap::new(), None);
-                    let total = numbering.total_pages()?;
-                    for (index, page) in toc_pages.iter().enumerate() {
-                        check_deadline(self.options.deadline)?;
-                        writer.set_next_page_role(PageRole::Toc);
-                        writer.set_next_page_number(Some(numbering.displayed_toc_page(index)?));
-                        writer
-                            .write_page(page, &toc_styles, &HashMap::new(), &fonts, Some(total))
-                            .map_err(EngineError::Io)?;
-                    }
-                }
-                let deferred_overlays =
-                    self.options.toc.enabled || self.options.header_footer_html.uses_total_pages();
-                writer.write_deferred_decorations(&fonts, |page, total, settings| {
-                    check_deadline(self.options.deadline)?;
-                    if !deferred_overlays {
-                        return Ok(Vec::new());
-                    }
-                    let overlays = build_page_overlays(
-                        &self.options.header_footer_html,
-                        &fonts,
-                        settings,
-                        page,
-                        Some(total),
-                        self.options.allow_remote_assets,
-                        &mut overlay_cache,
-                        self.options.content.load_images,
-                    );
-                    if self.options.content.abort_on_media_error {
-                        if let Some(err) = overlay_cache
-                            .images
-                            .as_ref()
-                            .and_then(ImageAssetCache::had_errors)
-                        {
-                            return Err(EngineError::MediaLoad(err));
-                        }
-                    }
-                    Ok(overlays)
-                })?;
-                writer.finish(&fonts).map_err(EngineError::Io)
-            }
-            None => {
-                // `<body>` never appeared (an empty document, invalid input and so on).
-                // It is treated as an empty sink (not a zero-page PDF, but finished with
-                // nothing written).
-                let sink = self
-                    .sink
-                    .take()
-                    .expect("with streaming uninitialised, the sink should still be held");
-                sink.finish().map_err(EngineError::Io)
+        let Some(mut state) = self.streaming.take() else {
+            // `<body>` never appeared in the only document.
+            return Ok(());
+        };
+        if self.options.content.abort_on_media_error {
+            if let Some(err) = state.image_cache.had_errors() {
+                return Err(EngineError::MediaLoad(err));
             }
         }
+        let fonts = &self
+            .fonts
+            .as_ref()
+            .expect("made for the document")
+            .collection;
+        let pdf = self.pdf.as_mut().expect("made for the first document");
+        let paginator = std::mem::replace(&mut state.paginator, StreamingPaginator::new(0.0));
+        for page in paginator.finish() {
+            write_streamed_page(
+                &self.options,
+                fonts,
+                pdf,
+                &mut self.overlay_cache,
+                &mut state,
+                &page,
+            )?;
+        }
+        Ok(())
     }
+}
+
+/// Write a page of the current document whose content is settled, with the HTML
+/// header/footer unless that has to wait for the end.
+fn write_streamed_page<S: Sink>(
+    options: &EngineOptions,
+    fonts: &FontCollection,
+    pdf: &mut Pdf<S>,
+    overlay_cache: &mut OverlayCache,
+    state: &mut StreamingState,
+    page: &Page,
+) -> Result<(), EngineError<S::Error>> {
+    record_streaming_headings(
+        &pdf.writer,
+        page,
+        &mut state.pending_headings,
+        &mut pdf.headings,
+    );
+    let page_number = body_page_number(state.page_offset, pdf.writer.body_page_count())?;
+    // Overlays that depend on the TOC's length or the total are drawn at the end.
+    if !options.header_footer_html.is_empty() && !pdf.writer.defers_page_overlays() {
+        let overlays = build_page_overlays(
+            &options.header_footer_html,
+            fonts,
+            &state.page_settings,
+            page_number,
+            None,
+            options.allow_remote_assets,
+            overlay_cache,
+            options.content.load_images,
+        );
+        if options.content.abort_on_media_error {
+            if let Some(err) = overlay_cache
+                .images
+                .as_ref()
+                .and_then(ImageAssetCache::had_errors)
+            {
+                return Err(EngineError::MediaLoad(err));
+            }
+        }
+        pdf.writer.set_page_overlays(overlays);
+    }
+    pdf.writer.set_next_page_number(Some(page_number));
+    // Margin boxes that need the total are drawn at the end, as forms the page refers to
+    // now.
+    pdf.writer
+        .write_page(page, &state.styles, &state.background_images, fonts, None)
+        .map_err(EngineError::Io)
 }
 
 /// The displayed number of the next body page: `--page-offset`, plus the body pages written,

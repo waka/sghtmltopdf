@@ -10,7 +10,7 @@ use sghtmltopdf::html;
 use sghtmltopdf::layout::{
     build_box_tree, layout_document, paginate_document, LaidOutBox, LaidOutContent, PageSettings,
 };
-use sghtmltopdf::pdf::encode_pdf;
+use sghtmltopdf::pdf::{encode_pdf_with_options, LinkSettings, PdfOutputOptions};
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
 
 const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
@@ -81,6 +81,10 @@ fn texts(html_src: &str) -> Vec<String> {
 }
 
 /// Go from layout all the way to PDF bytes.
+///
+/// The creation date is fixed (`--creation-date`), so the same input gives the same bytes. With
+/// the wall clock in `/CreationDate`, `/ModDate`, the XMP dates and `/ID`, two calls a second
+/// apart differ, and a test comparing two PDFs fails now and then.
 fn pdf(html_src: &str) -> Vec<u8> {
     let dom = html::parse(html_src.as_bytes());
     let ua = user_agent_stylesheet();
@@ -89,7 +93,17 @@ fn pdf(html_src: &str) -> Vec<u8> {
     let fonts = test_fonts();
     let settings = PageSettings::default();
     let pages = paginate_document(&dom, &styles, &fonts, &settings);
-    encode_pdf(&pages, &styles, &HashMap::new(), &fonts, &settings)
+    let mut output = PdfOutputOptions::default();
+    output.metadata.creation_date = Some(0);
+    encode_pdf_with_options(
+        &pages,
+        &styles,
+        &HashMap::new(),
+        &fonts,
+        &settings,
+        &LinkSettings::default(),
+        &output,
+    )
 }
 
 /// Go from layout all the way to PDF and confirm it produces a one-page PDF without crashing.
