@@ -908,3 +908,60 @@ fn a_font_face_of_the_footer_serves_every_document_after_its_own() {
         );
     }
 }
+
+/// The HTML header and footer are on the pages of the table of contents as the margin boxes
+/// are, with the same values: those of the PDF, as it belongs to no document.
+#[test]
+fn the_table_of_contents_has_the_html_header_and_footer() {
+    let documents = [
+        ("a.html", "<title>A</title><h1>a</h1>"),
+        ("b.html", "<title>B</title><h1>b</h1>"),
+    ];
+    let expected: [&[&str]; 2] = [
+        &["a2|1/2|1/1|A||", "a|2/2|1/1|A|a.html|"],
+        &[
+            "a2b3|1/3|1/1|A||",
+            "a|2/3|1/1|A|a.html|",
+            "b|3/3|1/1|B|b.html|",
+        ],
+    ];
+    for mode in MODES {
+        for (count, expected) in [1, 2].into_iter().zip(expected) {
+            let mut options = with_toc(mode);
+            options.cover_html = Some("<p>cover</p>".to_owned());
+            options.header_footer_html.placeholders =
+                with_placeholders(mode).header_footer_html.placeholders;
+            options.header_footer_html.footer = Some(
+                "<div>|[page]/[topage]|[sitepage]/[sitepages]|[title]|[webpage]|</div>".to_owned(),
+            );
+            let texts = convert_pages_of(options, &documents[..count]);
+            // The cover has none.
+            assert_eq!(texts[0], "cover", "{mode:?}");
+            assert_eq!(texts[1..], *expected, "{mode:?}");
+        }
+    }
+}
+
+/// Without a placeholder to change them, too, and over a table of contents of two pages,
+/// which are counted by themselves.
+#[test]
+fn every_page_of_the_table_of_contents_has_the_header_and_footer() {
+    for mode in MODES {
+        let mut options = with_placeholders(mode);
+        options.toc.enabled = true;
+        options.toc.build_html =
+            Rc::new(|_| "<p>x</p><p style='break-before: page'>y</p>".to_owned());
+        options.header_footer_html.header = Some("<div>top</div>".to_owned());
+        options.header_footer_html.footer = Some("<div>|[sitepage]/[sitepages]|</div>".to_owned());
+        let texts = convert_pages_of(options, &[("a", "<h1>a</h1>")]);
+        assert_eq!(texts.len(), 3, "{mode:?}: {texts:?}");
+        for (page, (body, footer)) in [("x", "|1/2|"), ("y", "|2/2|"), ("a", "|1/1|")]
+            .into_iter()
+            .enumerate()
+        {
+            for part in [body, "top", footer] {
+                assert!(texts[page].contains(part), "{mode:?}: {texts:?}");
+            }
+        }
+    }
+}
