@@ -563,3 +563,76 @@ fn a_single_document_begun_explicitly_gives_the_same_bytes() {
         );
     }
 }
+
+#[test]
+fn a_document_ending_inside_an_unclosed_element_or_comment_still_has_its_page() {
+    for unclosed in ["<style>p{}", "<title>t", "<script>var a", "<!-- abc"] {
+        for mode in MODES {
+            for documents in [[unclosed, "<p>z</p>"], ["<p>z</p>", unclosed]] {
+                let pdf = convert_all(mode, &documents);
+                assert_eq!(pdf.page_count(), 2, "{mode:?}: {documents:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_table_of_contents_is_refused_for_a_second_document() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.toc.enabled = true;
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine.begin_document(DocumentOptions::default()).unwrap();
+        engine.feed(b"<h1>a</h1>").unwrap();
+        let outcome = engine.begin_document(DocumentOptions::default());
+        assert!(
+            matches!(
+                outcome,
+                Err(sghtmltopdf::engine::EngineError::UnsupportedWithSeveralDocuments(_))
+            ),
+            "{mode:?}: {outcome:?}"
+        );
+    }
+}
+
+/// A footer declaring the family `x` from the test font `file`, and drawing with it. The
+/// header and footer do not read local files, so the font is inline.
+fn footer_with_face(file: &str) -> String {
+    use base64::Engine as _;
+    let bytes = std::fs::read(font(file)).unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!(
+        "<style>@font-face {{ font-family: x; src: url(data:font/ttf;base64,{data}) }}</style>\
+         <div style='font-family: x'>f</div>"
+    )
+}
+
+#[test]
+fn a_font_face_of_the_footer_serves_every_document_after_its_own() {
+    // The second document declares the family itself, and the body's face wins (#198).
+    let second = format!("{}{USES_X}", face("x", "DejaVuSans-Bold.ttf"));
+    for mode in MODES {
+        let mut options = options(mode);
+        options.header_footer_html.footer = Some(footer_with_face("DejaVuSansMono.ttf"));
+        // Empty tokens, the default, would match between every character.
+        options.header_footer_html.placeholders.page_token = "[page]".to_owned();
+        options.header_footer_html.placeholders.total_pages_token = "[topage]".to_owned();
+        let fonts = font("");
+        let documents = ["<p>a</p>", &second, "<p>c</p>"].map(|html| Doc {
+            html,
+            base_dir: Some(&fonts),
+        });
+        let pdf = convert(options, &documents);
+        assert_eq!(
+            pdf.page_fonts(0),
+            ["DejaVuSans", "DejaVuSansMono"],
+            "{mode:?}"
+        );
+        assert_eq!(pdf.page_fonts(1), ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(
+            pdf.page_fonts(2),
+            ["DejaVuSans", "DejaVuSansMono"],
+            "{mode:?}"
+        );
+    }
+}

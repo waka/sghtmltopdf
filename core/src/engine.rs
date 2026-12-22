@@ -1389,6 +1389,12 @@ impl<S: Sink> Engine<S> {
     /// header and footer, the user style sheets and the cover are shared, and the PDF's
     /// title and language are those of the first document.
     ///
+    /// `@page :first` matches the first page of each document after the first. The first
+    /// document's is matched by its page number, as in a PDF of one document, so with
+    /// `page_offset` set it has no `:first` page.
+    ///
+    /// A second document is refused with a table of contents or smart shrinking.
+    ///
     /// Call it before feeding the first document too, to give that one its options. An error
     /// leaves the engine unusable, and fails the whole PDF.
     #[doc(hidden)]
@@ -1403,6 +1409,12 @@ impl<S: Sink> Engine<S> {
                 return Err(EngineError::UnsupportedWithSeveralDocuments(
                     "smart shrinking cannot be used with several documents in one PDF\n  \
                      (it draws the pages of each document at a scale of its own, and a PDF has one).\n  \
+                     To use it, give one document",
+                ));
+            }
+            if self.options.toc.enabled {
+                return Err(EngineError::UnsupportedWithSeveralDocuments(
+                    "a table of contents over several documents is not implemented yet (#173).\n  \
                      To use it, give one document",
                 ));
             }

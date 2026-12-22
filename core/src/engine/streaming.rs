@@ -883,10 +883,11 @@ impl<S: Sink> Engine<S> {
     ) -> Result<(), EngineError<S::Error>> {
         self.ensure_depth_within_limit()?;
         self.check_deadline()?;
-        // A document of a PDF of several has a page of its own, as in batch, also when it
-        // has nothing a `<body>` would be made for.
-        if (!last || self.document_index > 0) && self.parser.body_node().is_none() {
-            self.parser.feed(b"<body>");
+        // A document of a PDF of several has a page of its own, as in batch, also when
+        // nothing of it made a `<body>`: ending the input makes one.
+        if !last || self.document_index > 0 {
+            self.parser.end_input();
+            self.ensure_depth_within_limit()?;
         }
         self.ensure_streaming_state_initialized()?;
         let remaining = self.parser.take_all_remaining_top_level_children();
