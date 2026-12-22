@@ -705,6 +705,59 @@ impl OverlayCache {
     }
 }
 
+/// The header and footer of one page, whose `settings` are those before smart shrinking,
+/// failing where an image or stylesheet of theirs did not load and that is to abort the
+/// conversion.
+fn checked_page_overlays<E>(
+    options: &EngineOptions,
+    fonts: &FontCollection,
+    settings: &PageSettings,
+    page: &PageValues<'_>,
+    cache: &mut OverlayCache,
+) -> Result<Vec<PageOverlay>, EngineError<E>> {
+    if options.header_footer_html.is_empty() {
+        return Ok(Vec::new());
+    }
+    let overlays = build_page_overlays(
+        &options.header_footer_html,
+        fonts,
+        settings,
+        page,
+        options.allow_remote_assets,
+        cache,
+        options.content.load_images,
+        options.smart_shrinking,
+        options.deadline,
+    )?;
+    if options.content.abort_on_media_error {
+        if let Some(err) = cache.had_errors() {
+            return Err(EngineError::MediaLoad(err));
+        }
+    }
+    Ok(overlays)
+}
+
+/// The values of the header and footer of one page of the table of contents. It belongs to
+/// the PDF rather than to a document, and its pages are counted by themselves.
+fn toc_page_values(
+    number: usize,
+    total: Option<usize>,
+    index: usize,
+    count: usize,
+    setup: &DocumentSetup,
+) -> PageValues<'_> {
+    PageValues {
+        number,
+        total,
+        at: DocumentPage {
+            starts: false,
+            number: index + 1,
+            count: Some(count),
+        },
+        document: &setup.values,
+    }
+}
+
 /// Build the header/footer overlays to composite onto this page, whose `settings` are those
 /// before smart shrinking.
 #[allow(clippy::too_many_arguments)]
@@ -2012,8 +2065,19 @@ impl<S: Sink> Engine<S> {
                 None,
             );
             for (index, page) in toc_pages.iter().enumerate() {
+                let number = numbering.displayed_toc_page(index)?;
+                if !writer.defers_page_overlays() {
+                    let count = toc_pages.len();
+                    writer.set_page_overlays(checked_page_overlays(
+                        options,
+                        fonts,
+                        &front_setup.settings,
+                        &toc_page_values(number, total_pages, index, count, &front_setup),
+                        &mut self.overlay_cache,
+                    )?);
+                }
                 writer.set_next_page_role(PageRole::Toc);
-                writer.set_next_page_number(Some(numbering.displayed_toc_page(index)?));
+                writer.set_next_page_number(Some(number));
                 writer
                     .write_page(page, &toc_styles, &empty_images, fonts, total_pages)
                     .map_err(EngineError::Io)?;
@@ -2167,14 +2231,26 @@ impl<S: Sink> Engine<S> {
                 ..(*pdf.first).clone()
             };
             let setup = shrunk_setup(&front, toc_factor);
-            pdf.writer
-                .begin_document(DestinationScope::FIRST, setup, HashMap::new(), None);
+            pdf.writer.begin_document(
+                DestinationScope::FIRST,
+                Rc::clone(&setup),
+                HashMap::new(),
+                None,
+            );
             let total = numbering.total_pages()?;
             for (index, page) in toc_pages.iter().enumerate() {
                 check_deadline(self.options.deadline)?;
+                let number = numbering.displayed_toc_page(index)?;
+                let count = toc_pages.len();
+                pdf.writer.set_page_overlays(checked_page_overlays(
+                    &self.options,
+                    fonts,
+                    &setup.settings,
+                    &toc_page_values(number, Some(total), index, count, &setup),
+                    &mut self.overlay_cache,
+                )?);
                 pdf.writer.set_next_page_role(PageRole::Toc);
-                pdf.writer
-                    .set_next_page_number(Some(numbering.displayed_toc_page(index)?));
+                pdf.writer.set_next_page_number(Some(number));
                 pdf.writer
                     .write_page(page, &toc_styles, &HashMap::new(), fonts, Some(total))
                     .map_err(EngineError::Io)?;
