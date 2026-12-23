@@ -958,11 +958,7 @@ fn write_streamed_page<S: Sink>(
             options.content.load_images,
         );
         if options.content.abort_on_media_error {
-            if let Some(err) = overlay_cache
-                .images
-                .as_ref()
-                .and_then(ImageAssetCache::had_errors)
-            {
+            if let Some(err) = overlay_cache.had_errors() {
                 return Err(EngineError::MediaLoad(err));
             }
         }

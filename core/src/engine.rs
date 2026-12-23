@@ -526,6 +526,16 @@ struct OverlayCache {
     view: Option<FontView>,
 }
 
+impl OverlayCache {
+    /// The first image or stylesheet that failed to load, for `abort_on_media_error`.
+    fn had_errors(&self) -> Option<String> {
+        self.images
+            .as_ref()
+            .and_then(ImageAssetCache::had_errors)
+            .or_else(|| self.stylesheets.had_errors())
+    }
+}
+
 /// Build the header/footer overlays to composite onto this page.
 #[allow(clippy::too_many_arguments)]
 fn build_page_overlays(
@@ -1817,12 +1827,7 @@ impl<S: Sink> Engine<S> {
                     options.content.load_images,
                 );
                 if options.content.abort_on_media_error {
-                    if let Some(err) = self
-                        .overlay_cache
-                        .images
-                        .as_ref()
-                        .and_then(ImageAssetCache::had_errors)
-                    {
+                    if let Some(err) = self.overlay_cache.had_errors() {
                         return Err(EngineError::MediaLoad(err));
                     }
                 }
@@ -1925,11 +1930,7 @@ impl<S: Sink> Engine<S> {
                     options.content.load_images,
                 );
                 if options.content.abort_on_media_error {
-                    if let Some(err) = overlay_cache
-                        .images
-                        .as_ref()
-                        .and_then(ImageAssetCache::had_errors)
-                    {
+                    if let Some(err) = overlay_cache.had_errors() {
                         return Err(EngineError::MediaLoad(err));
                     }
                 }
@@ -2896,13 +2897,13 @@ mod tests {
         assert_eq!(index, Some(0), "the body's face still wins");
     }
 
-    fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {
+    fn footer_media_error(footer: &str, allow_remote_assets: bool, mode: Mode) -> String {
         let mut options = EngineOptions {
             mode,
             fonts: vec![font_spec()],
             allow_remote_assets,
             header_footer_html: HeaderFooterHtml {
-                footer: Some("<p><img src=\"http://127.0.0.1:9/logo.png\"></p>".into()),
+                footer: Some(footer.into()),
                 placeholders: HeaderFooterPlaceholders {
                     page_token: "[page]".into(),
                     total_pages_token: "[topage]".into(),
@@ -2919,6 +2920,11 @@ mod tests {
             Err(EngineError::MediaLoad(message)) => message,
             other => panic!("expected a media error, got {:?}", other.map(|_| ())),
         }
+    }
+
+    fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {
+        let footer = "<p><img src=\"http://127.0.0.1:9/logo.png\"></p>";
+        footer_media_error(footer, allow_remote_assets, mode)
     }
 
     #[test]
@@ -2965,6 +2971,25 @@ mod tests {
                 !message.contains("disabled by default"),
                 "{mode:?}: {message}"
             );
+        }
+    }
+
+    const FOOTER_STYLESHEET: &str = "<link rel=\"stylesheet\" href=\"http://127.0.0.1:9/a.css\">";
+
+    #[test]
+    fn header_footer_stylesheet_errors_abort_in_batch_mode() {
+        let footer = format!("{FOOTER_STYLESHEET}<p>footer</p>");
+        let message = footer_media_error(&footer, true, Mode::Batch);
+        assert!(message.contains("a.css"), "{message}");
+    }
+
+    #[test]
+    fn header_footer_stylesheet_errors_abort_in_streaming_mode() {
+        // `[topage]` defers the footer to the end of the document, which has its own check.
+        for text in ["footer", "[topage]"] {
+            let footer = format!("{FOOTER_STYLESHEET}<p>{text}</p>");
+            let message = footer_media_error(&footer, true, Mode::Streaming);
+            assert!(message.contains("a.css"), "{text}: {message}");
         }
     }
 
