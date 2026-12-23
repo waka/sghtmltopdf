@@ -176,14 +176,29 @@ pub(super) fn place_table(
         //
         // A row that is to be split (see `split_tall_row`) takes the place of the first body
         // row in the same way, also on the first page, where breaking before it would leave
-        // the head alone.
+        // the head alone. So does a row a break would not help (#223): one whose `rowspan`
+        // cell is taller than a page, say.
         let row_bottom_on_page = row_bottom - shift;
         let only_head = pending.iter().all(|r| r.section == TableSection::Head);
         let only_repeated_head = !is_first_fragment && only_head;
+        // Whether some cell that overflows here would fit below the head on the next page.
+        let break_helps = || {
+            let next_shift = row_top - row.boundary_above.gap() - head_height;
+            row.cells.iter().any(|cell| {
+                let bottom = cell_bottom(cell) + (row_bottom - cells_bottom);
+                bottom - shift > page_height && bottom - next_shift <= page_height
+            })
+        };
+        let stays_below_first_head = is_first_fragment
+            && only_head
+            && repeat_head
+            && row.section != TableSection::Head
+            && !break_helps();
         let mut carried_back = false;
         if row_bottom_on_page > page_height
             && !pending.is_empty()
             && !only_repeated_head
+            && !stays_below_first_head
             && !(may_split && only_head)
         {
             // The rows the page should not break between go to the next page together.
@@ -362,14 +377,13 @@ enum RowKind {
 /// that splits, and the cells all end together (a cell spanning rows below does not, and the
 /// rows below it could not follow the split).
 fn row_splits_through_cells(row: &LaidOutTableRow, page_height: f32) -> bool {
-    let bottom_of = |cell: &LaidOutBox| margin_box_top(cell) + cell.layout.margin_box_height();
     let Some(first) = row.cells.first() else {
         return false;
     };
-    let bottom = bottom_of(first);
+    let bottom = cell_bottom(first);
     row.cells
         .iter()
-        .all(|cell| (bottom_of(cell) - bottom).abs() < 0.5)
+        .all(|cell| (cell_bottom(cell) - bottom).abs() < 0.5)
         && row.cells.iter().any(|cell| can_be_split(cell, page_height))
 }
 
@@ -683,10 +697,12 @@ fn table_row_top(row: &LaidOutTableRow) -> f32 {
 
 /// The absolute Y of the bottom of a table row's margin box (the lowest among its cells).
 pub(super) fn table_row_bottom(row: &LaidOutTableRow) -> f32 {
-    row.cells
-        .iter()
-        .map(|cell| margin_box_top(cell) + cell.layout.margin_box_height())
-        .fold(f32::MIN, f32::max)
+    row.cells.iter().map(cell_bottom).fold(f32::MIN, f32::max)
+}
+
+/// The absolute Y of the bottom of a table cell's margin box.
+fn cell_bottom(cell: &LaidOutBox) -> f32 {
+    margin_box_top(cell) + cell.layout.margin_box_height()
 }
 
 /// Translate a row (all of its cells) vertically in place.
