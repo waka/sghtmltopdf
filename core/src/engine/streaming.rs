@@ -288,7 +288,8 @@ impl<S: Sink> Engine<S> {
             system: system_fonts,
             collection: fonts,
         } = fonts_for_document(&mut self.fonts, &self.options)?;
-        load_new_font_faces(&author.font_faces, &css_fetcher, system_fonts, fonts);
+        let body_font_error =
+            load_new_font_faces(&author.font_faces, &css_fetcher, system_fonts, fonts);
         // `load_missing_system_fonts` and `load_fonts_for_uncovered_chars` need the whole
         // document's styles (and characters), which genuine streaming never holds at once, so
         // they are not called here.
@@ -302,13 +303,23 @@ impl<S: Sink> Engine<S> {
         if had_no_fonts {
             ensure_cjk_fallback_font(fonts, system_fonts);
         }
-        load_overlay_font_faces(
+        let overlay_font_error = load_overlay_font_faces(
             &self.options.header_footer_html,
             self.options.allow_remote_assets,
             system_fonts,
             &self.overlay_cache.stylesheets,
             fonts,
         );
+        // Nothing of the document is written yet, so there is no reason to wait for its end.
+        if self.options.content.abort_on_media_error {
+            if let Some(err) = css_cache
+                .had_errors()
+                .or(body_font_error)
+                .or(overlay_font_error)
+            {
+                return Err(EngineError::MediaLoad(err));
+            }
+        }
         let fonts = &*fonts;
 
         // The CSS counters and quote depth are state depending on document order, so the same
