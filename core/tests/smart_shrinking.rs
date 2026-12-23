@@ -234,6 +234,28 @@ fn a_box_wider_than_the_page_area_is_laid_out_again_once() {
 }
 
 #[test]
+fn only_a_rounding_error_past_the_page_area_does_not_shrink_the_page_further() {
+    let wider_by = |px: &str| {
+        let html = format!(
+            r#"<style>body {{ margin: 0 }}</style>
+            <div style="width: calc(100% + {px}); height: 50px"></div>"#
+        );
+        page_scale(&build(&html, true))
+    };
+    assert_eq!(wider_by("0.005px"), FITS);
+    // A border 1px past it would be cut.
+    assert!(wider_by("1px") < FITS);
+}
+
+#[test]
+fn a_page_narrower_than_its_margins_is_not_shrunk_further() {
+    for content in ["", "<p>Label</p>"] {
+        let html = format!("<style>@page {{ size: 50mm 90mm }}</style>{content}");
+        assert_scales(&[page_scale(&build(&html, true))], &[FITS]);
+    }
+}
+
+#[test]
 fn text_that_runs_past_its_box_shrinks_the_page() {
     // The paragraph is as wide as the page area, but its line cannot wrap.
     let html = format!(

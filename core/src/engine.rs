@@ -1974,6 +1974,9 @@ const SMART_SHRINKING_MIN_FACTOR: f32 = 1.25;
 /// The greatest factor by which smart shrinking widens the page: WebKit's maximum shrink factor
 /// for printing.
 const SMART_SHRINKING_MAX_FACTOR: f32 = 2.0;
+/// The tolerance (px) used when deciding whether the content is wider than the page area, so that
+/// a rounding error does not cost a second layout.
+const SMART_SHRINKING_EPSILON: f32 = 0.01;
 
 /// Lay `dom` out on pages with `paginate`, and return them with the factor the page and its
 /// margins were made larger by: 1 without `smart_shrinking`. `deadline` is checked before each
@@ -1999,8 +2002,9 @@ fn paginate_shrunk<E>(
     let factor = SMART_SHRINKING_MIN_FACTOR;
     let larger = scaled_page_settings(settings, factor);
     let pages = paginate(dom, &larger);
-    let overflow = content_right_edge(dom, &pages, styles) / larger.content_width();
-    if overflow <= 1.0 {
+    let right_edge = content_right_edge(dom, &pages, styles);
+    let overflow = right_edge / larger.content_width();
+    if overflow <= 1.0 || right_edge <= larger.content_width() + SMART_SHRINKING_EPSILON {
         return Ok((pages, factor));
     }
     // The first layout's pages are let go of before the second one is made, so the two are
