@@ -32,7 +32,9 @@ pub use box_tree::{
 pub use geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
 pub use inline::{shape_standalone_line, EmphasisMark, LineBox, TextRun};
 pub use page::{PageSettings, PageSize};
-pub(crate) use paginate::{collect_completed_subtree_roots, PositionedLeftovers};
+pub(crate) use paginate::{
+    collect_completed_subtree_roots, paginate_document_on_one_page, PositionedLeftovers,
+};
 pub use paginate::{
     paginate, paginate_document, paginate_document_streaming, paginate_document_with_absolutes,
     paginate_streaming, Page, StreamingPaginator,

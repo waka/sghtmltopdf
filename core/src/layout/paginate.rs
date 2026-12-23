@@ -480,6 +480,48 @@ pub fn paginate_document_with_absolutes(
     pages
 }
 
+/// Lay the document out on one page, however tall its content is: a header or footer, which is
+/// clipped rather than continued on another page. Only a forced break starts another page.
+/// Images are left out without an `image_cache`.
+pub(crate) fn paginate_document_on_one_page(
+    dom: &Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    settings: &PageSettings,
+    image_cache: Option<&ImageAssetCache>,
+) -> Vec<Page> {
+    let mut tree = build_box_tree(dom, styles);
+    if let Some(image_cache) = image_cache {
+        resolve_images(&mut tree, dom, styles, image_cache);
+    }
+    let (mut laid_out, positioned) = layout_document_positioned(
+        &tree,
+        styles,
+        fonts,
+        (settings.content_width(), settings.content_height()),
+    );
+    let mut pages = paginate(&mut laid_out, f32::INFINITY);
+    for b in pages.iter_mut().flat_map(|page| &mut page.boxes) {
+        end_at_page_foot(b, settings.content_height());
+    }
+    apply_positioned_overlays(&mut pages, &positioned);
+    pages
+}
+
+/// A box cut by a forced break on a page of any height is painted down to `page_height`: the
+/// margin's edge. The fragment of a box drawn as a unit holds those of the boxes in it.
+fn end_at_page_foot(b: &mut LaidOutBox, page_height: f32) {
+    let content = &mut b.layout.content;
+    if content.height.is_infinite() {
+        content.height = (page_height - content.y).max(0.0);
+    }
+    if let LaidOutContent::Blocks(children) = &mut b.content {
+        for child in children {
+            end_at_page_foot(child, page_height);
+        }
+    }
+}
+
 /// The streaming version of [`paginate_document`]. As each page is settled, the DOM subtrees
 /// that fitted entirely on it (and will not be split further) are freed with
 /// [`Dom::release_subtree`] before `on_page` is called.

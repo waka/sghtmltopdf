@@ -483,7 +483,7 @@ mod tests {
     use super::*;
     use crate::fonts::{load_new_font_faces, Font, SystemFonts};
     use crate::img::{ImageFetcher, ImgSrc};
-    use crate::layout::paginate_document;
+    use crate::layout::{paginate_document, LaidOutBox, LaidOutContent};
     use crate::pdf::{anchor_destination_name, write_document, DocumentValues};
     use crate::sink::MemorySink;
     use crate::style::{DocumentPage, FontStyle, FontWeight};
@@ -927,6 +927,121 @@ mod tests {
                     settings.content_width(),
                     settings.margin.top
                 )
+            );
+        }
+    }
+
+    /// The boxes of a header of this HTML, for a page with a top margin of 96px.
+    fn header_boxes(header: &str, load_images: bool) -> Vec<LaidOutBox> {
+        let fonts = FontCollection::new(vec![
+            Font::load(DEJAVU_PATH).expect("should load bundled test font")
+        ]);
+        let html = HeaderFooterHtml {
+            header: Some(format!("<body style=\"margin: 0\">{header}</body>")),
+            footer: None,
+            placeholders: HeaderFooterPlaceholders {
+                page_token: "[page]".to_string(),
+                total_pages_token: "[topage]".to_string(),
+                ..Default::default()
+            },
+        };
+        let settings = PageSettings::default();
+        assert_eq!(settings.margin.top, 96.0);
+        let mut overlays = build_page_overlays::<std::io::Error>(
+            &html,
+            &fonts,
+            &settings,
+            &PageValues {
+                number: 1,
+                total: None,
+                at: DocumentPage::default(),
+                document: &DocumentValues::default(),
+            },
+            false,
+            &mut OverlayCache::default(),
+            load_images,
+            1.0,
+            false,
+            None,
+        )
+        .unwrap();
+        overlays.remove(0).boxes
+    }
+
+    /// The lines of these boxes, with their tops.
+    fn lines_of(boxes: &[LaidOutBox]) -> Vec<(String, f32)> {
+        fn walk(b: &LaidOutBox, out: &mut Vec<(String, f32)>) {
+            match &b.content {
+                LaidOutContent::Inline(lines) => {
+                    for line in lines {
+                        let text = line.runs.iter().map(|r| r.text.as_str()).collect();
+                        out.push((text, line.rect.y));
+                    }
+                }
+                LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
+                    children.iter().for_each(|c| walk(c, out));
+                }
+                LaidOutContent::Table(table) => {
+                    for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                        walk(cell, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut lines = Vec::new();
+        boxes.iter().for_each(|b| walk(b, &mut lines));
+        lines
+    }
+
+    #[test]
+    fn a_header_block_that_crosses_the_margin_is_kept_where_it_starts() {
+        // The clip of the overlay cuts what does not fit (#227), so nothing goes to a second page.
+        let row = |text: &str| {
+            format!("<tr><td style=\"height: 60px; vertical-align: top\">{text}</td></tr>")
+        };
+        let blocks = "<div style=\"height: 60px\">One</div><div style=\"height: 60px\">Two</div>";
+        let table = format!(
+            "<table cellspacing=\"0\" cellpadding=\"0\">{}{}</table>",
+            row("One"),
+            row("Two")
+        );
+        let positioned = "<div style=\"height: 60px\">One</div>\
+                          <div style=\"height: 60px; position: relative\">\
+                          <div style=\"position: absolute; top: 0\">Two</div></div>";
+        for header in [blocks, &table, positioned] {
+            for load_images in [false, true] {
+                assert_eq!(
+                    lines_of(&header_boxes(header, load_images)),
+                    [("One".to_string(), 0.0), ("Two".to_string(), 60.0)],
+                    "{header}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_header_ends_at_a_forced_page_break() {
+        let cut = "<div style=\"border: 1px solid; margin-top: 10px\"><div>One</div>\
+                   <div style=\"break-before: page\">Two</div></div>";
+        // The fragment of a box with an `opacity` holds those of the boxes in it.
+        let faded = format!("<div style=\"opacity: 0.5\">{cut}</div>");
+        for header in [cut, &faded] {
+            let mut boxes = header_boxes(header, false);
+            assert_eq!(lines_of(&boxes), [("One".to_string(), 11.0)], "{header}");
+            if header == faded {
+                let LaidOutContent::Blocks(children) = boxes.remove(0).content else {
+                    panic!("the faded box should hold its content");
+                };
+                boxes = children;
+            }
+            // The box that the break cuts goes down to the edge of the margin.
+            let bordered = boxes.iter().find(|b| b.layout.border.top > 0.0).unwrap();
+            let content = bordered.layout.content;
+            assert_eq!(
+                (content.y, content.y + content.height),
+                (11.0, 96.0),
+                "{header}"
             );
         }
     }
