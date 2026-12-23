@@ -473,7 +473,8 @@ fn collect_completed_subtree_roots_in_box(b: &LaidOutBox, roots: &mut Vec<NodeId
         if matches!(
             b.layout.fragment,
             FragmentPosition::Whole | FragmentPosition::Last
-        ) {
+        ) && !b.fragmentation.content_overflows
+        {
             // The caller walks everything under this node recursively, so no recursion into the children is needed.
             roots.push(node);
             return;
@@ -510,9 +511,7 @@ fn place_box(
     state: &mut PaginationState<'_>,
     cursor: &mut f32,
 ) {
-    // A bottom margin that would overflow the page is truncated at the break, so it does not
-    // count towards whether the box fits.
-    let height = b.layout.margin_box_height() - b.layout.margin.bottom;
+    let height = unbroken_height(b);
     let has_forced_break_inside = subtree_requires_child_walk(b);
     let orphans = b.fragmentation.orphans as usize;
     let widows = b.fragmentation.widows as usize;
@@ -653,6 +652,50 @@ fn place_box(
     place_leaf(b, state, cursor);
 }
 
+/// The absolute Y of the bottom of `b`'s border box.
+fn border_box_bottom(b: &LaidOutBox) -> f32 {
+    margin_box_top(b) + b.layout.margin_box_height() - b.layout.margin.bottom
+}
+
+/// How far (px) content has to reach below a box to count as overflowing it, so that the
+/// rounding in adding up the heights of the content does not.
+const OVERFLOW_EPSILON: f32 = 0.01;
+
+/// The absolute Y of the bottom of what `b` puts on the page: its border box, or the content
+/// that overflows it (a fixed `height` shorter than the content, a float) where that reaches
+/// lower. What a box with `overflow: hidden` clips does not count, nor does a bottom margin,
+/// which is truncated at a page break.
+///
+/// Only content the page can break between is looked into: a table, a grid and an image count
+/// by their own box, except that the rows of a grid may overflow it.
+fn visible_bottom(b: &LaidOutBox) -> f32 {
+    let bottom = border_box_bottom(b);
+    if b.fragmentation.clips {
+        return bottom;
+    }
+    let content_bottom = match &b.content {
+        LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
+            children.iter().map(visible_bottom).reduce(f32::max)
+        }
+        LaidOutContent::Inline(lines) => lines
+            .iter()
+            .map(|line| line.rect.y + line.rect.height)
+            .reduce(f32::max),
+        LaidOutContent::Grid(grid) => grid.rows.iter().map(|row| row.bottom).reduce(f32::max),
+        LaidOutContent::Table(_) | LaidOutContent::Image(_) => None,
+    };
+    match content_bottom {
+        Some(content_bottom) if content_bottom > bottom + OVERFLOW_EPSILON => content_bottom,
+        _ => bottom,
+    }
+}
+
+/// The height `b` needs to be placed on a page without a break, from the top of its margin box
+/// to [`visible_bottom`].
+fn unbroken_height(b: &LaidOutBox) -> f32 {
+    visible_bottom(b) - margin_box_top(b)
+}
+
 /// Whether the page must not break between two adjacent in-flow siblings.
 fn avoids_break_between(before: &LaidOutBox, after: &LaidOutBox) -> bool {
     hints_avoid_break_between(&before.fragmentation, &after.fragmentation)
@@ -706,11 +749,8 @@ fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) ->
 /// piece (with the siblings it avoids a break with). A box that is not split (an image, a flex
 /// container, one with `break-inside: avoid` that fits a page) counts whole.
 fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
-    // The bottom margin is truncated at a break, so it counts towards neither the bottom nor
-    // whether the box fits a page (see `place_box`).
-    let height = b.layout.margin_box_height() - b.layout.margin.bottom;
-    let bottom = margin_box_top(b) + height;
-    if b.fragmentation.break_inside == BreakInside::Avoid && height <= page_height {
+    let bottom = visible_bottom(b);
+    if b.fragmentation.break_inside == BreakInside::Avoid && unbroken_height(b) <= page_height {
         return bottom;
     }
     match &b.content {
@@ -724,7 +764,9 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
             if lines.len() > 1
-                && lines.len() >= (b.fragmentation.orphans + b.fragmentation.widows) as usize =>
+                && lines.len()
+                    >= usize::from(b.fragmentation.orphans)
+                        + usize::from(b.fragmentation.widows) =>
         {
             let line = &lines[(b.fragmentation.orphans as usize).max(1) - 1];
             line.rect.y + line.rect.height
@@ -897,6 +939,8 @@ struct SplitContainer {
     link: Option<Rc<str>>,
     /// The box has a `bookmark-level`, so its first fragment is kept to mark where it starts.
     bookmarked: bool,
+    /// Whether content reaches below the box, whose decoration then ends before the content.
+    content_overflows: bool,
 }
 
 impl SplitContainer {
@@ -909,6 +953,7 @@ impl SplitContainer {
             marker: b.marker.take(),
             link: b.link.take(),
             bookmarked: b.fragmentation.bookmarked,
+            content_overflows: visible_bottom(b) > border_box_bottom(b),
         }
     }
 
@@ -1020,6 +1065,23 @@ fn place_split<T>(
         }
     };
 
+    // Where the box itself ends when its content overflows it: `height` below `y` on the page
+    // `page_index`, going on at the top of the next page where that one is too short. It is
+    // measured from the last in-flow item that starts inside the box, since the items before
+    // it may have moved it down.
+    struct BoxEnd {
+        page_index: usize,
+        y: f32,
+        height: f32,
+    }
+    let content_bottom = container.layout.content.y + container.layout.content.height;
+    let mut box_end = BoxEnd {
+        page_index: current_page,
+        y: *cursor,
+        height: container.layout.content.height,
+    };
+    let mut has_in_flow_item = false;
+
     let item_count = items.len();
     // Right after a forced break, `shift_reference` still belongs to the
     // previous page. The next item goes to the top of the new one, so it is
@@ -1076,7 +1138,25 @@ fn place_split<T>(
             }
             // Nothing above the top of the page is painted, so stop at 0.
             *cursor = (item_extent(item).0 - shift_reference).max(0.0);
+            let start_y = *cursor;
+            // Only read when the pages are held back for the fragments (`enter_split`).
+            let boxes_before = state.active().boxes.len();
             place_one(item, page_height, state, cursor);
+            let item_top = item_extent(item).0;
+            if needs_fragments
+                && container.content_overflows
+                && (!has_in_flow_item || item_top < content_bottom)
+            {
+                // An item that left nothing on the page it was to start on moved to the next.
+                let moved = state.current_index() != current_page
+                    && state.get(current_page).boxes.len() == boxes_before;
+                box_end = BoxEnd {
+                    page_index: current_page + usize::from(moved),
+                    y: if moved { 0.0 } else { start_y },
+                    height: (content_bottom - item_top).max(0.0),
+                };
+            }
+            has_in_flow_item = true;
             // `place_one` may have broken the page, so derive the factor again
             // from the result: the in-page coordinate of the item's bottom.
             shift_reference = item_extent(item).1 - *cursor;
@@ -1135,10 +1215,30 @@ fn place_split<T>(
     // Keep only the segments that actually received content (the first child
     // may have forced a break at the top of a page, for one, leaving the page
     // before it empty).
-    let valid: Vec<&Segment> = segments
+    let mut valid: Vec<&Segment> = segments
         .iter()
         .filter(|s| state.get(s.page_index).boxes.len() > s.start_index)
         .collect();
+
+    // The background and borders of a box its content overflows end where the box does, not
+    // where the content does.
+    let mut box_bottom = None;
+    if container.content_overflows {
+        let last_page = valid.last().map_or(0, |s| s.page_index);
+        while box_end.page_index < last_page
+            && box_end.y + box_end.height > page_height + OVERFLOW_EPSILON
+        {
+            box_end.height -= (page_height - box_end.y).max(0.0);
+            box_end.y = 0.0;
+            box_end.page_index += 1;
+        }
+        let inside = valid
+            .iter()
+            .take_while(|s| s.page_index <= box_end.page_index)
+            .count();
+        valid.truncate(inside.max(1));
+        box_bottom = Some((box_end.page_index, box_end.y + box_end.height));
+    }
 
     let fragments: Vec<(usize, usize, LaidOutBox)> = valid
         .iter()
@@ -1160,6 +1260,10 @@ fn place_split<T>(
             // rest of its declared height.
             if !is_last {
                 bottom = bottom.max(page_height);
+            } else if let Some((_, box_bottom)) =
+                box_bottom.filter(|&(page_index, _)| page_index == seg.page_index)
+            {
+                bottom = box_bottom;
             } else if seg.page_index == end_page {
                 bottom = bottom.max(end_content_bottom);
             }
@@ -1182,7 +1286,10 @@ fn place_split<T>(
                 layout,
                 // A decoration-only fragment is never split again, so the
                 // fragmentation hints mean nothing here (left at their default).
-                fragmentation: FragmentationHints::default(),
+                fragmentation: FragmentationHints {
+                    content_overflows: container.content_overflows,
+                    ..FragmentationHints::default()
+                },
                 // The box itself holds no children (`Blocks(Vec::new())`) and is
                 // never handed to `place_split` again. A fragment made only to
                 // carry a marker paints neither background nor border.
@@ -1327,9 +1434,7 @@ fn can_be_split(b: &LaidOutBox, page_height: f32) -> bool {
         LaidOutContent::Table(table) => !table.rows.is_empty(),
         LaidOutContent::Grid(grid) => grid.rows.len() > 1,
         LaidOutContent::Inline(lines) => lines.len() > 1,
-        LaidOutContent::Flex(children) => {
-            !children.is_empty() && b.layout.margin_box_height() > page_height
-        }
+        LaidOutContent::Flex(children) => !children.is_empty() && unbroken_height(b) > page_height,
         LaidOutContent::Image(_) => false,
     }
 }
