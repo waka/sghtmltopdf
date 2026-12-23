@@ -59,6 +59,13 @@ pub(crate) struct DocumentSetup {
     /// The page size and margins: `--page-size` and the margin options, with the `size` and
     /// `margin` of the document's own `@page` rules applied over them.
     pub(crate) settings: PageSettings,
+    /// The same page before smart shrinking, which lays the document out on a larger one. What
+    /// is in the margins is laid out from it: margin boxes and the header and footer lines are
+    /// not shrunk, and the header and footer HTML is shrunk on its own.
+    pub(crate) unshrunk: PageSettings,
+    /// The CSS px to PDF pt factor of `settings`: that of [`PdfOutputOptions::scale`], smaller
+    /// when the document is shrunk.
+    pub(crate) scale: f32,
     /// The `@page` rules, for drawing the margin boxes.
     pub(crate) page_rules: Vec<PageRule>,
     /// The `<base href>` the document's relative links resolve against, or the one given
@@ -66,6 +73,13 @@ pub(crate) struct DocumentSetup {
     pub(crate) base_href: Option<String>,
     /// The fonts the document can use, for drawing its margin boxes, header and footer.
     pub(crate) fonts: FontView,
+}
+
+impl DocumentSetup {
+    /// As [`PdfOutputOptions::to_pt`], for the pages of this document.
+    fn to_pt(&self, px: f32) -> f32 {
+        px * self.scale
+    }
 }
 
 /// The decorations of one page drawn at the end of the PDF, through a form the page refers
@@ -85,6 +99,8 @@ struct DeferredLink {
     id: Ref,
     area: LinkArea,
     scope: DestinationScope,
+    /// The scale of the document the link is in.
+    scale: f32,
     struct_parent: Option<i32>,
 }
 
@@ -222,6 +238,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
         // The first document, and the only one unless `begin_document` brings another.
         let document = Rc::new(DocumentSetup {
             settings,
+            unshrunk: settings,
+            scale: output.scale,
             page_rules,
             base_href: links.base_href.clone(),
             fonts: fonts.view(),
@@ -442,7 +460,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         }
         if numbered && !defer_margins {
             collect_margin_box_usage(
-                &document.settings,
+                &document.unshrunk,
                 fonts,
                 &document.page_rules,
                 page_number,
@@ -526,7 +544,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let mut content = Content::new();
         // The CSS px to PDF pt conversion is done by the page's overall CTM. Every coordinate
         // in the content stream from here on can stay in CSS px.
-        let scale = self.output.scale;
+        let scale = document.scale;
         content.transform([scale, 0.0, 0.0, scale, 0.0, 0.0]);
         // A wrapper interposing the colour conversion.
         let mut target = RenderTarget::new(&mut content, self.output.grayscale)
@@ -559,6 +577,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 render_page_overlay(
                     target,
                     overlay,
+                    &document.settings,
                     fonts,
                     &text_fonts,
                     &self.alpha_gs_names,
@@ -570,6 +589,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             target.as_artifact(|target| {
                 render_header_footer_rules(
                     target,
+                    &document.unshrunk,
                     &document.settings,
                     self.output.header_line,
                     self.output.footer_line,
@@ -577,6 +597,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 if !defer_margins {
                     render_margin_boxes(
                         target,
+                        &document.unshrunk,
                         &document.settings,
                         fonts,
                         &document.page_rules,
@@ -639,7 +660,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 .any(|(existing, ..)| *existing == name)
             {
                 self.destinations
-                    .push((name, page_id, self.output.to_pt(x), self.output.to_pt(y)));
+                    .push((name, page_id, document.to_pt(x), document.to_pt(y)));
             }
         }
         if !self.links.bookmarks.is_empty() {
@@ -660,8 +681,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
                         bookmark,
                         scope: self.scope,
                         page: page_id,
-                        x: self.output.to_pt(x),
-                        y: self.output.to_pt(y),
+                        x: document.to_pt(x),
+                        y: document.to_pt(y),
                     });
                 }
             }
@@ -689,6 +710,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 id,
                 area: area.clone(),
                 scope: self.scope,
+                scale: document.scale,
                 struct_parent,
             };
             if waits {
@@ -710,8 +732,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
             p.media_box(PdfRect::new(
                 0.0,
                 0.0,
-                self.output.to_pt(document.settings.size.width),
-                self.output.to_pt(document.settings.size.height),
+                self.output.to_pt(document.unshrunk.size.width),
+                self.output.to_pt(document.unshrunk.size.height),
             ));
             p.contents(content_id);
             if let Some(tagger) = &self.tagger {
@@ -771,7 +793,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
     /// The callback runs before every form, including CSS-only forms; an error stops output
     /// before that form is written and propagates unchanged to the caller. It is given the
     /// fonts, with the view of the page's document in use, the page's number, the total and
-    /// the settings of that document, to lay the overlays out with.
+    /// the unshrunk settings of that document, to lay the overlays out with.
     pub(crate) fn write_deferred_decorations<E: From<S::Error>>(
         &mut self,
         fonts: &mut FontCollection,
@@ -791,7 +813,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 fonts,
                 decoration.page_number,
                 total,
-                &decoration.document.settings,
+                &decoration.document.unshrunk,
             )?;
             self.write_decoration(fonts, &decoration, total, &overlays)?;
         }
@@ -814,7 +836,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             link.scope,
             |id| self.has_anchor(link.scope, id),
             self.links.annotation_base_href(),
-            self.output.scale,
+            link.scale,
             link.struct_parent,
         );
         self.write_chunk(link.id, &chunk)
@@ -840,7 +862,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             ref document,
         } = *decoration;
         collect_margin_box_usage(
-            &document.settings,
+            &document.unshrunk,
             fonts,
             &document.page_rules,
             page_number,
@@ -895,6 +917,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             render_page_overlay(
                 &mut target,
                 overlay,
+                &document.settings,
                 fonts,
                 &text_fonts,
                 &self.alpha_gs_names,
@@ -903,6 +926,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         }
         render_margin_boxes(
             &mut target,
+            &document.unshrunk,
             &document.settings,
             fonts,
             &document.page_rules,
@@ -1192,7 +1216,9 @@ mod tests {
     use crate::fonts::Font;
     use crate::html;
     use crate::layout::{paginate_document, paginate_streaming};
-    use crate::pdf::{Bookmark, DestinationScope, ImagePlane, PlaneColorSpace, PreparedContent};
+    use crate::pdf::{
+        Bookmark, DestinationScope, ImagePlane, PlaneColorSpace, PreparedContent, DEFAULT_SCALE,
+    };
     use crate::sink::MemorySink;
     use crate::style::{compute_styles, parse_stylesheet, user_agent_stylesheet, Stylesheet};
 
@@ -1443,6 +1469,7 @@ mod tests {
             let mut content = Content::new();
             render_margin_boxes(
                 &mut RenderTarget::new(&mut content, false),
+                &settings,
                 &settings,
                 &fonts,
                 &author.page_rules,
@@ -1807,6 +1834,8 @@ mod tests {
                 .collect();
             let setup = Rc::new(DocumentSetup {
                 settings,
+                unshrunk: settings,
+                scale: DEFAULT_SCALE,
                 page_rules: Vec::new(),
                 base_href: None,
                 fonts: fonts.view(),
@@ -1891,6 +1920,8 @@ mod tests {
         let pages = paginate_document(&dom, &styles, &test_fonts(), &settings);
         let setup = Rc::new(DocumentSetup {
             settings,
+            unshrunk: settings,
+            scale: DEFAULT_SCALE,
             page_rules: author.page_rules,
             base_href: None,
             fonts: test_fonts().view(),
@@ -1969,6 +2000,7 @@ mod tests {
         let mut content = Content::new();
         render_margin_boxes(
             &mut RenderTarget::new(&mut content, false),
+            &document.setup.settings,
             &document.setup.settings,
             fonts,
             &document.setup.page_rules,
@@ -2254,6 +2286,8 @@ mod tests {
 
         let setup = Rc::new(DocumentSetup {
             settings,
+            unshrunk: settings,
+            scale: DEFAULT_SCALE,
             page_rules: Vec::new(),
             base_href: None,
             fonts: fonts.view(),

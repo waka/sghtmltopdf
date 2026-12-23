@@ -51,6 +51,15 @@ fn after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
+/// The width and height of the rectangle (`[0 0 width height]`) at the start of `text`.
+fn rect_size(text: &str) -> (f32, f32) {
+    let numbers: Vec<f32> = text[1..text.find(']').unwrap()]
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    (numbers[2], numbers[3])
+}
+
 /// The `name ref` pairs of the dictionary under `key`.
 fn named_refs(text: &str, key: &str) -> HashMap<String, u32> {
     let Some(dict) = after(text, key).and_then(|rest| rest.strip_prefix("<<")) else {
@@ -278,12 +287,40 @@ impl Pdf {
     /// In pt.
     pub fn page_size(&self, page: usize) -> (f32, f32) {
         let text = self.text(self.pages[page]);
-        let box_ = after(&text, "/MediaBox").expect("a media box");
-        let numbers: Vec<f32> = box_[1..box_.find(']').unwrap()]
-            .split_whitespace()
-            .map(|n| n.parse().unwrap())
+        rect_size(after(&text, "/MediaBox").expect("a media box"))
+    }
+
+    /// The scale the page's content starts with, from CSS px to pt.
+    pub fn page_scale(&self, page: usize) -> f32 {
+        let text = self.text(self.pages[page]);
+        let content = self.stream(refs(after(&text, "/Contents").expect("page contents"))[0]);
+        let content = latin1(&content);
+        content.split_whitespace().next().unwrap().parse().unwrap()
+    }
+
+    /// The width and height of the `/BBox` of the only form of the page, in its own units.
+    pub fn form_size(&self, page: usize) -> (f32, f32) {
+        let text = self.text(self.pages[page]);
+        let forms: Vec<String> = named_refs(&text, "/XObject")
+            .into_values()
+            .map(|number| self.text(number))
+            .filter(|text| text.contains("/Subtype /Form"))
             .collect();
-        (numbers[2], numbers[3])
+        assert_eq!(forms.len(), 1, "the forms of the page");
+        rect_size(after(&forms[0], "/BBox").expect("a bounding box"))
+    }
+
+    /// The `/Rect` of each link of the page.
+    pub fn link_rects(&self, page: usize) -> Vec<String> {
+        let text = self.text(self.pages[page]);
+        refs(after(&text, "/Annots").unwrap_or_default())
+            .into_iter()
+            .map(|link| {
+                let text = self.text(link);
+                let rect = after(&text, "/Rect").expect("a rectangle");
+                rect[..=rect.find(']').unwrap()].to_owned()
+            })
+            .collect()
     }
 
     fn base_font(&self, font: u32) -> String {

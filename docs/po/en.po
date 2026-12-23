@@ -1725,14 +1725,18 @@ msgstr "`--enable-smart-shrinking`, `--disable-smart-shrinking`"
 #: src/usage/cli/reference.md:93
 msgid ""
 "wkhtmltopdfと同じく、ページを広げて組み、縮小して描く。ページ幅は常に1.25倍以"
-"上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・ヘッダー・フッ"
-"ターも同じ縮尺で描く。`--streaming`とは併用できない。両方指定すると、後に指定"
-"したほうが有効(wkhtmltopdfと同じ)"
+"上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・`--header-"
+"html`・`--footer-html`は、それぞれ別々に縮小する。`@page`のmargin box(`--"
+"header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は縮小しな"
+"い。`--streaming`とは併用できない。両方指定すると、後に指定したほうが有効"
+"(wkhtmltopdfと同じ)"
 msgstr ""
 "Lay the page out wider and draw it smaller, as wkhtmltopdf does: always at "
 "least 1.25 times wider, and as wide as the content when that is wider, at "
-"most twice as wide. The cover, the table of contents and the header and "
-"footer are drawn at the same scale. It cannot be combined with `--"
+"most twice as wide. The cover, the table of contents, `--header-html` and `--"
+"footer-html` are each shrunk on their own. `@page` margin boxes, which `--"
+"header-center` and the like are drawn in, and the rules of `--header-line` "
+"and `--footer-line` are not shrunk. It cannot be combined with `--"
 "streaming`. With both options, the last one wins, as in wkhtmltopdf"
 
 #: src/usage/cli/reference.md:94
@@ -2052,14 +2056,19 @@ msgid ""
 "フッターは上余白より下の全体でクリップされるため、負のマージンなどで下余白よ"
 "り上に引き上げた部分は本文領域の上に描かれます(ヘッダーの余白には描かれませ"
 "ん)。`[page]`/`[topage]`と組み合わせると、最終ページだけ署名欄などを本文の下"
-"に表示できます"
+"に表示できます。`--enable-smart-shrinking`では本文とフッターを別々に縮小する"
+"ため、本文がページより広いと、本文の末尾に空けた場所が署名欄より小さくなるこ"
+"とがあります。署名欄の高さが固定なら、その1.6倍を空けておけば必ず収まります"
 msgstr ""
 "Whatever does not fit in the margin is clipped (the margin does not grow to "
 "fit). The footer, however, is clipped to everything below the top margin, so "
 "a part pulled up above the bottom margin, by a negative margin for example, "
 "is drawn over the content area (never over the header's margin). Combined "
 "with `[page]`/`[topage]`, this can show a block such as signatures below the "
-"body on the last page only"
+"body on the last page only. With `--enable-smart-shrinking`, the body and "
+"the footer are shrunk separately, so when the body is wider than the page, "
+"the room left at its end can be smaller than the block. For a block of a "
+"fixed height, leaving 1.6 times that height is always enough"
 
 #: src/usage/cli/reference.md:182
 msgid ""
@@ -10450,12 +10459,18 @@ msgstr "`--disable-smart-shrinking`, `--enable-smart-shrinking`"
 msgid ""
 "既定では縮小しない。`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小する"
 "(ページ幅を1.25〜2倍に広げて組む)。両方指定すると、後に指定したほうが有効。表"
-"紙・目次・ヘッダー・フッターも同じ縮尺になる。`--streaming`とは併用できない"
+"紙・目次・`--header-html`・`--footer-html`もそれぞれ別々に縮小する"
+"(wkhtmltopdfと同じ)。`@page`のmargin box(`--header-center`などを含む)と、`--"
+"header-line`・`--footer-line`の罫線は縮小しない。`--streaming`とは併用できな"
+"い"
 msgstr ""
 "Nothing is shrunk by default. `--enable-smart-shrinking` shrinks as "
 "wkhtmltopdf does, laying the page out 1.25 to 2 times wider. With both "
-"options, the last one wins. The cover, the table of contents and the header "
-"and footer get the same scale. It cannot be combined with `--streaming`"
+"options, the last one wins. As in wkhtmltopdf, the cover, the table of "
+"contents, `--header-html` and `--footer-html` are each shrunk on their "
+"own. `@page` margin boxes, which `--header-center` and the like are drawn "
+"in, and the rules of `--header-line` and `--footer-line` are not shrunk. It "
+"cannot be combined with `--streaming`"
 
 #: src/migration/wkhtmltopdf-options.md:108
 msgid "`--ssl-crt-path` / `--ssl-key-password` / `--ssl-key-path`"
@@ -11466,24 +11481,15 @@ msgstr ""
 msgid "`--grayscale`を指定しても、JPEGとCMYK画像・SVGはカラーのまま残ります"
 msgstr "Even with `--grayscale`, JPEG and CMYK images and SVG stay in colour"
 
-#: src/appendix/limitations.md:45
-msgid ""
-"`--enable-smart-shrinking`では、表紙・目次・ヘッダー・フッターも本文と同じ縮"
-"尺で描きます。wkhtmltopdfはそれぞれを別々に縮小します"
-msgstr ""
-"With `--enable-smart-shrinking`, the cover, the table of contents and the "
-"header and footer are drawn at the same scale as the body. wkhtmltopdf "
-"shrinks each of them on its own"
-
-#: src/appendix/limitations.md:47
+#: src/appendix/limitations.md:46
 msgid "CSSの主な制限"
 msgstr "The main CSS limitations"
 
-#: src/appendix/limitations.md:49
+#: src/appendix/limitations.md:48
 msgid "機能単位では以下が非対応です。"
 msgstr "Taken feature by feature, the following are not supported."
 
-#: src/appendix/limitations.md:51
+#: src/appendix/limitations.md:50
 msgid ""
 "縦書き(`writing-mode`/`text-orientation`)と`direction`による右横書き(`margin-"
 "inline`等の論理プロパティは`horizontal-tb`+LTRの固定写像としてのみ対応)"
@@ -11492,35 +11498,35 @@ msgstr ""
 "left text through `direction` (logical properties such as `margin-inline` "
 "are supported only as a fixed mapping for `horizontal-tb` and LTR)"
 
-#: src/appendix/limitations.md:52
+#: src/appendix/limitations.md:51
 msgid "多段組み(`columns`/`column-count`)"
 msgstr "Multi-column layout, `columns` and `column-count`"
 
-#: src/appendix/limitations.md:53
+#: src/appendix/limitations.md:52
 msgid "グラデーション(`linear-gradient()`等)と複数背景"
 msgstr "Gradients such as `linear-gradient()`, and multiple backgrounds"
 
-#: src/appendix/limitations.md:54
+#: src/appendix/limitations.md:53
 msgid "相対色構文(`rgb(from ...)`)と`color()`(`color-mix()`は対応済み)"
 msgstr ""
 "The relative colour syntax (`rgb(from ...)`) and `color()` (`color-mix()` is "
 "supported)"
 
-#: src/appendix/limitations.md:55
+#: src/appendix/limitations.md:54
 msgid "アニメーション・トランジション・`filter`(静的な出力のため)"
 msgstr "Animations, transitions, and `filter`, since the output is static"
 
-#: src/appendix/limitations.md:56
+#: src/appendix/limitations.md:55
 msgid "`position: sticky`、`display: inline-grid`、subgrid"
 msgstr "`position: sticky`, `display: inline-grid`, and subgrid"
 
-#: src/appendix/limitations.md:57
+#: src/appendix/limitations.md:56
 msgid "`::first-line`、`::marker`(`:is()`/`:where()`/`:has()`は対応済み)"
 msgstr ""
 "`::first-line` and `::marker` (`:is()`, `:where()` and `:has()` are "
 "supported)"
 
-#: src/appendix/limitations.md:59
+#: src/appendix/limitations.md:58
 msgid ""
 "値の文法では、`calc()`と括弧のネストが32段までです。 それより深い値は無効とし"
 "て宣言ごと無視します。 再帰的にパースするため、深さの上限を設けないと信頼でき"
@@ -11531,11 +11537,11 @@ msgstr ""
 "Values are parsed recursively, so without a depth limit an untrusted "
 "stylesheet could exhaust the stack."
 
-#: src/appendix/limitations.md:63
+#: src/appendix/limitations.md:62
 msgid "空白文字の扱い"
 msgstr "How whitespace is treated"
 
-#: src/appendix/limitations.md:65
+#: src/appendix/limitations.md:64
 msgid ""
 "畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 "
 "`&nbsp;`(U+00A0)やthin space(U+2009)などは畳み込まれない普通の文字として、 "
@@ -11551,7 +11557,7 @@ msgstr ""
 "space, figure space or word joiner (this holds under `word-break: break-all` "
 "as well)."
 
-#: src/appendix/limitations.md:71
+#: src/appendix/limitations.md:70
 msgid ""
 "`<wbr>`(と、それと同じ意味を持つU+200B ZERO WIDTH SPACE)は「ここで改行してよ"
 "い」という 指定として扱います。幅は増えず、PDFのテキスト層にも文字は残りませ"
@@ -11562,11 +11568,11 @@ msgstr ""
 "character in the PDF text layer (text extraction runs the two sides together "
 "even with a `<wbr>` between them)."
 
-#: src/appendix/limitations.md:75
+#: src/appendix/limitations.md:74
 msgid "この範囲での既知の制限は以下です。"
 msgstr "Within that scope, the known limitations are:"
 
-#: src/appendix/limitations.md:77
+#: src/appendix/limitations.md:76
 msgid ""
 "`text-align: justify`が行を伸ばす際、`&nbsp;`は伸縮の対象になりません(通常の"
 "空白のみ)"
@@ -11574,22 +11580,22 @@ msgstr ""
 "When `text-align: justify` stretches a line, `&nbsp;` is not one of the gaps "
 "it stretches (only ordinary spaces are)"
 
-#: src/appendix/limitations.md:78
+#: src/appendix/limitations.md:77
 msgid "U+2028/U+2029は本来の強制改行ではなく、通常の空白と同じ扱いになります"
 msgstr ""
 "U+2028 and U+2029 are treated as ordinary whitespace rather than as the "
 "forced breaks they are meant to be"
 
-#: src/appendix/limitations.md:79
+#: src/appendix/limitations.md:78
 msgid "行末に来た空白の「ぶら下がり」(hanging)は行いません"
 msgstr ""
 "Whitespace that lands at the end of a line is not hung outside the line box"
 
-#: src/appendix/limitations.md:81
+#: src/appendix/limitations.md:80
 msgid "ストリーミングモード固有の制限"
 msgstr "Limitations specific to streaming mode"
 
-#: src/appendix/limitations.md:83
+#: src/appendix/limitations.md:82
 msgid ""
 "`--streaming`では、本文開始後のスタイルシートなどに制約があります。目次(`--"
 "toc`)と総ページ数(`counter(pages)`・`[topage]`)には対応しています。 詳細は[ス"
@@ -11600,11 +11606,11 @@ msgstr ""
 "`counter(pages)` and `[topage]`, are supported. See [Streaming mode](../"
 "usage/cli/streaming.md) for the details."
 
-#: src/appendix/limitations.md:86
+#: src/appendix/limitations.md:85
 msgid "今後について"
 msgstr "Looking ahead"
 
-#: src/appendix/limitations.md:88
+#: src/appendix/limitations.md:87
 msgid ""
 "JavaScriptエンジンの組み込みは、必要性が出てきた段階での検討事項として残して"
 "あります。 上記のうちPDFのアウトラインなど、設計上の非目標ではないものは将来"

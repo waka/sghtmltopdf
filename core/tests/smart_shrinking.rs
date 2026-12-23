@@ -2,8 +2,10 @@
 //!
 //! As in wkhtmltopdf, a document is laid out on a page at least 1.25 times wider, and as wide as
 //! its content when that is wider (at most twice as wide), then drawn at the scale that keeps
-//! the paper size. The PDFs are written uncompressed, so the page scale (the first `cm` of a
-//! page) and the text positions (`Tm`, in CSS px before that scale) can be read back.
+//! the paper size. The cover, the table of contents and the header and footer HTML each have a
+//! scale of their own, and the margin boxes keep that of the paper. The PDFs are written
+//! uncompressed, so the page scale (the first `cm` of a page) and the text positions (`Tm`, in
+//! CSS px before that scale) can be read back.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -78,18 +80,50 @@ fn media_box(pdf: &str) -> Vec<f32> {
         .collect()
 }
 
-/// The scale of the first page: the first `s 0 0 s 0 0 cm` of its content.
-fn page_scale(pdf: &str) -> f32 {
-    pdf.lines()
-        .find_map(|line| {
-            let parts: Vec<&str> = line.split_whitespace().collect();
+/// Each `s 0 0 s 0 0 cm` that comes right after the line `previous`.
+fn scales_after(pdf: &str, previous: &str) -> Vec<f32> {
+    let lines: Vec<&str> = pdf.lines().collect();
+    lines
+        .windows(2)
+        .filter(|lines| lines[0] == previous)
+        .filter_map(|lines| {
+            let parts: Vec<&str> = lines[1].split_whitespace().collect();
             let uniform = parts.len() == 7 && parts[6] == "cm" && parts[0] == parts[3];
             (uniform && parts[1..3] == ["0", "0"] && parts[4..6] == ["0", "0"])
                 .then(|| parts[0].parse().ok())
                 .flatten()
         })
-        .expect("a page scale")
+        .collect()
 }
+
+/// The scale of each page, which its content starts with.
+fn page_scales(pdf: &str) -> Vec<f32> {
+    scales_after(pdf, "stream")
+}
+
+/// The scale of the first page.
+fn page_scale(pdf: &str) -> f32 {
+    page_scales(pdf)[0]
+}
+
+/// The scales of what the first page draws at another scale than its own: the header and
+/// footer HTML, the header line and the margin boxes, in that order.
+fn furniture_scales(pdf: &str) -> Vec<f32> {
+    let page = page_scale(pdf);
+    scales_after(pdf, "q").iter().map(|s| s * page).collect()
+}
+
+fn assert_scales(actual: &[f32], expected: &[f32]) {
+    assert_eq!(actual.len(), expected.len(), "{actual:?}");
+    for (a, e) in actual.iter().zip(expected) {
+        assert!((a - e).abs() < 1e-3, "{actual:?} instead of {expected:?}");
+    }
+}
+
+/// The scale of a document that fits the page.
+const FITS: f32 = DEFAULT_SCALE / 1.25;
+/// The scale of a document at least twice as wide as the page.
+const WIDEST: f32 = DEFAULT_SCALE / 2.0;
 
 /// The x of every text line start, in CSS px (`1 0 0 1 x y Tm`).
 fn text_starts(pdf: &str) -> Vec<f32> {
@@ -282,8 +316,11 @@ fn links_the_toc_and_bookmarks_point_at_their_heading_on_a_shrunk_page() {
     };
     let off = build_with(&html, false, toc);
     let on = build_with(&html, true, toc);
-    let (scale_off, scale_on) = (page_scale(&off), page_scale(&on));
-    assert!(scale_on < scale_off, "the document is shrunk");
+    // The table of contents fits its page, and is shrunk less than the document.
+    let (scale_off, scales_on) = (page_scale(&off), page_scales(&on));
+    let (toc_scale, scale_on) = (scales_on[0], scales_on[1]);
+    assert_scales(&[toc_scale], &[FITS]);
+    assert!(scale_on < toc_scale, "the document is shrunk");
 
     // On the shrunk page, everything is as far below the top of the page area as without
     // shrinking, in the page's CSS px: the heading's destination, its bookmark, and the link in
@@ -310,7 +347,8 @@ fn links_the_toc_and_bookmarks_point_at_their_heading_on_a_shrunk_page() {
 
     let (links_off, links_on) = (link_tops(&off), link_tops(&on));
     assert_eq!((links_off.len(), links_on.len()), (2, 2));
-    for (off, on) in links_off.iter().zip(&links_on) {
+    // The entry of the table of contents, then the link in the body.
+    for ((off, on), scale_on) in links_off.iter().zip(&links_on).zip([toc_scale, scale_on]) {
         let (below_off, below_on) = (
             px_below_page_area_top(*off, scale_off),
             px_below_page_area_top(*on, scale_on),
@@ -320,6 +358,115 @@ fn links_the_toc_and_bookmarks_point_at_their_heading_on_a_shrunk_page() {
             "a link is {below_on}px below the top instead of {below_off}px"
         );
     }
+}
+
+/// A table of contents that is only as wide as `html`.
+fn toc_of(html: String) -> impl FnOnce(&mut EngineOptions) {
+    move |options| {
+        options.toc.enabled = true;
+        options.toc.build_html = Rc::new(move |_: &[TocHeading]| html.clone());
+    }
+}
+
+#[test]
+fn the_cover_the_toc_and_the_document_are_each_shrunk_on_their_own() {
+    let (fits, widest) = ("<p>Fits</p>".to_string(), wide_table_of(20));
+    for (cover, toc, body) in [
+        (&fits, &fits, &widest),
+        (&fits, &widest, &fits),
+        (&widest, &fits, &fits),
+    ] {
+        let pdf = build_with(body, true, |options| {
+            options.cover_html = Some(cover.clone());
+            toc_of(toc.clone())(options);
+        });
+        let scale = |html: &String| if *html == fits { FITS } else { WIDEST };
+        assert_scales(&page_scales(&pdf), &[scale(cover), scale(toc), scale(body)]);
+        // The paper is the same for all three.
+        let boxes: Vec<&str> = pdf
+            .match_indices("/MediaBox")
+            .map(|(at, _)| &pdf[at..at + pdf[at..].find(']').unwrap()])
+            .collect();
+        assert_eq!(boxes.len(), 3);
+        assert!(boxes.iter().all(|b| *b == boxes[0]), "{boxes:?}");
+    }
+}
+
+#[test]
+fn a_link_of_the_cover_is_placed_at_the_scale_of_the_cover() {
+    // The `%` makes the link wait for the end of the PDF, when the document's scale is in use.
+    let rect = |body: &str| {
+        let pdf = build_with(body, true, |options| {
+            options.cover_html = Some(r##"<p><a href="#100%25">Link</a></p>"##.to_string());
+        });
+        array_after(&pdf, "/Rect").join(" ")
+    };
+    assert_eq!(rect(&wide_table_of(20)), rect("<p>Fits</p>"));
+}
+
+#[test]
+fn the_header_and_footer_html_are_each_shrunk_on_their_own() {
+    let (fits, widest) = ("<p>Fits</p>".to_string(), wide_table_of(20));
+    let scales = |header: &String, footer: &String, body: &String| {
+        furniture_scales(&build_with(body, true, |options| {
+            options.output.header_line = true;
+            options.header_footer_html.placeholders.page_token = "[page]".to_string();
+            options.header_footer_html.placeholders.total_pages_token = "[topage]".to_string();
+            options.header_footer_html.header = Some(header.clone());
+            options.header_footer_html.footer = Some(footer.clone());
+        }))
+    };
+    // The header line, drawn last, has the scale of the paper. What has that of the page needs no
+    // scale of its own.
+    assert_scales(&scales(&fits, &fits, &widest), &[FITS, FITS, DEFAULT_SCALE]);
+    assert_scales(&scales(&widest, &fits, &fits), &[WIDEST, DEFAULT_SCALE]);
+    assert_scales(&scales(&fits, &widest, &fits), &[WIDEST, DEFAULT_SCALE]);
+}
+
+#[test]
+fn the_header_html_is_clipped_to_the_margin_it_has_on_the_paper() {
+    let pdf = build_with(&wide_table_of(20), true, |options| {
+        options.header_footer_html.header = Some("<p>Fits</p>".to_string());
+        options.header_footer_html.placeholders.page_token = "[page]".to_string();
+        options.header_footer_html.placeholders.total_pages_token = "[topage]".to_string();
+    });
+    // `x y width height re`, then `W`, in the px of the header.
+    let lines: Vec<&str> = pdf.lines().collect();
+    let clip = lines.windows(2).find(|lines| lines[1] == "W").unwrap()[0];
+    let clip: Vec<f32> = clip
+        .split_whitespace()
+        .take(4)
+        .map(|n| n.parse().unwrap())
+        .collect();
+    let settings = PageSettings::default();
+    let margin = [
+        settings.margin.left,
+        settings.size.height - settings.margin.top,
+        settings.content_width(),
+        settings.margin.top,
+    ];
+    for (actual, expected) in clip.iter().zip(margin) {
+        assert!((actual - expected * 1.25).abs() < 0.01, "{clip:?}");
+    }
+}
+
+#[test]
+fn margin_boxes_and_the_header_line_are_not_shrunk() {
+    // As in wkhtmltopdf, whose text headers and footers keep their size.
+    let furniture = |options: &mut EngineOptions| {
+        options.extra_page_css = Some(r#"@page { @top-center { content: "Head" } }"#.to_string());
+        options.output.header_line = true;
+    };
+    // The margin box and the line come last on the page, in the px of the unshrunk paper.
+    let drawn = |pdf: &str| {
+        let line = pdf.lines().rfind(|l| l.ends_with(" l")).unwrap();
+        (*text_starts(pdf).last().unwrap(), line.to_string())
+    };
+    let html = wide_table_of(20);
+    let off = build_with(&html, false, furniture);
+    let on = build_with(&html, true, furniture);
+    assert_scales(&furniture_scales(&on), &[DEFAULT_SCALE, DEFAULT_SCALE]);
+    assert_eq!(drawn(&on), drawn(&off));
 }
 
 #[test]
