@@ -56,13 +56,16 @@ pub fn load_font_faces(
 ///
 /// Every rule's face ends up in the current document's view of `fonts`, in the order of the
 /// rules, whether this call loaded it or an earlier one did.
+///
+/// Returns the first rule with no usable `src`, for `abort_on_media_error`.
 #[doc(hidden)]
 pub fn load_new_font_faces(
     font_faces: &[FontFaceRule],
     fetcher: &ImageFetcher,
     system: &SystemFonts,
     fonts: &mut FontCollection,
-) {
+) -> Option<String> {
+    let mut error = None;
     let found: Vec<_> = font_faces
         .iter()
         .filter_map(|rule| {
@@ -71,7 +74,12 @@ pub fn load_new_font_faces(
             if let Some(index) = fonts.loaded_face(&key) {
                 return Some(Found::Earlier(index));
             }
-            let face = load_one(rule, sources, fetcher, system)?;
+            let Some(face) = load_one(rule, sources, fetcher, system) else {
+                error.get_or_insert_with(|| {
+                    format!("@font-face \"{}\": no usable src found", rule.family)
+                });
+                return None;
+            };
             Some(Found::New(key, Box::new(face)))
         })
         .collect();
@@ -81,6 +89,7 @@ pub fn load_new_font_faces(
             Found::New(key, face) => fonts.push_loaded_face(key, *face),
         }
     }
+    error
 }
 
 /// The face of one `@font-face` rule, for [`load_new_font_faces`].

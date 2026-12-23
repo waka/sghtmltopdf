@@ -494,19 +494,24 @@ pub(crate) fn overlay_fetcher(allow_remote_assets: bool) -> ImageFetcher {
 /// `<link>` stylesheets) in the document's fonts. The PDF writer fixes its font set before
 /// the first page, so this has to run once up front rather than while an overlay is laid
 /// out. The families are visible to the whole document, as the body's own are.
+///
+/// Returns the first rule with no usable `src`, as [`load_new_font_faces`] does.
 pub(crate) fn load_overlay_font_faces(
     html: &HeaderFooterHtml,
     allow_remote_assets: bool,
     system_fonts: &SystemFonts,
     cache: &DocumentImageCache,
     fonts: &mut FontCollection,
-) {
+) -> Option<String> {
     let fetcher = overlay_fetcher(allow_remote_assets);
+    let mut error = None;
     for template in [&html.header, &html.footer].into_iter().flatten() {
         let dom = crate::html::parse(template.as_bytes());
         let author = extract_author_stylesheet(&dom, &fetcher, cache);
-        load_new_font_faces(&author.font_faces, &fetcher, system_fonts, fonts);
+        let failed = load_new_font_faces(&author.font_faces, &fetcher, system_fonts, fonts);
+        error = error.or(failed);
     }
+    error
 }
 
 /// Keep decoded images alive across page-dependent overlay layouts so PDF
@@ -1568,7 +1573,8 @@ impl<S: Sink> Engine<S> {
             system: system_fonts,
             collection: fonts,
         } = fonts_for_document(&mut self.fonts, options)?;
-        load_new_font_faces(&author.font_faces, &css_fetcher, system_fonts, fonts);
+        let body_font_error =
+            load_new_font_faces(&author.font_faces, &css_fetcher, system_fonts, fonts);
         load_missing_system_fonts(fonts, &styles, system_fonts);
         // Top up from character coverage the characters a family name gives no clue about
         // (Japanese with no `font-family`, say). It need not come before `ensure_default_font`,
@@ -1578,7 +1584,7 @@ impl<S: Sink> Engine<S> {
         ensure_default_font(fonts, system_fonts)?;
         // After the document's own faces, so those win over the header's and footer's of
         // the same family, and for each document, so they are in its view.
-        load_overlay_font_faces(
+        let overlay_font_error = load_overlay_font_faces(
             &options.header_footer_html,
             options.allow_remote_assets,
             system_fonts,
@@ -1841,7 +1847,12 @@ impl<S: Sink> Engine<S> {
         }
 
         if options.content.abort_on_media_error {
-            if let Some(err) = image_cache.had_errors().or_else(|| css_cache.had_errors()) {
+            if let Some(err) = image_cache
+                .had_errors()
+                .or_else(|| css_cache.had_errors())
+                .or(body_font_error)
+                .or(overlay_font_error)
+            {
                 return Err(EngineError::MediaLoad(err));
             }
         }
@@ -2990,6 +3001,68 @@ mod tests {
             let footer = format!("{FOOTER_STYLESHEET}<p>{text}</p>");
             let message = footer_media_error(&footer, true, Mode::Streaming);
             assert!(message.contains("a.css"), "{text}: {message}");
+        }
+    }
+
+    /// The media error that converting `html` stops with, if any.
+    fn media_error(html: &str, footer: Option<&str>, abort: bool, mode: Mode) -> Option<String> {
+        let mut options = EngineOptions {
+            mode,
+            fonts: vec![font_spec()],
+            header_footer_html: HeaderFooterHtml {
+                footer: footer.map(str::to_string),
+                ..HeaderFooterHtml::default()
+            },
+            ..EngineOptions::default()
+        };
+        options.content.abort_on_media_error = abort;
+        let mut engine = Engine::new(options, MemorySink::new());
+        let result = engine
+            .feed(html.as_bytes())
+            .and_then(|_| engine.finish().map(|_| ()));
+        match result {
+            Ok(()) => None,
+            Err(EngineError::MediaLoad(message)) => Some(message),
+            Err(other) => panic!("expected a media error or none, got {other:?}"),
+        }
+    }
+
+    const MISSING_FONT_FACE: &str =
+        "<style>@font-face { font-family: Brand; src: url(missing.ttf); }</style>";
+
+    #[test]
+    fn body_stylesheet_errors_abort_in_both_modes() {
+        let html = "<link rel=\"stylesheet\" href=\"missing.css\"><p>body</p>";
+        for mode in [Mode::Batch, Mode::Streaming] {
+            let message = media_error(html, None, true, mode).expect("should abort");
+            assert!(message.contains("missing.css"), "{mode:?}: {message}");
+            assert_eq!(media_error(html, None, false, mode), None, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_font_face_without_a_usable_src_aborts_in_both_modes() {
+        let body = format!("{MISSING_FONT_FACE}<p>body</p>");
+        let footer = format!("{MISSING_FONT_FACE}<p>footer</p>");
+        for mode in [Mode::Batch, Mode::Streaming] {
+            for (html, footer) in [
+                (body.as_str(), None),
+                ("<p>body</p>", Some(footer.as_str())),
+            ] {
+                let message = media_error(html, footer, true, mode).expect("should abort");
+                assert!(message.contains("Brand"), "{mode:?}: {message}");
+                assert_eq!(media_error(html, footer, false, mode), None, "{mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_font_face_that_falls_back_to_a_later_src_does_not_abort() {
+        let face = font_face_html("Brand", DEJAVU_PATH)
+            .replace("src: url(", "src: url(missing.ttf), url(");
+        let html = format!("{face}<p>body</p>");
+        for mode in [Mode::Batch, Mode::Streaming] {
+            assert_eq!(media_error(&html, None, true, mode), None, "{mode:?}");
         }
     }
 
