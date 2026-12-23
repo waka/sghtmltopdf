@@ -188,6 +188,11 @@ pub struct LaidOutTableRow {
     /// by the CSS anonymous box generation rules).
     pub node: Option<NodeId>,
     pub cells: Vec<LaidOutBox>,
+    /// The absolute Y of the row's own top and bottom. Only a row without cells of its own (an
+    /// empty `<tr height>` used as a spacer, or one whose columns a `rowspan` from above takes)
+    /// needs them: any other row's extent comes from its cells, which may span rows below.
+    pub top: f32,
+    pub bottom: f32,
     /// The section this row belongs to. `paginate` uses it to repeat the `<thead>` rows at
     /// the top of every page.
     pub section: TableSection,
@@ -2072,6 +2077,8 @@ pub(crate) fn shift_box_y_in_place(b: &mut LaidOutBox, delta: f32) {
                 shift_box_y_in_place(caption, delta);
             }
             for row in table.rows.iter_mut() {
+                row.top -= delta;
+                row.bottom -= delta;
                 for cell in row.cells.iter_mut() {
                     shift_box_y_in_place(cell, delta);
                 }
@@ -2124,6 +2131,8 @@ pub(super) fn shift_content_vertical(b: &LaidOutBox, delta: f32) -> LaidOutBox {
                 **caption = shift_box_y(caption, delta);
             }
             for row in table.rows.iter_mut() {
+                row.top -= delta;
+                row.bottom -= delta;
                 for cell in row.cells.iter_mut() {
                     *cell = shift_box_y(cell, delta);
                 }

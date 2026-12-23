@@ -2277,11 +2277,11 @@ fn set_top_edge(style: &mut ComputedStyle, (width, border_style, color): BorderE
 /// One table row's band, with the styles of the row and of its row group, for merging row
 /// and row-group borders into the collapsed cell borders.
 ///
-/// `LaidOutTableRow` carries no geometry, so a row's band runs from the top of its cells to
-/// the top of the next row (the bottom of its tallest cell for the last row); `cells_bottom`
-/// is where its cells end, above the space the layout keeps for the borders below the row. A
-/// row that holds no cell of its own (every column taken by a `rowspan` from above) has no
-/// band and takes no part.
+/// A row's band runs from the top of its cells to the top of the next row (the bottom of its
+/// tallest cell for the last row); `cells_bottom` is where its cells end, above the space the
+/// layout keeps for the borders below the row. A row that holds no cell of its own (an empty
+/// one, or one with every column taken by a `rowspan` from above) has no band and takes no
+/// part.
 #[derive(Debug)]
 struct CollapsedRow<'a> {
     top: f32,
@@ -3340,10 +3340,10 @@ fn render_background_image(
 /// Paint a `<tr>`'s (`display: table-row`'s) `background-color` as a rectangle covering that
 /// row's cells.
 ///
-/// A row box carries no geometry on `LaidOutTableRow`, so the union of the border boxes of
-/// the cells belonging to the row is taken as the row's rectangle (with `border-spacing`, the
-/// gaps between cells are painted with the row background too, which looks the same as CSS2.1
-/// 17.5.1's drawing order, where the row background sits beneath the cell backgrounds).
+/// The union of the border boxes of the cells belonging to the row is taken as the row's
+/// rectangle (with `border-spacing`, the gaps between cells are painted with the row
+/// background too, which looks the same as CSS2.1 17.5.1's drawing order, where the row
+/// background sits beneath the cell backgrounds). A row with no cells draws nothing.
 /// Both the CSS `tr { background-color: ... }` and the legacy presentational attribute
 /// `<tr bgcolor>` are drawn through this path.
 fn render_row_background(

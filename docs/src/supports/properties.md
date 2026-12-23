@@ -137,6 +137,9 @@
 `<colgroup>`/`<col>`の`width`属性・CSS`width`による列幅指定、`rowspan`/`colspan`、`<thead>`のページまたぎ繰り返しに対応。
 `rowspan="0"`は1として扱う。
 
+`<tr>`の`height`(`height`属性を含む)は、CSS2.1 §17.5.3のとおり行の高さの下限になる。セルの中身がそれより高ければ行も高くなる。
+セルの無い`<tr>`も`height`の分の高さをとる。パーセンテージは`auto`扱い。
+
 `<thead>`/`<tbody>`/`<tfoot>`の`background-color`(`bgcolor`属性を含む)は、CSS2.1 §17.5.1の描画順どおり行とセルの下に描画する。
 塗るのは各セルの範囲で、`border-spacing`の隙間にはテーブルの背景が見える。ページをまたぐ表では、各ページの断片がそのページの行だけを覆う。
 行グループの`background-image`と、`<colgroup>`/`<col>`の背景は描画しない。

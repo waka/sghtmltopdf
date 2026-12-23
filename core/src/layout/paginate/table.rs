@@ -195,7 +195,10 @@ pub(super) fn place_table(
             && row.section != TableSection::Head
             && !break_helps();
         let mut carried_back = false;
+        // A row without cells has nothing to draw, so it never breaks the page: what of its
+        // height does not fit is dropped at the break the next row makes.
         if row_bottom_on_page > page_height
+            && !row.cells.is_empty()
             && !pending.is_empty()
             && !only_repeated_head
             && !stays_below_first_head
@@ -304,8 +307,13 @@ pub(super) fn place_table(
 
         previous_row = Some(without_cells(&row));
         shift_table_row_y_in_place(&mut row, shift);
+        *cursor = if row.cells.is_empty() {
+            row.bottom = row.bottom.min(page_height);
+            row.bottom.max(*cursor)
+        } else {
+            cells_bottom - shift
+        };
         pending.push(row);
-        *cursor = cells_bottom - shift;
         // The rows after a split row sit below it by the same distance as in the layout.
         if let RowKind::LastPiece { resume_at } = kind {
             shift = resume_at - *cursor;
@@ -524,6 +532,8 @@ fn split_tall_row(
     // The bottom of every cell's margin box on the last page.
     let last_page_end = row_end - (page_count - 1) as f32 * height;
 
+    let row_start = cells.iter().map(|c| c.start).fold(f32::MAX, f32::min);
+
     let mut pieces: Vec<LaidOutTableRow> = Vec::new();
     for page in 0..page_count {
         let origin = shift + head_offset + page as f32 * page_height;
@@ -563,6 +573,8 @@ fn split_tall_row(
         pieces.push(LaidOutTableRow {
             node: row.node,
             cells: fragments,
+            top: origin + if is_first { row_start } else { 0.0 },
+            bottom: origin + if is_last { last_page_end } else { height },
             section: row.section,
             group: row.group,
             fragmentation: row.fragmentation,
@@ -631,6 +643,8 @@ fn without_cells(row: &LaidOutTableRow) -> LaidOutTableRow {
     LaidOutTableRow {
         node: row.node,
         cells: Vec::new(),
+        top: row.top,
+        bottom: row.bottom,
         section: row.section,
         group: row.group,
         fragmentation: row.fragmentation,
@@ -687,16 +701,24 @@ fn flush_table_fragment(
     state.active_mut().boxes.push(fragment);
 }
 
-/// The absolute Y of the top of a table row's margin box (the topmost among its cells).
+/// The absolute Y of the top of a table row's margin box (the topmost among its cells, or the
+/// row's own top when it has none).
 fn table_row_top(row: &LaidOutTableRow) -> f32 {
+    if row.cells.is_empty() {
+        return row.top;
+    }
     row.cells
         .iter()
         .map(margin_box_top)
         .fold(f32::MAX, f32::min)
 }
 
-/// The absolute Y of the bottom of a table row's margin box (the lowest among its cells).
+/// The absolute Y of the bottom of a table row's margin box (the lowest among its cells, or
+/// the row's own bottom when it has none).
 pub(super) fn table_row_bottom(row: &LaidOutTableRow) -> f32 {
+    if row.cells.is_empty() {
+        return row.bottom;
+    }
     row.cells.iter().map(cell_bottom).fold(f32::MIN, f32::max)
 }
 
@@ -707,6 +729,8 @@ fn cell_bottom(cell: &LaidOutBox) -> f32 {
 
 /// Translate a row (all of its cells) vertically in place.
 fn shift_table_row_y_in_place(row: &mut LaidOutTableRow, shift: f32) {
+    row.top -= shift;
+    row.bottom -= shift;
     for cell in &mut row.cells {
         shift_box_y_in_place(cell, shift);
     }
@@ -717,6 +741,8 @@ fn shift_table_row_y(row: &LaidOutTableRow, shift: f32) -> LaidOutTableRow {
     LaidOutTableRow {
         node: row.node,
         cells: row.cells.iter().map(|c| shift_box_y(c, shift)).collect(),
+        top: row.top - shift,
+        bottom: row.bottom - shift,
         section: row.section,
         group: row.group,
         fragmentation: row.fragmentation,
