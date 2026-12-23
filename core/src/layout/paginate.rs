@@ -51,14 +51,16 @@ use super::page::PageSettings;
 
 mod flex;
 mod grid;
+mod overflow;
 mod streaming;
 mod table;
 
 use flex::{group_flex_items_into_bands, place_flex_band, FlexBand};
-use grid::place_grid;
+use grid::{grid_row_fit_bottom, place_grid, single_row_overflows};
+use overflow::row_fit_bottom;
 pub(crate) use streaming::PositionedLeftovers;
 pub use streaming::StreamingPaginator;
-use table::{place_table, table_row_bottom};
+use table::{place_table, table_row_bottom, table_row_top};
 
 #[derive(Debug, Clone, Default)]
 pub struct Page {
@@ -574,8 +576,12 @@ fn place_box(
             place_table(&container, table, page_height, state, cursor);
             return;
         }
-        // A grid splits per row band.
-        LaidOutContent::Grid(grid) if grid.rows.len() > 1 => {
+        // A grid splits per row band. One with a single band is indivisible, except for what
+        // overflows the band.
+        LaidOutContent::Grid(grid)
+            if grid.rows.len() > 1
+                || (height > page_height && single_row_overflows(grid, page_height)) =>
+        {
             place_grid(&container, grid, page_height, state, cursor);
             return;
         }
@@ -666,8 +672,8 @@ const OVERFLOW_EPSILON: f32 = 0.01;
 /// lower. What a box with `overflow: hidden` clips does not count, nor does a bottom margin,
 /// which is truncated at a page break.
 ///
-/// Only content the page can break between is looked into: a table, a grid and an image count
-/// by their own box, except that the rows of a grid may overflow it.
+/// The rows of a table and of a grid are looked into as well: what overflows a cell or an item
+/// goes on to the next pages by itself (see [`overflow`]).
 fn visible_bottom(b: &LaidOutBox) -> f32 {
     let bottom = border_box_bottom(b);
     if b.fragmentation.clips {
@@ -681,8 +687,18 @@ fn visible_bottom(b: &LaidOutBox) -> f32 {
             .iter()
             .map(|line| line.rect.y + line.rect.height)
             .reduce(f32::max),
-        LaidOutContent::Grid(grid) => grid.rows.iter().map(|row| row.bottom).reduce(f32::max),
-        LaidOutContent::Table(_) | LaidOutContent::Image(_) => None,
+        LaidOutContent::Grid(grid) => grid
+            .rows
+            .iter()
+            .flat_map(|row| row.items.iter().map(visible_bottom).chain([row.bottom]))
+            .reduce(f32::max),
+        LaidOutContent::Table(table) => table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .map(visible_bottom)
+            .reduce(f32::max),
+        LaidOutContent::Image(_) => None,
     };
     match content_bottom {
         Some(content_bottom) if content_bottom > bottom + OVERFLOW_EPSILON => content_bottom,
@@ -715,8 +731,8 @@ fn rows_avoid_break_between(before: &LaidOutTableRow, after: &LaidOutTableRow) -
 /// The absolute Y of the bottom of a table's first piece: its head rows with the first body
 /// row, and the rows after it the page should not break before (see
 /// [`rows_avoid_break_between`]). A table with no body row counts its first row. `None` for a
-/// table with no rows.
-fn table_first_piece_bottom(rows: &[LaidOutTableRow]) -> Option<f32> {
+/// table with no rows. Content that overflows a row counts as [`row_fit_bottom`] says.
+fn table_first_piece_bottom(rows: &[LaidOutTableRow], page_height: f32) -> Option<f32> {
     let first = rows
         .iter()
         .position(|row| row.section != TableSection::Head)
@@ -725,8 +741,14 @@ fn table_first_piece_bottom(rows: &[LaidOutTableRow]) -> Option<f32> {
     while last + 1 < rows.len() && rows_avoid_break_between(&rows[last], &rows[last + 1]) {
         last += 1;
     }
-    rows.get(..=last)
-        .map(|piece| piece.iter().map(table_row_bottom).fold(f32::MIN, f32::max))
+    let piece = rows.get(..=last)?;
+    let top = table_row_top(&piece[0]);
+    Some(
+        piece
+            .iter()
+            .map(|row| row_fit_bottom(row.cells.iter(), top, table_row_bottom(row), page_height))
+            .fold(f32::MIN, f32::max),
+    )
 }
 
 /// For a block child that must not be parted from the next in-flow sibling, the absolute Y of
@@ -759,8 +781,14 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
                 .unwrap_or_else(|| first_piece_bottom(&children[first], page_height)),
             None => bottom,
         },
-        LaidOutContent::Table(table) => table_first_piece_bottom(&table.rows).unwrap_or(bottom),
-        LaidOutContent::Grid(grid) if grid.rows.len() > 1 => grid.rows[0].bottom,
+        LaidOutContent::Table(table) => {
+            table_first_piece_bottom(&table.rows, page_height).unwrap_or(bottom)
+        }
+        LaidOutContent::Grid(grid)
+            if grid.rows.len() > 1 || single_row_overflows(grid, page_height) =>
+        {
+            grid_row_fit_bottom(&grid.rows[0], page_height)
+        }
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
             if lines.len() > 1
@@ -1432,7 +1460,10 @@ fn can_be_split(b: &LaidOutBox, page_height: f32) -> bool {
     match &b.content {
         LaidOutContent::Blocks(children) => !children.is_empty(),
         LaidOutContent::Table(table) => !table.rows.is_empty(),
-        LaidOutContent::Grid(grid) => grid.rows.len() > 1,
+        LaidOutContent::Grid(grid) => {
+            grid.rows.len() > 1
+                || (unbroken_height(b) > page_height && single_row_overflows(grid, page_height))
+        }
         LaidOutContent::Inline(lines) => lines.len() > 1,
         LaidOutContent::Flex(children) => !children.is_empty() && unbroken_height(b) > page_height,
         LaidOutContent::Image(_) => false,

@@ -1,7 +1,11 @@
 //! Splitting a flex container taller than a page by band: a group of items that overlap
 //! vertically.
 use super::super::block::LaidOutBox;
-use super::{margin_box_top, new_page, place_box, place_leaf, PaginationState};
+use super::overflow::{row_fit_bottom, Overflow};
+use super::{
+    current_page_has_content, margin_box_top, new_page, place_box, place_leaf, visible_bottom,
+    PaginationState,
+};
 
 /// The unit a flex container taller than a page is split into: a band grouping
 /// items that overlap vertically. In a column flex each item is a band; in a row
@@ -57,7 +61,8 @@ pub(super) fn group_flex_items_into_bands(mut items: Vec<LaidOutBox>) -> Vec<Fle
 /// inside it like a block. A band with several items side by side is treated as
 /// one leaf, to keep the items in the same position relative to each other: if
 /// it does not fit in what is left it is moved to the top of the next page, and
-/// if the band itself is taller than a page it overflows, as before.
+/// if the band itself is taller than a page it overflows, as before. Only what
+/// overflows the items of a band that fits goes on to the next pages.
 pub(super) fn place_flex_band(
     band: &mut FlexBand,
     page_height: f32,
@@ -69,13 +74,27 @@ pub(super) fn place_flex_band(
         return;
     }
     let height = band.bottom - band.top;
-    if *cursor > 0.0 && *cursor + height > page_height {
+    let fit_bottom = row_fit_bottom(band.items.iter(), band.top, band.bottom, page_height);
+    // Overflow alone does not move the band off a page that holds nothing yet: the break would
+    // only leave that page empty.
+    let overflow_fits = *cursor + (fit_bottom - band.top) <= page_height;
+    if (*cursor > 0.0 && *cursor + height > page_height)
+        || (!overflow_fits && current_page_has_content(state))
+    {
         new_page(state, cursor);
     }
     let base = *cursor;
+    let splits_overflow = base + height <= page_height;
+    let mut overflow = Overflow::default();
     for item in band.items.iter_mut() {
         let mut local_cursor = base + (margin_box_top(item) - band.top);
-        place_leaf(item, state, &mut local_cursor);
+        if splits_overflow && base + (visible_bottom(item) - band.top) > page_height {
+            let boxes = overflow.split(item, local_cursor, page_height);
+            state.active_mut().boxes.extend(boxes);
+        } else {
+            place_leaf(item, state, &mut local_cursor);
+        }
     }
     *cursor = base + height;
+    overflow.place(state, cursor);
 }

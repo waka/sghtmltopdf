@@ -9410,17 +9410,26 @@ msgstr ""
 
 #: src/supports/pagination.md:115
 msgid ""
+"テーブルのセル、Gridのアイテム、横に並ぶflexアイテムの中の箱でも同じです。行"
+"(flex line)自体は分割せず、はみ出した部分だけが後続ページへ流れます。"
+msgstr ""
+"The same goes for a box inside a table cell, a grid item or a flex item that "
+"sits beside others. The row (flex line) itself is not split; only what "
+"overflows it flows onto the following pages."
+
+#: src/supports/pagination.md:117
+msgid ""
 "ブラウザと異なり、箱の後に続く要素は、ページを越えてはみ出した内容に重なら"
 "ず、その後ろに置かれます。"
 msgstr ""
 "Unlike in a browser, what follows the box is placed after content that "
 "overflows past the page, not on top of it."
 
-#: src/supports/pagination.md:117
+#: src/supports/pagination.md:119
 msgid "PDFのしおり(アウトライン)"
 msgstr "PDF bookmarks (outline)"
 
-#: src/supports/pagination.md:119
+#: src/supports/pagination.md:121
 msgid ""
 "`bookmark-level`を指定した要素は、PDFのしおり(アウトライン)の項目になりま"
 "す。 項目はレベルで入れ子になり、文書順に並び、クリックするとその要素の置かれ"
@@ -9432,15 +9441,15 @@ msgstr ""
 "the element's page and position when clicked. A document with no `bookmark-"
 "level` elements gets no bookmarks."
 
-#: src/supports/pagination.md:126
+#: src/supports/pagination.md:128
 msgid "/* 子の項目を畳んで開く */"
 msgstr "/* Open with child entries collapsed */"
 
-#: src/supports/pagination.md:127
+#: src/supports/pagination.md:129
 msgid "\"付録: \""
 msgstr "\"Appendix: \""
 
-#: src/supports/pagination.md:130
+#: src/supports/pagination.md:132
 msgid ""
 "項目名は`bookmark-label`で決まり、初期値は要素のテキストです。`display: none`"
 "の子孫のテキストは含まず、`<br>`とブロックレベルの子の境目は空白になります。"
@@ -9453,11 +9462,11 @@ msgstr ""
 "and line breaks) collapses to one space, and no-break spaces are kept. Non-"
 "ASCII text such as Japanese works too"
 
-#: src/supports/pagination.md:131
+#: src/supports/pagination.md:133
 msgid "ラベルが空になる要素は項目になりません"
 msgstr "An element whose label is empty doesn't become an entry"
 
-#: src/supports/pagination.md:132
+#: src/supports/pagination.md:134
 msgid ""
 "項目は、直前の項目のうち最も近いレベルの浅いものの子になります。`h1`の直後に"
 "`h3`が来るなど、レベルが飛んでも`h1`の子になります"
@@ -9466,13 +9475,13 @@ msgstr ""
 "level. When levels skip, such as an `h3` right after an `h1`, it is still a "
 "child of the `h1`"
 
-#: src/supports/pagination.md:133
+#: src/supports/pagination.md:135
 msgid "1ページに収まらない要素は、始まるページに1度だけ載ります"
 msgstr ""
 "An element that doesn't fit on one page gets a single entry, on the page "
 "where it starts"
 
-#: src/supports/pagination.md:134
+#: src/supports/pagination.md:136
 msgid ""
 "`display: none`の要素、ヘッダー/フッター(`--header-html`/`--footer-html`)の"
 "中、表紙(`--cover`)と目次(`--toc`)の中の要素は項目になりません"
@@ -9481,7 +9490,7 @@ msgstr ""
 "inside headers and footers (`--header-html`, `--footer-html`), the cover (`--"
 "cover`), or the table of contents (`--toc`)"
 
-#: src/supports/pagination.md:135
+#: src/supports/pagination.md:137
 msgid ""
 "ブロックレベルの要素とテーブルの行・行グループ(`<tr>`/`<tbody>`等)が対象で"
 "す。`<span>`のようなインライン要素に指定しても項目は作られません。`<html>`と"
@@ -9491,7 +9500,7 @@ msgstr ""
 "on) are covered. An inline element such as `<span>` creates no entry. The "
 "property is ignored on `<html>` and `<body>`"
 
-#: src/supports/pagination.md:136
+#: src/supports/pagination.md:138
 msgid ""
 "[ストリーミングモード](../usage/cli/streaming.md)でも使えます。しおりは最後の"
 "ページを書いた後にまとめて書き出されます"
@@ -9499,31 +9508,31 @@ msgstr ""
 "It works in [streaming mode](../usage/cli/streaming.md) too. The bookmarks "
 "are written together after the last page"
 
-#: src/supports/pagination.md:138
+#: src/supports/pagination.md:140
 msgid "よく使う書き方"
 msgstr "Common patterns"
 
-#: src/supports/pagination.md:140
+#: src/supports/pagination.md:142
 msgid "見出しが単独でページ末尾に残らないようにする:"
 msgstr "Keep a heading from being stranded at the bottom of a page:"
 
-#: src/supports/pagination.md:144
+#: src/supports/pagination.md:146
 msgid "/* 見出しの直後で改ページしない */"
 msgstr "/* do not break right after a heading */"
 
-#: src/supports/pagination.md:149
+#: src/supports/pagination.md:151
 msgid "明細の1件が2ページに割れないようにする:"
 msgstr "Keep a single line item from splitting across two pages:"
 
-#: src/supports/pagination.md:155
+#: src/supports/pagination.md:157
 msgid "章ごとに必ず改ページする:"
 msgstr "Always start a new page for each chapter:"
 
-#: src/supports/pagination.md:161
+#: src/supports/pagination.md:163
 msgid "Note"
 msgstr "Note"
 
-#: src/supports/pagination.md:163
+#: src/supports/pagination.md:165
 msgid ""
 "[ストリーミングモード](../usage/cli/streaming.md)では`:last-child`などの後方"
 "参照セレクタが常に非マッチになります。 上の例の`+`(隣接兄弟)は使えます。"
