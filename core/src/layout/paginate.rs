@@ -3130,6 +3130,57 @@ mod tests {
         assert_eq!(sections[1].get(1), Some(&TableSection::Body));
     }
 
+    /// A table with a 10px head and 30 body rows of 50px below `before`, whose first row has a
+    /// cell spanning them all. `caption` is the height of its caption.
+    fn table_with_a_spanning_cell(before: &str, caption: f32) -> Vec<Page> {
+        let cell = |h: u32| format!(r#"<td><div style="height:{h}px"></div></td>"#);
+        let rows: String = (0..30)
+            .map(|i| match i {
+                0 => format!(r#"<tr><td rowspan="30"></td>{}</tr>"#, cell(50)),
+                _ => format!("<tr>{}</tr>", cell(50)),
+            })
+            .collect();
+        paginate_html(
+            &format!(
+                r#"{before}<table><caption><div style="height:{caption}px"></div></caption>
+                <thead><tr>{}</tr></thead><tbody>{rows}</tbody></table>"#,
+                cell(10)
+            ),
+            "table { border-spacing: 0; } td { padding: 0; }",
+        )
+    }
+
+    #[test]
+    fn a_head_is_not_left_alone_above_a_rowspan_group_taller_than_a_page() {
+        // The group (1500px) fits on no page, so breaking before it would only leave the head
+        // alone (#223). With a filler the table starts on the second page, without one it
+        // starts on the first.
+        for (before, first) in [(r#"<div style="height:600px"></div>"#, 1), ("", 0)] {
+            let sections = table_sections_per_page(&table_with_a_spanning_cell(before, 0.0));
+            assert!(sections[..first].iter().all(Vec::is_empty), "{sections:?}");
+            for page in &sections[first..] {
+                assert_eq!(page[0], TableSection::Head, "{sections:?}");
+                assert_eq!(page.get(1), Some(&TableSection::Body), "{sections:?}");
+            }
+            let body_rows = sections
+                .iter()
+                .flatten()
+                .filter(|section| **section == TableSection::Body)
+                .count();
+            assert_eq!(body_rows, 30, "every row is placed once");
+        }
+    }
+
+    #[test]
+    fn a_first_body_row_that_fits_below_the_head_of_the_next_page_still_moves_there() {
+        // The caption leaves room for the head but not for the 50px cell beside the one spanning
+        // all the rows, which would be cut at the bottom of the page.
+        let caption = PageSettings::default().content_height() - 30.0;
+        let sections = table_sections_per_page(&table_with_a_spanning_cell("", caption));
+        assert_eq!(sections[0], [TableSection::Head]);
+        assert_eq!(sections[1][..2], [TableSection::Head, TableSection::Body]);
+    }
+
     /// 40 rows of 30px, one of them (`styled`) with a style; `css` styles the whole table.
     fn rows_with_one_styled(styled: Option<(usize, &str)>, css: &str) -> Vec<Page> {
         let rows: String = (0..40)
