@@ -6,8 +6,8 @@
 //! * Only the keys listed in [`ALLOWED_QUERY_KEYS`] may appear in the query or as a form option
 
 use std::io::{Read, Write};
-use std::sync::mpsc;
-use std::sync::Arc;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use clap::{CommandFactory, FromArgMatches};
@@ -139,7 +139,7 @@ pub fn run(args: &ServerArgs) -> Result<(), ConvertError> {
 
     // Count pending requests as the channel length, to decide when the queue overflows.
     let (tx, rx) = mpsc::sync_channel::<(Request, Instant)>(max_queue);
-    let rx = Arc::new(std::sync::Mutex::new(rx));
+    let rx = Arc::new(Mutex::new(rx));
 
     let mut handles = Vec::with_capacity(workers);
     for index in 0..workers {
@@ -151,22 +151,17 @@ pub fn run(args: &ServerArgs) -> Result<(), ConvertError> {
         let worker = std::thread::Builder::new()
             .name(format!("render-{index}"))
             .stack_size(crate::render_stack::STACK_SIZE);
-        let handle = worker.spawn(move || loop {
-            let next = {
-                let guard = rx.lock().expect("failed to lock the receive queue");
-                guard.recv()
-            };
-            let Ok((request, queued_at)) = next else {
-                break; // the sending side closed: shut down
-            };
-            if queued_at.elapsed() > timeout {
-                let message = "waited in the queue for longer than --timeout";
-                log_failure(504, message);
-                let _ = respond_text(request, 504, message);
-                continue;
-            }
-            // Whatever time is left becomes the rendering deadline
-            handle_request(request, &shared, queued_at + timeout);
+        let handle = worker.spawn(move || {
+            run_worker(&rx, |(request, queued_at): (Request, Instant)| {
+                if queued_at.elapsed() > timeout {
+                    let message = "waited in the queue for longer than --timeout";
+                    log_failure(504, message);
+                    let _ = respond_text(request, 504, message);
+                    return;
+                }
+                // Whatever time is left becomes the rendering deadline
+                handle_request(request, &shared, queued_at + timeout);
+            });
         });
         handles.push(
             handle
@@ -189,6 +184,39 @@ pub fn run(args: &ServerArgs) -> Result<(), ConvertError> {
         let _ = handle.join();
     }
     Ok(())
+}
+
+/// Hand each job in the queue to `handle`, until the sending side closes.
+///
+/// A panic ends the job, not the worker: a worker that is gone is not replaced, so the server
+/// would stop answering once each of them had met one.
+fn run_worker<T>(queue: &Mutex<mpsc::Receiver<T>>, handle: impl Fn(T)) {
+    loop {
+        let next = {
+            let guard = queue.lock().expect("failed to lock the receive queue");
+            guard.recv()
+        };
+        let Ok(job) = next else {
+            break; // the sending side closed: shut down
+        };
+        // The panic hook has written the message. A request dropped without an answer gets
+        // an empty 500 from `tiny_http`.
+        let _ = catch_panic(|| handle(job));
+    }
+}
+
+/// Run `f`, turning a panic, which is a bug in the renderer, into a message.
+fn catch_panic<R>(f: impl FnOnce() -> R) -> Result<R, String> {
+    // `AssertUnwindSafe`: what `f` was working on is dropped, and what outlives it (the
+    // server's options and the queue) is only read.
+    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
+        let detail = payload
+            .downcast_ref::<&'static str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("no details");
+        format!("internal error (panic): {detail}")
+    })
 }
 
 struct ServerContext {
@@ -220,18 +248,22 @@ fn handle_request(mut request: Request, ctx: &ServerContext, deadline: Instant) 
                 eprintln!("error: {status} {message}");
             }
         }
-        ("POST", "/pdf") => match render_request(&mut request, &query, ctx, deadline) {
-            Ok(pdf) => {
-                let header = Header::from_bytes(&b"Content-Type"[..], &b"application/pdf"[..])
-                    .expect("a fixed header value always builds");
-                let response = Response::from_data(pdf).with_header(header);
-                let _ = request.respond(response);
+        ("POST", "/pdf") => {
+            match catch_panic(|| render_request(&mut request, &query, ctx, deadline))
+                .unwrap_or_else(|message| Err((500, message)))
+            {
+                Ok(pdf) => {
+                    let header = Header::from_bytes(&b"Content-Type"[..], &b"application/pdf"[..])
+                        .expect("a fixed header value always builds");
+                    let response = Response::from_data(pdf).with_header(header);
+                    let _ = request.respond(response);
+                }
+                Err((status, message)) => {
+                    log_failure(status, &message);
+                    let _ = respond_text(request, status, &message);
+                }
             }
-            Err((status, message)) => {
-                log_failure(status, &message);
-                let _ = respond_text(request, status, &message);
-            }
-        },
+        }
         (_, "/pdf") | (_, "/healthz") | (_, "/version") => {
             let _ = respond_text(request, 405, "method not allowed on this path");
         }
@@ -1018,5 +1050,35 @@ mod tests {
     fn a_value_containing_an_equals_sign_still_reaches_the_option_intact() {
         let args = build_convert_args("title=a%3Db+c", &server_args()).unwrap();
         assert_eq!(args.title.as_deref(), Some("a=b c"));
+    }
+
+    #[test]
+    fn a_panic_ends_the_job_and_not_the_worker() {
+        let (tx, rx) = mpsc::channel();
+        for job in 0..3 {
+            tx.send(job).unwrap();
+        }
+        drop(tx);
+        let handled = std::cell::RefCell::new(Vec::new());
+        run_worker(&Mutex::new(rx), |job| {
+            assert_ne!(job, 1, "a job that panics");
+            handled.borrow_mut().push(job);
+        });
+        assert_eq!(*handled.borrow(), [0, 2]);
+    }
+
+    #[test]
+    fn a_panic_becomes_a_message() {
+        assert_eq!(catch_panic(|| 1), Ok(1));
+        let message = |f: fn()| catch_panic(f).unwrap_err();
+        assert_eq!(
+            message(|| panic!("fixed text")),
+            "internal error (panic): fixed text"
+        );
+        let formatted = message(|| panic!("job {}", std::process::id()));
+        assert!(
+            formatted.starts_with("internal error (panic): job "),
+            "{formatted}"
+        );
     }
 }

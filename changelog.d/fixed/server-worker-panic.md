@@ -1,0 +1,1 @@
+The HTTP server keeps its workers when a conversion panics. Each panic ended a worker thread for good, so after as many of them as there are workers the server accepted requests but never answered. Such a request now gets a `500` with the message, and the worker goes on with the next one.
