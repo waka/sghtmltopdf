@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: sghtmltopdf\n"
-"POT-Creation-Date: 2026-12-20T17:09:41+09:00\n"
+"POT-Creation-Date: 2026-12-23T12:43:12+09:00\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -2082,15 +2082,15 @@ msgstr ""
 #: src/usage/cli/reference.md:184
 msgid ""
 "ヘッダー/フッターHTML内の`@font-face`(`<style>`と`<link rel=\"stylesheet\">`)"
-"も読み込みます。最初のページを書く前に1度だけ登録され、本文が同じ`@font-"
-"face`を宣言している場合は読み込み直しません。本文と同じ名前のフォントは本文の"
-"ものが優先されます。リモートのフォントは`--allow-remote-assets`を付けたときだ"
-"け取得します"
+"も読み込みます。最初のページを書く前に1度だけ登録され、本文が同じ`@font-face`"
+"を宣言している場合は読み込み直しません。本文と同じ名前のフォントは本文のもの"
+"が優先されます。リモートのフォントは`--allow-remote-assets`を付けたときだけ取"
+"得します"
 msgstr ""
 "`@font-face` inside the header or footer HTML (`<style>` and `<link "
 "rel=\"stylesheet\">`) is loaded too. It is registered once, before the first "
-"page, and is not loaded again when the body declares the same `@font-face`. A "
-"font of the same name as one in the body is the body's. Remote fonts are "
+"page, and is not loaded again when the body declares the same `@font-face`. "
+"A font of the same name as one in the body is the body's. Remote fonts are "
 "fetched only with `--allow-remote-assets`"
 
 #: src/usage/cli/reference.md:186 src/migration/wkhtmltopdf.md:45
@@ -9372,10 +9372,35 @@ msgstr ""
 "cannot be split and overflows (it is not clipped)."
 
 #: src/supports/pagination.md:109
+msgid "高さを固定した箱からはみ出す内容"
+msgstr "Content that overflows a fixed-height box"
+
+#: src/supports/pagination.md:111
+msgid ""
+"`height`を指定した箱の中身が箱より長く、ページの下端を越える場合、はみ出した"
+"部分は後続ページへ流れます。 背景と枠線は指定した高さまでで終わります(Gridコ"
+"ンテナ自身の背景と枠線は、はみ出した行まで伸びます)。 `overflow: hidden`など"
+"でクリップされる部分は後続ページへ流れません。"
+msgstr ""
+"When the content of a box with a `height` is taller than the box and reaches "
+"past the bottom of the page, the overflow flows onto the following pages. The "
+"background and borders end at the declared height (those of a grid container "
+"itself extend to the rows that overflow it). What `overflow: hidden` and the "
+"like clip does not flow onto the following pages."
+
+#: src/supports/pagination.md:115
+msgid ""
+"ブラウザと異なり、箱の後に続く要素は、ページを越えてはみ出した内容に重なら"
+"ず、その後ろに置かれます。"
+msgstr ""
+"Unlike in a browser, what follows the box is placed after content that "
+"overflows past the page, not on top of it."
+
+#: src/supports/pagination.md:117
 msgid "PDFのしおり(アウトライン)"
 msgstr "PDF bookmarks (outline)"
 
-#: src/supports/pagination.md:111
+#: src/supports/pagination.md:119
 msgid ""
 "`bookmark-level`を指定した要素は、PDFのしおり(アウトライン)の項目になりま"
 "す。 項目はレベルで入れ子になり、文書順に並び、クリックするとその要素の置かれ"
@@ -9387,15 +9412,15 @@ msgstr ""
 "the element's page and position when clicked. A document with no `bookmark-"
 "level` elements gets no bookmarks."
 
-#: src/supports/pagination.md:118
+#: src/supports/pagination.md:126
 msgid "/* 子の項目を畳んで開く */"
 msgstr "/* Open with child entries collapsed */"
 
-#: src/supports/pagination.md:119
+#: src/supports/pagination.md:127
 msgid "\"付録: \""
 msgstr "\"Appendix: \""
 
-#: src/supports/pagination.md:122
+#: src/supports/pagination.md:130
 msgid ""
 "項目名は`bookmark-label`で決まり、初期値は要素のテキストです。`display: none`"
 "の子孫のテキストは含まず、`<br>`とブロックレベルの子の境目は空白になります。"
@@ -9408,11 +9433,11 @@ msgstr ""
 "and line breaks) collapses to one space, and no-break spaces are kept. Non-"
 "ASCII text such as Japanese works too"
 
-#: src/supports/pagination.md:123
+#: src/supports/pagination.md:131
 msgid "ラベルが空になる要素は項目になりません"
 msgstr "An element whose label is empty doesn't become an entry"
 
-#: src/supports/pagination.md:124
+#: src/supports/pagination.md:132
 msgid ""
 "項目は、直前の項目のうち最も近いレベルの浅いものの子になります。`h1`の直後に"
 "`h3`が来るなど、レベルが飛んでも`h1`の子になります"
@@ -9421,13 +9446,13 @@ msgstr ""
 "level. When levels skip, such as an `h3` right after an `h1`, it is still a "
 "child of the `h1`"
 
-#: src/supports/pagination.md:125
+#: src/supports/pagination.md:133
 msgid "1ページに収まらない要素は、始まるページに1度だけ載ります"
 msgstr ""
 "An element that doesn't fit on one page gets a single entry, on the page "
 "where it starts"
 
-#: src/supports/pagination.md:126
+#: src/supports/pagination.md:134
 msgid ""
 "`display: none`の要素、ヘッダー/フッター(`--header-html`/`--footer-html`)の"
 "中、表紙(`--cover`)と目次(`--toc`)の中の要素は項目になりません"
@@ -9436,7 +9461,7 @@ msgstr ""
 "inside headers and footers (`--header-html`, `--footer-html`), the cover (`--"
 "cover`), or the table of contents (`--toc`)"
 
-#: src/supports/pagination.md:127
+#: src/supports/pagination.md:135
 msgid ""
 "ブロックレベルの要素とテーブルの行・行グループ(`<tr>`/`<tbody>`等)が対象で"
 "す。`<span>`のようなインライン要素に指定しても項目は作られません。`<html>`と"
@@ -9446,7 +9471,7 @@ msgstr ""
 "on) are covered. An inline element such as `<span>` creates no entry. The "
 "property is ignored on `<html>` and `<body>`"
 
-#: src/supports/pagination.md:128
+#: src/supports/pagination.md:136
 msgid ""
 "[ストリーミングモード](../usage/cli/streaming.md)でも使えます。しおりは最後の"
 "ページを書いた後にまとめて書き出されます"
@@ -9454,31 +9479,31 @@ msgstr ""
 "It works in [streaming mode](../usage/cli/streaming.md) too. The bookmarks "
 "are written together after the last page"
 
-#: src/supports/pagination.md:130
+#: src/supports/pagination.md:138
 msgid "よく使う書き方"
 msgstr "Common patterns"
 
-#: src/supports/pagination.md:132
+#: src/supports/pagination.md:140
 msgid "見出しが単独でページ末尾に残らないようにする:"
 msgstr "Keep a heading from being stranded at the bottom of a page:"
 
-#: src/supports/pagination.md:136
+#: src/supports/pagination.md:144
 msgid "/* 見出しの直後で改ページしない */"
 msgstr "/* do not break right after a heading */"
 
-#: src/supports/pagination.md:141
+#: src/supports/pagination.md:149
 msgid "明細の1件が2ページに割れないようにする:"
 msgstr "Keep a single line item from splitting across two pages:"
 
-#: src/supports/pagination.md:147
+#: src/supports/pagination.md:155
 msgid "章ごとに必ず改ページする:"
 msgstr "Always start a new page for each chapter:"
 
-#: src/supports/pagination.md:153
+#: src/supports/pagination.md:161
 msgid "Note"
 msgstr "Note"
 
-#: src/supports/pagination.md:155
+#: src/supports/pagination.md:163
 msgid ""
 "[ストリーミングモード](../usage/cli/streaming.md)では`:last-child`などの後方"
 "参照セレクタが常に非マッチになります。 上の例の`+`(隣接兄弟)は使えます。"

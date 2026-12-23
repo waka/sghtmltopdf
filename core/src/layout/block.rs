@@ -66,6 +66,13 @@ pub struct FragmentationHints {
     /// box on the page it starts on, even when the box has nothing to paint, so the outline
     /// can find where it is.
     pub bookmarked: bool,
+    /// Whether the box clips its content (`overflow` other than `visible`). What overflows it
+    /// is never seen, so pagination does not count it.
+    pub clips: bool,
+    /// Set by pagination on a decoration fragment of a box whose content overflows it: the
+    /// content may go on after the last fragment, so that fragment does not mean that nothing
+    /// under the box's node is needed any more.
+    pub content_overflows: bool,
 }
 
 impl From<&ComputedStyle> for FragmentationHints {
@@ -77,6 +84,8 @@ impl From<&ComputedStyle> for FragmentationHints {
             orphans: style.orphans,
             widows: style.widows,
             bookmarked: style.bookmark_level.is_some(),
+            clips: style.overflow.clips(),
+            content_overflows: false,
         }
     }
 }
