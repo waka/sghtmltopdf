@@ -764,7 +764,9 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
             if lines.len() > 1
-                && lines.len() >= (b.fragmentation.orphans + b.fragmentation.widows) as usize =>
+                && lines.len()
+                    >= usize::from(b.fragmentation.orphans)
+                        + usize::from(b.fragmentation.widows) =>
         {
             let line = &lines[(b.fragmentation.orphans as usize).max(1) - 1];
             line.rect.y + line.rect.height

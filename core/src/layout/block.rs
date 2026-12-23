@@ -60,8 +60,10 @@ pub struct FragmentationHints {
     pub break_before: BreakBetween,
     pub break_after: BreakBetween,
     pub break_inside: BreakInside,
-    pub orphans: u32,
-    pub widows: u32,
+    /// `orphans` and `widows` are capped at `u16::MAX` lines. Every box and table row carries
+    /// these hints, so their size shows in the peak memory of a long document.
+    pub orphans: u16,
+    pub widows: u16,
     /// Whether the element has a `bookmark-level`. Pagination then keeps a fragment of the
     /// box on the page it starts on, even when the box has nothing to paint, so the outline
     /// can find where it is.
@@ -81,8 +83,8 @@ impl From<&ComputedStyle> for FragmentationHints {
             break_before: style.break_before,
             break_after: style.break_after,
             break_inside: style.break_inside,
-            orphans: style.orphans,
-            widows: style.widows,
+            orphans: style.orphans.try_into().unwrap_or(u16::MAX),
+            widows: style.widows.try_into().unwrap_or(u16::MAX),
             bookmarked: style.bookmark_level.is_some(),
             clips: style.overflow.clips(),
             content_overflows: false,
