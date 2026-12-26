@@ -1,5 +1,7 @@
 //! A reader of the PDFs this crate writes, enough to check what is on each page.
 
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -368,7 +370,9 @@ impl Pdf {
                             if text.contains("/Subtype /Form") {
                                 let content = self.stream(number);
                                 drawn.forms.push(content.clone());
-                                self.draw(&content, &text, drawn);
+                                // A form is itself an `/XObject`.
+                                let resources = after(&text, "/Resources").unwrap_or_default();
+                                self.draw(&content, resources, drawn);
                             }
                         }
                         _ => {}
@@ -411,6 +415,19 @@ impl Pdf {
     /// The content of the form XObjects the page draws, such as its SVG images.
     pub fn page_forms(&self, page: usize) -> Vec<Vec<u8>> {
         self.drawn(page).forms
+    }
+
+    /// For each opacity group of the PDF, how many XObjects its form lists.
+    pub fn forms_listed_by_opacity_groups(&self) -> Vec<usize> {
+        let mut listed: Vec<usize> = self
+            .objects
+            .keys()
+            .map(|&n| self.text(n))
+            .filter(|text| text.contains("/S /Transparency"))
+            .map(|text| named_refs(after(&text, "/Resources").unwrap(), "/XObject").len())
+            .collect();
+        listed.sort();
+        listed
     }
 
     /// The names of the embedded fonts, once for each time one is embedded.

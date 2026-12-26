@@ -608,9 +608,10 @@ impl<S: Sink> StreamingPdfWriter<S> {
             );
         }
         // The header, footer and margin boxes are page furniture, not document content.
+        let mut overlay_forms = Vec::with_capacity(overlays.len());
         for overlay in &overlays {
             target.as_artifact(|target| {
-                render_page_overlay(
+                overlay_forms.push(render_page_overlay(
                     target,
                     overlay,
                     &document.settings,
@@ -618,7 +619,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
                     &text_fonts,
                     &self.alpha_gs_names,
                     &self.image_ids,
-                );
+                    &mut self.alloc,
+                ));
             });
         }
         if numbered {
@@ -758,6 +760,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
 
         let form_refs: Vec<Ref> = pending_forms
             .iter()
+            .chain(overlay_forms.iter().flatten())
             .map(|(id, _)| *id)
             .chain(decoration_id)
             .collect();
@@ -793,17 +796,47 @@ impl<S: Sink> StreamingPdfWriter<S> {
         }
         self.write_chunk(page_id, &chunk)?;
 
-        // Write out the Form XObjects of the opacity groups for real
-        // (the same policy as batch mode).
-        for (form_ref, bytes) in &pending_forms {
+        self.write_opacity_forms(
+            &pending_forms,
+            &document.settings,
+            &outline_fonts_used,
+            &page_image_refs,
+        )?;
+        for (overlay, forms) in overlays.iter().zip(&overlay_forms) {
+            self.write_opacity_forms(
+                forms,
+                &overlay.settings,
+                &outline_fonts_used,
+                &page_image_refs,
+            )?;
+        }
+
+        Ok(())
+    }
+
+    /// Write out the Form XObjects of the opacity groups for real
+    /// (the same policy as batch mode).
+    ///
+    /// `pending_forms` are those of one document, drawn with `settings`. They list each other in
+    /// their `/Resources`, but not the forms of the other documents of the page: with the body,
+    /// the header and the footer all referring to each other, Ghostscript left text out.
+    fn write_opacity_forms(
+        &mut self,
+        pending_forms: &[(Ref, Vec<u8>)],
+        settings: &PageSettings,
+        outline_fonts_used: &[bool],
+        page_image_refs: &[Ref],
+    ) -> Result<(), S::Error> {
+        let form_refs: Vec<Ref> = pending_forms.iter().map(|(id, _)| *id).collect();
+        for (form_ref, bytes) in pending_forms {
             let mut chunk = Chunk::new();
             {
                 let mut form = chunk.form_xobject(*form_ref, bytes);
                 form.bbox(PdfRect::new(
                     0.0,
                     0.0,
-                    document.settings.size.width,
-                    document.settings.size.height,
+                    settings.size.width,
+                    settings.size.height,
                 ));
                 form.group().transparency().isolated(true).knockout(false);
                 if let Some(key) = self.tagger.as_ref().and_then(|t| t.form_key(*form_ref)) {
@@ -812,8 +845,8 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 write_resources(
                     form.resources(),
                     &self.font_plan,
-                    Some(&outline_fonts_used),
-                    &page_image_refs,
+                    Some(outline_fonts_used),
+                    page_image_refs,
                     &form_refs,
                     &self.alpha_gs_names,
                     &self.alpha_gs_ids,
@@ -934,8 +967,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
             plan: &self.font_plan,
             usages: &self.usages,
         };
+        let mut overlay_forms = Vec::with_capacity(overlays.len());
         for overlay in overlays {
-            render_page_overlay(
+            overlay_forms.push(render_page_overlay(
                 &mut target,
                 overlay,
                 &document.settings,
@@ -943,8 +977,10 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 &text_fonts,
                 &self.alpha_gs_names,
                 &self.image_ids,
-            );
+                &mut self.alloc,
+            ));
         }
+        let form_refs: Vec<Ref> = overlay_forms.iter().flatten().map(|(id, _)| *id).collect();
         render_margin_boxes(
             &mut target,
             &document.unshrunk,
@@ -981,7 +1017,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 &self.font_plan,
                 Some(&outline_fonts_used),
                 &image_refs,
-                &[],
+                &form_refs,
                 &self.alpha_gs_names,
                 &self.alpha_gs_ids,
             );
@@ -989,7 +1025,11 @@ impl<S: Sink> StreamingPdfWriter<S> {
         if let Some(compressor) = &mut self.compressor {
             compressor.recycle(bytes);
         }
-        self.write_chunk(id, &chunk)
+        self.write_chunk(id, &chunk)?;
+        for (overlay, forms) in overlays.iter().zip(&overlay_forms) {
+            self.write_opacity_forms(forms, &overlay.settings, &outline_fonts_used, &image_refs)?;
+        }
+        Ok(())
     }
 
     /// Write out every remaining object (font embedding, the page tree, the catalog, the xref

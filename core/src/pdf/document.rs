@@ -825,7 +825,8 @@ pub(super) fn write_document_info(
 }
 
 /// The shared logic assembling a page's `/Resources` dictionary, and the `/Resources`
-/// dictionary of each opacity group Form XObject (which has the same contents as the page's).
+/// dictionary of each opacity group Form XObject (which has the same contents as the page's,
+/// but only the forms of its own document).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_resources(
     mut resources: pdf_writer::writers::Resources<'_>,
@@ -5250,6 +5251,11 @@ fn scale_to_page(
 }
 
 /// Draw a [`PageOverlay`] into the content stream of the page `page_settings`.
+///
+/// Returns the Form XObjects of its opacity groups, for the caller to write out. Their Refs are
+/// allocated here, for this overlay alone: the header and the footer are documents of their
+/// own, so the same `NodeId` can be an element of each.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_page_overlay(
     content: &mut RenderTarget<'_>,
     overlay: &PageOverlay,
@@ -5258,11 +5264,17 @@ pub(super) fn render_page_overlay(
     text_fonts: &TextFonts<'_>,
     alpha_gs_names: &[String],
     image_ids: &HashMap<usize, ImageIds>,
-) {
+    alloc: &mut RefAllocator,
+) -> Vec<(Ref, Vec<u8>)> {
     if overlay.boxes.is_empty() {
-        return;
+        return Vec::new();
     }
-    let empty_form_ids: HashMap<NodeId, Ref> = HashMap::new();
+    let mut opacity_nodes = Vec::new();
+    for b in &overlay.boxes {
+        collect_opacity_uses(b, &overlay.styles, &mut opacity_nodes);
+    }
+    let opacity_form_ids: HashMap<NodeId, Ref> =
+        opacity_nodes.iter().map(|&n| (n, alloc.next())).collect();
     let mut pending_forms: Vec<(Ref, Vec<u8>)> = Vec::new();
 
     content.save_state();
@@ -5286,11 +5298,12 @@ pub(super) fn render_page_overlay(
             image_ids,
             &overlay.background_images,
             alpha_gs_names,
-            &empty_form_ids,
+            &opacity_form_ids,
             &mut pending_forms,
         );
     }
     content.restore_state();
+    pending_forms
 }
 
 /// Draw the rule for `--header-line`/`--footer-line` into the content stream of the page

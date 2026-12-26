@@ -5,6 +5,9 @@
 //! XObject with `/Group /S /Transparency`, so this confirms that `/Subtype /Form` and
 //! `/Transparency` really appear in the generated PDF bytes).
 
+mod common;
+
+use common::Pdf;
 use sghtmltopdf::engine::{Engine, EngineOptions, FontSpec, Mode};
 use sghtmltopdf::sink::MemorySink;
 
@@ -185,4 +188,46 @@ fn transform_works_end_to_end_in_streaming_mode_too() {
     );
     let content = decompressed_stream_bytes(&bytes);
     assert!(count_occurrences(&content, b" cm\n") > 0);
+}
+
+/// The header and the footer are documents of their own, so their elements can have the same
+/// `NodeId` as each other and as those of the body. Each opacity group has to be drawn where it
+/// belongs, also where the total makes the header wait for the end of the PDF.
+#[test]
+fn opacity_in_the_header_and_the_footer_draws_each_group_in_its_own_place() {
+    let body = "<p style=\"opacity: 0.8; background: red\">Body</p>\
+                <p style=\"opacity: 0.8; background: red; break-before: page\">Second</p>";
+    for mode in [Mode::Batch, Mode::Streaming] {
+        for (header, expected) in [
+            ("Head", ["BodyHeadinnerFoot", "SecondHeadinnerFoot"]),
+            (
+                "Head[page]/[topage]",
+                ["BodyHead1/2innerFoot", "SecondHead2/2innerFoot"],
+            ),
+        ] {
+            let mut options = EngineOptions::default();
+            options.mode = mode;
+            options.fonts = vec![font_spec()];
+            let header_footer = &mut options.header_footer_html;
+            header_footer.header = Some(format!(
+                "<p style=\"opacity: 0.5\">{header}<b style=\"opacity: 0.2; \
+                 display: inline-block\">inner</b></p>"
+            ));
+            header_footer.footer = Some("<p style=\"opacity: 0.5\">Foot</p>".to_string());
+            header_footer.placeholders.page_token = "[page]".to_string();
+            header_footer.placeholders.total_pages_token = "[topage]".to_string();
+            let mut engine = Engine::new(options, MemorySink::new());
+            engine.feed(body.as_bytes()).unwrap();
+            let bytes = engine.finish().unwrap();
+            let pdf = Pdf::parse(&bytes);
+            assert_eq!(pdf.page_texts(), expected, "{mode:?} {header}");
+            // On each page, the body and the footer have one group, and the header has two. A form
+            // lists those of its own document only.
+            assert_eq!(
+                pdf.forms_listed_by_opacity_groups(),
+                [1, 1, 1, 1, 2, 2, 2, 2],
+                "{mode:?} {header}"
+            );
+        }
+    }
 }
