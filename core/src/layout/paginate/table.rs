@@ -381,8 +381,12 @@ pub(super) fn place_table(
     if !caption_is_top {
         if let Some(caption) = table.caption.as_deref() {
             let caption_height = caption.layout.margin_box_height();
-            // Like a row, it follows content that went on to the next pages.
-            if !overflow.is_empty() {
+            let caption_bottom = margin_box_top(caption) - shift + caption_height;
+            // Like a row, it follows content that went on to the next pages, and moves to the
+            // next page when it does not fit below the rows.
+            if !overflow.is_empty()
+                || (caption_bottom > page_height + OVERFLOW_EPSILON && !pending.is_empty())
+            {
                 flush_table_fragment(
                     container,
                     &mut pending,
@@ -394,15 +398,20 @@ pub(super) fn place_table(
                     state,
                 );
                 is_first_fragment = false;
-                overflow.place_after_fragment(state, cursor);
-                if *cursor + caption_height > page_height {
+                if overflow.is_empty() {
                     new_page(state, cursor);
+                } else {
+                    overflow.place_after_fragment(state, cursor);
+                    if *cursor + caption_height > page_height {
+                        new_page(state, cursor);
+                    }
                 }
                 fragment_top = *cursor;
                 shift = margin_box_top(caption) - *cursor;
             }
             let translated = shift_box_y(caption, shift);
-            *cursor += caption_height;
+            // From the caption itself, which sits below the `border-spacing` after the rows.
+            *cursor = margin_box_top(&translated) + caption_height;
             pending_caption = Some(translated);
         }
     }
