@@ -362,6 +362,7 @@ fn a_document_reads_another_documents_directory_only_if_it_is_allowed() {
     }
 }
 
+#[cfg(feature = "svg")]
 fn svg(width: u32) -> String {
     format!(
         "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='10'>\
@@ -369,6 +370,7 @@ fn svg(width: u32) -> String {
     )
 }
 
+#[cfg(feature = "svg")]
 #[test]
 fn an_image_of_the_same_name_is_each_documents_own() {
     let one = Dir::new("img-one", &[("i.svg", &svg(20))]);
