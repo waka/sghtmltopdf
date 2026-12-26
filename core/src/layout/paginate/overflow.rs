@@ -4,7 +4,7 @@
 use super::super::block::{shift_box_y_in_place, LaidOutBox, LaidOutContent};
 use super::{
     extent_of, first_piece_bottom, margin_box_top, new_page, place_box, visible_bottom, Page,
-    PaginationBuffer, PaginationState, OVERFLOW_EPSILON,
+    PaginationBuffer, PaginationState, SplitContainer, OVERFLOW_EPSILON,
 };
 
 /// The absolute Y that has to be above the bottom of the page for a row to be placed on it.
@@ -45,23 +45,27 @@ impl Overflow {
     }
 
     /// Split `b`, whose margin box starts at `top` on the row's page, as if it stood there
-    /// alone. Returns what stays on that page and keeps the rest for [`Self::place`].
+    /// alone. Returns what stays on that page and keeps the rest for [`Self::place`], passing
+    /// what goes on each page through `enclose`.
     pub(super) fn split(
         &mut self,
         b: &mut LaidOutBox,
         top: f32,
         page_height: f32,
+        enclose: impl Fn(Vec<LaidOutBox>) -> Vec<LaidOutBox>,
     ) -> Vec<LaidOutBox> {
         let lift = first_leaf_lift(b, top, page_height);
-        let mut pages = paginate_alone(b, top - lift, page_height).into_iter();
+        // The row has already moved to where it fits best, so its page counts as empty.
+        let mut pages = paginate_alone(b, top - lift, page_height, false).into_iter();
         let mut first = pages.next().unwrap_or_default().boxes;
         for b in &mut first {
             shift_box_y_in_place(b, -lift);
         }
         for (i, page) in pages.enumerate() {
+            let placed = enclose(page.boxes);
             match self.pages.get_mut(i) {
-                Some(boxes) => boxes.extend(page.boxes),
-                None => self.pages.push(page.boxes),
+                Some(boxes) => boxes.extend(placed),
+                None => self.pages.push(placed),
             }
         }
         first
@@ -69,8 +73,10 @@ impl Overflow {
 
     /// [`Self::place`] for the table or grid whose fragment was just placed: what overflows it
     /// is still to come, so the fragment does not complete it even when it is the last one.
+    /// `container` is that table or grid.
     pub(super) fn place_after_fragment(
         &mut self,
+        container: &SplitContainer,
         state: &mut PaginationState<'_>,
         cursor: &mut f32,
     ) {
@@ -78,7 +84,10 @@ impl Overflow {
             return;
         }
         if let Some(fragment) = state.active_mut().boxes.last_mut() {
-            fragment.fragmentation.content_overflows = true;
+            fragment.fragmentation.set_content_overflows(true);
+        }
+        for boxes in &mut self.pages {
+            *boxes = container.enclose_content(std::mem::take(boxes));
         }
         self.place(state, cursor);
     }
@@ -129,8 +138,16 @@ fn first_leaf_lift(b: &LaidOutBox, top: f32, page_height: f32) -> f32 {
 }
 
 /// Paginate one box from `start`, as if it were laid down alone on pages `height` tall.
-pub(super) fn paginate_alone(b: &mut LaidOutBox, start: f32, height: f32) -> Vec<Page> {
+/// `starts_below_content` says whether the first page really holds other content above it (see
+/// [`current_page_is_occupied`](super::current_page_is_occupied)).
+pub(super) fn paginate_alone(
+    b: &mut LaidOutBox,
+    start: f32,
+    height: f32,
+    starts_below_content: bool,
+) -> Vec<Page> {
     let mut buffer = PaginationBuffer::new();
+    buffer.starts_below_content = starts_below_content;
     let mut pages: Vec<Page> = Vec::new();
     let mut cursor = start;
     {

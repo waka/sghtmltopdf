@@ -53,7 +53,7 @@ use crate::img::{percent_decode, resolve_against_base_href};
 use crate::layout::{
     resolve_border, shape_standalone_line, EdgeSizes, EmphasisMark, FragmentPosition, LaidOutBox,
     LaidOutContent, LaidOutTable, LaidOutTableRow, Layout, LineBox, Page, PageSettings, Rect,
-    TableSection, TextRun,
+    TableSection, TextRun, UnitFragment,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -420,12 +420,7 @@ pub fn encode_pdf_with_options(
         // Collect the elements with `opacity < 1` first and allocate their Refs (the same
         // structure as images and fonts). Turning them into Form XObjects (drawing and
         // embedding the subtree) happens inside `render_box`, piling up in `pending_forms`.
-        let mut opacity_nodes = Vec::new();
-        for b in &page.boxes {
-            collect_opacity_uses(b, styles, &mut opacity_nodes);
-        }
-        let opacity_form_ids: HashMap<NodeId, Ref> =
-            opacity_nodes.iter().map(|&n| (n, alloc.next())).collect();
+        let opacity_form_ids = allocate_opacity_forms(&page.boxes, styles, &mut alloc);
         let mut pending_forms: Vec<(Ref, Vec<u8>)> = Vec::new();
 
         let mut content = Content::new();
@@ -1368,11 +1363,29 @@ pub(super) fn internal_anchor_target(href: &str) -> Option<&str> {
     href.strip_prefix('#').filter(|id| !id.is_empty())
 }
 
+/// Allocate a Ref for each opacity group the boxes of a page draw. An element has several where
+/// more than one of its fragments is on the page (a table and what overflowed it, say).
+pub(super) fn allocate_opacity_forms(
+    boxes: &[LaidOutBox],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    alloc: &mut RefAllocator,
+) -> HashMap<NodeId, Vec<Ref>> {
+    let mut nodes = Vec::new();
+    for b in boxes {
+        collect_opacity_uses(b, styles, &mut nodes);
+    }
+    let mut form_ids: HashMap<NodeId, Vec<Ref>> = HashMap::new();
+    for node in nodes {
+        form_ids.entry(node).or_default().push(alloc.next());
+    }
+    form_ids
+}
+
 /// Walk the page (or pages) recursively and collect the `NodeId`s of elements with
 /// `opacity < 1`. The same "collect the usage first, then allocate the Refs" structure as
 /// fonts and images. An `opacity` element always corresponds to a real DOM element (an
 /// anonymous box has no `style` and so cannot carry `opacity`), so `b.node` should always be `Some`.
-pub(super) fn collect_opacity_uses(
+fn collect_opacity_uses(
     b: &LaidOutBox,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     out: &mut Vec<NodeId>,
@@ -1437,7 +1450,7 @@ pub(super) fn render_box(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
     let style = b
@@ -1481,10 +1494,12 @@ fn render_box_with_style(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
-    let tagged = content.tag_begin(b.node);
+    // Content on a page its box does not reach is not part of what the box's element encloses.
+    let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
+    let tagged = content.tag_begin(b.node.filter(|_| !content_only));
     if style.transform.is_empty() {
         render_box_opacity_wrapped(
             content,
@@ -1542,7 +1557,7 @@ fn render_box_opacity_wrapped(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
     if style.opacity >= 1.0 {
@@ -1563,11 +1578,15 @@ fn render_box_opacity_wrapped(
         return;
     }
 
-    // `collect_opacity_uses` should have allocated this node's Ref in advance
-    // (`b.node` is always a real DOM element).
+    // `allocate_opacity_forms` should have allocated a Ref for each fragment of this node in
+    // advance (`b.node` is always a real DOM element), so take the first one not drawn yet.
     let form_ref = *b
         .node
         .and_then(|n| opacity_form_ids.get(&n))
+        .and_then(|refs| {
+            refs.iter()
+                .find(|r| !pending_forms.iter().any(|(drawn, _)| drawn == *r))
+        })
         .expect("an element with opacity < 1 should have had a Ref allocated in advance");
 
     let mut sub_content = Content::new();
@@ -1670,7 +1689,7 @@ fn render_box_with_style_inner(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
     // `visibility: hidden` (with `collapse` treated the same). This box's own decoration and
@@ -1683,7 +1702,7 @@ fn render_box_with_style_inner(
     if style.visibility.is_hidden() {
         match &b.content {
             LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
-                for child in paint_order(children, styles) {
+                for child in children_to_paint(b, children, styles) {
                     render_box(
                         content,
                         child,
@@ -1770,17 +1789,21 @@ fn render_box_with_style_inner(
                 })
         });
 
-    let decoration = content.mark_artifact_begin();
-    render_box_decoration(
-        content,
-        &b.layout,
-        style,
-        settings,
-        background_image_paint,
-        alpha_gs_names,
-    );
-    render_outline(content, &b.layout, style, settings);
-    content.mark_end(decoration);
+    // A page only the content reaches has nothing of the box itself.
+    let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
+    if !content_only {
+        let decoration = content.mark_artifact_begin();
+        render_box_decoration(
+            content,
+            &b.layout,
+            style,
+            settings,
+            background_image_paint,
+            alpha_gs_names,
+        );
+        render_outline(content, &b.layout, style, settings);
+        content.mark_end(decoration);
+    }
 
     // The marker of a `display: list-item`. It reuses the same `render_line` as an ordinary
     // text line.
@@ -1789,13 +1812,14 @@ fn render_box_with_style_inner(
         render_line(content, marker, fonts, settings, text_fonts, alpha_gs_names);
         content.tag_end(label);
     }
-    let list_body = content.tag_begin_list_body(b.node);
+    let list_body = content.tag_begin_list_body(b.node.filter(|_| !content_only));
 
     // `overflow: hidden`/`scroll`/`auto` (not distinguished; all clip the same way).
     // The decoration (background, borders, outline, marker) is drawn above and is unaffected
     // by the clip. The clip boundary is the padding box, rounded by the padding edge curve
     // when a `border-radius` is set (CSS Backgrounds 3, 5.3).
-    if style.overflow.clips() {
+    let clips = style.overflow.clips() && !content_only;
+    if clips {
         let radii = inner_radii(
             effective_radii(&b.layout, style),
             b.layout.border_box(),
@@ -1807,7 +1831,7 @@ fn render_box_with_style_inner(
 
     match &b.content {
         LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
-            for child in paint_order(children, styles) {
+            for child in children_to_paint(b, children, styles) {
                 render_box(
                     content,
                     child,
@@ -1994,8 +2018,24 @@ fn render_box_with_style_inner(
     }
 
     content.tag_end(list_body);
-    if style.overflow.clips() {
+    if clips {
         content.restore_state();
+    }
+}
+
+/// The children of `b` in the order they are drawn: that of [`paint_order`], except in a
+/// fragment pagination put together. Its content is what was placed on the page, with the
+/// background of a split descendant beside what it holds, so it is drawn in the order it is in,
+/// like the boxes of the page itself.
+fn children_to_paint<'a>(
+    b: &LaidOutBox,
+    children: &'a [LaidOutBox],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> Vec<&'a LaidOutBox> {
+    if b.fragmentation.unit_fragment().is_some() {
+        children.iter().collect()
+    } else {
+        paint_order(children, styles)
     }
 }
 
@@ -5269,12 +5309,7 @@ pub(super) fn render_page_overlay(
     if overlay.boxes.is_empty() {
         return Vec::new();
     }
-    let mut opacity_nodes = Vec::new();
-    for b in &overlay.boxes {
-        collect_opacity_uses(b, &overlay.styles, &mut opacity_nodes);
-    }
-    let opacity_form_ids: HashMap<NodeId, Ref> =
-        opacity_nodes.iter().map(|&n| (n, alloc.next())).collect();
+    let opacity_form_ids = allocate_opacity_forms(&overlay.boxes, &overlay.styles, alloc);
     let mut pending_forms: Vec<(Ref, Vec<u8>)> = Vec::new();
 
     content.save_state();

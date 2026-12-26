@@ -89,7 +89,7 @@ pub(super) fn place_flex_band(
     for item in band.items.iter_mut() {
         let mut local_cursor = base + (margin_box_top(item) - band.top);
         if splits_overflow && base + (visible_bottom(item) - band.top) > page_height {
-            let boxes = overflow.split(item, local_cursor, page_height);
+            let boxes = overflow.split(item, local_cursor, page_height, |boxes| boxes);
             state.active_mut().boxes.extend(boxes);
         } else {
             place_leaf(item, state, &mut local_cursor);
