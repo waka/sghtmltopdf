@@ -412,6 +412,21 @@ impl Pdf {
         self.drawn(page).images
     }
 
+    /// The operators of the page's content, then those of each form it draws.
+    pub fn page_operators(&self, page: usize) -> Vec<String> {
+        let text = self.text(self.pages[page]);
+        refs(after(&text, "/Contents").expect("page contents"))
+            .into_iter()
+            .map(|content| self.stream(content))
+            .chain(self.page_forms(page))
+            .flat_map(|content| tokens(&content))
+            .filter_map(|token| match token {
+                Token::Operator(operator) => Some(operator),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The content of the form XObjects the page draws, such as its SVG images.
     pub fn page_forms(&self, page: usize) -> Vec<Vec<u8>> {
         self.drawn(page).forms

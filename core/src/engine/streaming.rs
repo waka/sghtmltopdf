@@ -91,6 +91,9 @@ pub(super) struct StreamingState {
     /// The nodes of the inline and table runs already laid out, with the absolute index of the
     /// page each ends on: their styles are freed once that page is written.
     finished_runs: Vec<(usize, Vec<NodeId>)>,
+    /// The top-level elements without a decoration already laid out, with the absolute index
+    /// of the page each ends on: their own styles are freed once that page is written.
+    finished_undecorated: Vec<(usize, NodeId)>,
     /// The page geometry (used to compute the overlay areas).
     page_settings: PageSettings,
     /// The `font-family` names already warned about as unresolvable (so the same warning is
@@ -522,6 +525,7 @@ impl<S: Sink> Engine<S> {
             inline_run: Vec::new(),
             table_run: Vec::new(),
             finished_runs: Vec::new(),
+            finished_undecorated: Vec::new(),
             page_settings,
             warned_font_families: Vec::new(),
             warned_uncovered_chars: HashSet::new(),
@@ -784,18 +788,6 @@ impl<S: Sink> Engine<S> {
             let (mut laid_out, positioned) =
                 lay_out_in_flow_item(state, fonts, &item_box, item_style.as_deref(), page_area);
 
-            // Where this top-level element itself carries no decoration (a background,
-            // borders or a background-image; `has_visible_decoration` covers
-            // background-image too), `place_split` generates no decoration fragment and this
-            // node never appears in `page.boxes`. That is, `node`'s own `ComputedStyle` and
-            // background image are never referenced again by `write_page`, so they can be
-            // removed right here (with decoration, they are removed via
-            // `collect_completed_subtree_roots` below when the page the decoration fragment
-            // really landed on is flushed).
-            if let (Some(node), false) = (own_node, laid_out.has_visible_decoration) {
-                state.styles.remove(&node);
-                state.background_images.remove(&node);
-            }
             // Read the TOC headings now, while the DOM still holds their text. Their page is
             // only known once the page they land on is written.
             if options.toc.enabled {
@@ -809,7 +801,17 @@ impl<S: Sink> Engine<S> {
                     state.pending_headings.insert(heading_node, heading);
                 }
             }
+            let has_visible_decoration = laid_out.has_visible_decoration;
             pages = state.paginator.push_item(&mut laid_out);
+            // A box with no decoration (a background, borders or a background-image) that is
+            // split over pages leaves no fragment of its own on them, so
+            // `collect_completed_subtree_roots` below does not find its node. One that is not
+            // split is drawn with its style (`opacity`, `transform`, `overflow` and so on), so
+            // that is freed once the page the box ends on is written.
+            if let (Some(node), false) = (own_node, has_visible_decoration) {
+                let last_page = state.paginator.current_page_index();
+                state.finished_undecorated.push((last_page, node));
+            }
             positioned
         };
 
@@ -887,6 +889,14 @@ impl<S: Sink> Engine<S> {
                     &state.pinned,
                 );
             }
+            false
+        });
+        state.finished_undecorated.retain(|(last_page, node)| {
+            if *last_page >= written {
+                return true;
+            }
+            state.styles.remove(node);
+            state.background_images.remove(node);
             false
         });
         drop(dom);

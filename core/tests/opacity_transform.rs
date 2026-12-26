@@ -190,6 +190,51 @@ fn transform_works_end_to_end_in_streaming_mode_too() {
     assert!(count_occurrences(&content, b" cm\n") > 0);
 }
 
+/// An element right under `<body>` with no background and no border is still drawn with what
+/// its own style says, in streaming mode as in batch.
+#[test]
+fn a_top_level_element_without_a_decoration_keeps_its_style_in_streaming_mode() {
+    let element =
+        |style: &str| format!("<div style=\"height: 20px; {style}\">Text</div><p>After</p>");
+    let table = |style: &str| {
+        let cell = "<td style=\"border: 2px solid\">x</td>";
+        format!("<table style=\"{style}\"><tr>{cell}{cell}</tr></table>")
+    };
+    let operators = |html: &str, before: &str, mode| {
+        let mut options = EngineOptions::default();
+        options.mode = mode;
+        options.fonts = vec![font_spec()];
+        options.disable_system_fonts = true;
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine.feed(format!("{before}{html}").as_bytes()).unwrap();
+        let pdf = Pdf::parse(&engine.finish().unwrap());
+        pdf.page_operators(pdf.page_count() - 1)
+    };
+    // The second one moves to a new page, so the element is laid out before its page starts.
+    let filler = "<div style=\"height: 1000px\"></div>";
+    for before in ["", filler] {
+        let plain = operators(&element(""), before, Mode::Batch);
+        for style in [
+            "opacity: 0.5",
+            "transform: rotate(10deg)",
+            "overflow: hidden",
+            "box-shadow: 2px 2px red",
+            "outline: 2px solid red",
+            "visibility: hidden",
+            "opacity: 0.5; break-before: page",
+        ] {
+            let html = element(style);
+            let batch = operators(&html, before, Mode::Batch);
+            assert_ne!(batch, plain, "{style}");
+            assert_eq!(operators(&html, before, Mode::Streaming), batch, "{style}");
+        }
+        let html = table("border-collapse: collapse");
+        let batch = operators(&html, before, Mode::Batch);
+        assert_ne!(batch, operators(&table(""), before, Mode::Batch));
+        assert_eq!(operators(&html, before, Mode::Streaming), batch);
+    }
+}
+
 /// The header and the footer are documents of their own, so their elements can have the same
 /// `NodeId` as each other and as those of the body. Each opacity group has to be drawn where it
 /// belongs, also where the total makes the header wait for the end of the PDF.
