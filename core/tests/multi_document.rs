@@ -717,3 +717,61 @@ fn an_svg_two_documents_use_is_embedded_once() {
         assert_eq!(pdf.page_forms(1), alone.page_forms(0), "{mode:?}");
     }
 }
+
+/// svg2pdf writes the resources of such an SVG in another order each time.
+#[cfg(feature = "svg")]
+#[test]
+fn an_svg_with_several_resources_is_embedded_once() {
+    let mut image = String::from("<svg xmlns='http://www.w3.org/2000/svg' width='80' height='10'>");
+    for i in 1..=4 {
+        let x = i * 10;
+        image += &format!(
+            "<linearGradient id='g{i}'><stop offset='0' stop-color='#{i}00'/>\
+             <stop offset='1' stop-color='#00{i}'/></linearGradient>\
+             <rect x='{x}' width='10' height='5' fill='url(#g{i})'/>\
+             <rect x='{x}' y='5' width='10' height='5' opacity='.{i}'/>"
+        );
+    }
+    image += "</svg>";
+    let dirs = ["one", "two", "three", "four"]
+        .map(|name| Dir::new(&format!("svg-resources-{name}"), &[("i", &image)]));
+    for mode in MODES {
+        let alone = two_images_alone(mode, &dirs[0]);
+        let documents = dirs.each_ref().map(|dir| Doc {
+            html: "<img src='i'>",
+            base_dir: Some(&dir.0),
+        });
+        let pdf = convert(options(mode), &documents);
+        assert_eq!(
+            pdf.count("/Subtype /Form"),
+            alone.count("/Subtype /Form"),
+            "{mode:?}"
+        );
+    }
+}
+
+#[cfg(feature = "svg-text")]
+#[test]
+fn an_svg_with_text_is_shared_only_between_documents_with_the_same_fonts() {
+    let fonts = font("");
+    let forms = |mode, body: &str| {
+        let [bold, mono] = ["DejaVuSans-Bold.ttf", "DejaVuSansMono.ttf"].map(|file| {
+            let face = face("x", file);
+            format!("{face}{USES_X}<svg width='200' height='40'>{body}</svg>")
+        });
+        let documents = [&bold, &bold, &mono].map(|html| Doc {
+            html,
+            base_dir: Some(&fonts),
+        });
+        let pdf = convert(options(mode), &documents);
+        assert_eq!(pdf.page_fonts(1), ["DejaVuSans-Bold"], "{mode:?}");
+        assert_eq!(pdf.page_fonts(2), ["DejaVuSansMono"], "{mode:?}");
+        pdf.count("/Subtype /Form")
+    };
+    for mode in MODES {
+        let text = "<text y='30' font-family='x' font-size='30'>text</text>";
+        assert_eq!(forms(mode, text), 2, "{mode:?}");
+        // Without text the fonts make no difference.
+        assert_eq!(forms(mode, "<rect width='9' height='9'/>"), 1, "{mode:?}");
+    }
+}
