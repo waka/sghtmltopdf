@@ -377,8 +377,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let address = Rc::as_ptr(image) as usize;
         let mut key = None;
         if !self.image_ids.contains_key(&address) {
-            key = image_key(image, &self.image_hasher);
-            if let Some(&root) = key.and_then(|key| self.earlier_images.get(&key)) {
+            let new_key = image_key(image, &self.image_hasher);
+            key = Some(new_key);
+            if let Some(&root) = self.earlier_images.get(&new_key) {
                 self.image_ids
                     .insert(address, ImageIds::written(root, image));
             }

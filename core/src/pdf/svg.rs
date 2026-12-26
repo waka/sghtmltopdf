@@ -46,6 +46,10 @@ pub struct SvgFontDb {
     /// document's first font (that is, the first one passed with `--font`).
     #[cfg(feature = "svg-text")]
     default_family: Option<String>,
+    /// The faces `db` was built from, as their indices in the collection. The collection only
+    /// grows, so within one PDF the same indices in the same order give the same database.
+    #[cfg(feature = "svg-text")]
+    faces: std::sync::Arc<[usize]>,
 }
 
 impl SvgFontDb {
@@ -135,6 +139,7 @@ impl SvgFontDb {
         Self {
             db: std::sync::Arc::new(db),
             default_family,
+            faces: fonts.visible().collect(),
         }
     }
 
@@ -222,7 +227,8 @@ pub fn looks_like_it_has_text(bytes: &[u8]) -> bool {
 mod convert {
     use std::cell::RefCell;
     use std::collections::HashMap;
-    use std::hash::{Hash, Hasher};
+    use std::hash::{BuildHasher, Hash, Hasher, RandomState};
+    use std::sync::LazyLock;
 
     use pdf_writer::{Chunk, Ref};
 
@@ -243,18 +249,48 @@ mod convert {
         chunk: RefCell<Option<Chunk>>,
         /// The Ref of the Form XObject within `chunk` (what the content stream does `Do` on).
         root: Ref,
+        /// The hash of what `chunk` was converted from ([`hash_source`]).
+        source_hash: u64,
+        /// The length of the SVG `chunk` was converted from.
+        source_len: usize,
     }
 
     impl VectorGraphic {
-        /// Hash what will be written, and return its length. `None` once it has been taken
-        /// by [`renumber_into_document`].
-        pub(in crate::pdf) fn hash_content(&self, state: &mut impl Hasher) -> Option<usize> {
-            let chunk = self.chunk.borrow();
-            let chunk = chunk.as_ref()?;
-            self.root.get().hash(state);
-            chunk.as_bytes().hash(state);
-            Some(chunk.len())
+        /// Hash what the image was converted from, and return the length of the SVG.
+        ///
+        /// The converted chunk cannot be compared instead: svg2pdf keeps the resources of an
+        /// XObject in a `HashMap`, so an SVG with two gradients or two opacities comes out in
+        /// another order each time it is converted.
+        pub(in crate::pdf) fn hash_content(&self, state: &mut impl Hasher) -> usize {
+            self.source_hash.hash(state);
+            self.source_len
         }
+    }
+
+    /// Hash everything the conversion of an SVG depends on: its bytes and, if it may have
+    /// text, the fonts.
+    ///
+    /// Only comparable within one PDF, as the fonts are identified by their place in its
+    /// collection.
+    fn hash_source(bytes: &[u8], fonts: &SvgFontDb) -> u64 {
+        // Shared by every conversion of the process, as the hashes are compared across them.
+        static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        #[cfg(feature = "svg-text")]
+        let faces = may_have_text(bytes).then_some(&fonts.faces);
+        #[cfg(not(feature = "svg-text"))]
+        let faces = {
+            let _ = fonts;
+            None::<&[usize]>
+        };
+        STATE.hash_one((bytes, faces))
+    }
+
+    /// Whether the fonts may matter to the SVG. Missing a text would draw it with another
+    /// document's fonts, while a false alarm only embeds the image again, so any `text` will
+    /// do (as in `<svg:text>`), and so will a compressed SVG, which cannot be searched.
+    #[cfg(feature = "svg-text")]
+    fn may_have_text(bytes: &[u8]) -> bool {
+        bytes.starts_with(&[0x1F, 0x8B]) || find(bytes, b"text").is_some()
     }
 
     /// An SVG renumbered into the document's `Ref` space.
@@ -323,6 +359,8 @@ mod convert {
             VectorGraphic {
                 chunk: RefCell::new(Some(chunk)),
                 root,
+                source_hash: hash_source(bytes, fonts),
+                source_len: bytes.len(),
             },
         ))
     }
@@ -522,6 +560,15 @@ mod convert {
             let before = alloc.peek();
             assert!(renumber_into_document(&graphic, &mut alloc).is_err());
             assert_eq!(alloc.peek(), before);
+        }
+
+        #[cfg(feature = "svg-text")]
+        #[test]
+        fn finds_text_whatever_its_prefix_and_assumes_it_when_compressed() {
+            assert!(may_have_text(b"<svg><text>a</text></svg>"));
+            assert!(may_have_text(b"<s:svg><s:text>a</s:text></s:svg>"));
+            assert!(may_have_text(&[0x1F, 0x8B, 0x08]));
+            assert!(!may_have_text(CIRCLE.as_bytes()));
         }
 
         #[test]

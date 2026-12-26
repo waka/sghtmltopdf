@@ -612,9 +612,8 @@ pub(super) struct ImageKey {
     len: usize,
 }
 
-/// The [`ImageKey`] of `image`, hashed with `state`. `None` for an SVG already taken to be
-/// written.
-pub(super) fn image_key(image: &PreparedImage, state: &RandomState) -> Option<ImageKey> {
+/// The [`ImageKey`] of `image`, hashed with `state`.
+pub(super) fn image_key(image: &PreparedImage, state: &RandomState) -> ImageKey {
     let mut hasher = state.build_hasher();
     let len = match &image.content {
         PreparedContent::Raster { color, alpha } => {
@@ -632,12 +631,12 @@ pub(super) fn image_key(image: &PreparedImage, state: &RandomState) -> Option<Im
             len
         }
         #[cfg(feature = "svg")]
-        PreparedContent::Vector(graphic) => graphic.hash_content(&mut hasher)?,
+        PreparedContent::Vector(graphic) => graphic.hash_content(&mut hasher),
     };
-    Some(ImageKey {
+    ImageKey {
         hash: Hasher::finish(&hasher),
         len,
-    })
+    }
 }
 
 /// Allocate a `Ref` for `image` if `image_ids` does not already have one
