@@ -15,7 +15,6 @@ use sghtmltopdf::layout::{
 use sghtmltopdf::sink::MemorySink;
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
 
-#[allow(dead_code)]
 mod common;
 
 const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
