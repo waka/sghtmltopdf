@@ -5255,6 +5255,7 @@ fn scale_to_page(
 /// Returns the Form XObjects of its opacity groups, for the caller to write out. Their Refs are
 /// allocated here, for this overlay alone: the header and the footer are documents of their
 /// own, so the same `NodeId` can be an element of each.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_page_overlay(
     content: &mut RenderTarget<'_>,
     overlay: &PageOverlay,
