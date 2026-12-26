@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.2", "3.4", "4.0"]
+        ruby: ["3.2", "3.4", "4.0", "4.1"]
     steps:
       - uses: actions/checkout@v4
       # Takes care of the Rust toolchain and libclang that rb-sys needs to build
