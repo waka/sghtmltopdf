@@ -43,6 +43,7 @@ module Sghtmltopdf
     initializer "sghtmltopdf.renderer" do
       ActiveSupport.on_load(:action_controller) do
         Sghtmltopdf::Renderer.register!
+        fragment_cache_key { Sghtmltopdf::Renderer.fragment_cache_key(request) }
       end
 
       ActiveSupport.on_load(:action_view) do

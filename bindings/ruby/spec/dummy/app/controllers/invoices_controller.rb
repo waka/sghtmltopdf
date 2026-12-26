@@ -36,6 +36,11 @@ class InvoicesController < ActionController::Base
     render pdf: "invoice", template: "invoices/with_image"
   end
 
+  # The same view as `with_image`, returned as HTML for the browser.
+  def with_image_as_html
+    render pdf: "invoice", template: "invoices/with_image", show_as_html: true
+  end
+
   # `examples/receipt.html` used directly as a view. Used to check against the CLI's output
   # (the CSS stays a `<link>`, resolving `public/main.css` through `--base-url`).
   def receipt
