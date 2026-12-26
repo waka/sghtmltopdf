@@ -104,11 +104,24 @@ pub(super) fn layout_table(
     // past a column filled by a rowspan).
     let (grid, column_count) = build_table_grid(&table.rows);
 
+    // The rows' own `height`s: a minimum for each row (CSS2.1 17.5.3).
+    let row_heights: Vec<Option<f32>> = table
+        .rows
+        .iter()
+        .map(|row| specified_row_height(row, styles))
+        .collect();
+
     if column_count == 0 {
-        let (caption, total_height) = match laid_caption {
-            Some(c) => (Some(Box::new(c)), caption_height),
-            None => (None, 0.0),
-        };
+        // No row has a cell, so there is nothing to draw, but the rows still take their
+        // `height`. Like Chrome, leave out the `border-spacing`.
+        let rows_height: f32 = row_heights.iter().flatten().sum();
+        let total_height = caption_height + rows_height;
+        let caption = laid_caption.map(|mut c| {
+            if !caption_is_top {
+                shift_box_y_in_place(&mut c, -rows_height);
+            }
+            Box::new(c)
+        });
         return (
             LaidOutTable {
                 caption,
@@ -220,8 +233,9 @@ pub(super) fn layout_table(
 
     let row_count = table.rows.len();
     // Pass 2: find each row's maximum natural height using only the rowspan=1 cells
-    // (the same two-pass approach as colspan column widths).
-    let mut row_natural = vec![0.0f32; row_count];
+    // (the same two-pass approach as colspan column widths). The row's own `height` is the
+    // least it can be.
+    let mut row_natural: Vec<f32> = row_heights.iter().map(|h| h.unwrap_or(0.0)).collect();
     for (row_cells, laid_row) in grid.iter().zip(laid_grid.iter()) {
         for (gc, laid_cell) in row_cells.iter().zip(laid_row.iter()) {
             if gc.cell.rowspan == 1 {
@@ -233,6 +247,8 @@ pub(super) fn layout_table(
     // Pass 3: for cells spanning several rows via rowspan, if the sum of the spanned rows'
     // natural heights (plus the `v_spacing` between them, the same reasoning as colspan's
     // h_spacing) falls short of the cell's own natural height, distribute the shortfall evenly over the spanned rows.
+    // CSS2.1 leaves open which rows grow. As in Chrome, the ones with a `height` of their own
+    // keep it as long as another row can take the shortfall.
     for (row_cells, laid_row) in grid.iter().zip(laid_grid.iter()) {
         for (gc, laid_cell) in row_cells.iter().zip(laid_row.iter()) {
             if gc.cell.rowspan > 1 {
@@ -244,9 +260,21 @@ pub(super) fn layout_table(
                     let cell_natural = laid_cell.layout.margin_box_height();
                     if cell_natural > span_natural_sum {
                         let deficit = cell_natural - span_natural_sum;
-                        let share = deficit / span_count as f32;
-                        for h in &mut row_natural[gc.row_index..end] {
-                            *h += share;
+                        let span = gc.row_index..end;
+                        let auto_count = row_heights[span.clone()]
+                            .iter()
+                            .filter(|h| h.is_none())
+                            .count();
+                        let growing = if auto_count > 0 {
+                            auto_count
+                        } else {
+                            span_count
+                        };
+                        let share = deficit / growing as f32;
+                        for r in span {
+                            if auto_count == 0 || row_heights[r].is_none() {
+                                row_natural[r] += share;
+                            }
                         }
                     }
                 }
@@ -342,6 +370,8 @@ pub(super) fn layout_table(
         laid_rows.push(LaidOutTableRow {
             node: row.node,
             cells: laid_cells,
+            top: row_top[r],
+            bottom: row_top[r] + row_natural[r],
             section: row.section,
             group: row.group,
             fragmentation: row
@@ -386,6 +416,17 @@ pub(super) fn layout_table(
         // case the table is wider than its box.
         containing_width.max(col_x[column_count]),
     )
+}
+
+/// The used value of a row's own `height`. `None` for `auto`, for an anonymous row, and for a
+/// percentage, which CSS2.1 17.5.3 leaves undefined and browsers treat as `auto` in a table
+/// without a height.
+fn specified_row_height(
+    row: &TableRow,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> Option<f32> {
+    let style = styles.get(&row.node?)?;
+    definite_lpa_px(style.height).map(|h| h.max(0.0))
 }
 
 /// Under `border-collapse: collapse`, the borders meeting at each row boundary: `[b]` is the
