@@ -1,7 +1,8 @@
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: sghtmltopdf\n"
-"POT-Creation-Date: 2026-12-23T12:43:12+09:00\n"
+"POT-Creation-Date: 2026-12-27T01:12:55+09:00\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -708,7 +709,7 @@ msgid "# Gemfile\n"
 msgstr "# Gemfile\n"
 
 #: src/getting-started/install.md:58 src/getting-started/docker.md:62
-#: src/usage/ruby_rails.md:16 src/usage/ruby_rails.md:344
+#: src/usage/ruby_rails.md:16 src/usage/ruby_rails.md:371
 #: src/migration/wicked-pdf.md:14
 msgid "\"sghtmltopdf\""
 msgstr "\"sghtmltopdf\""
@@ -887,20 +888,20 @@ msgstr ""
 msgid "docker compose"
 msgstr "docker compose"
 
-#: src/getting-started/docker.md:57 src/usage/ruby_rails.md:334
+#: src/getting-started/docker.md:57 src/usage/ruby_rails.md:361
 msgid "services"
 msgstr "services"
 
-#: src/getting-started/docker.md:58 src/usage/ruby_rails.md:339
-#: src/usage/ruby_rails.md:340
+#: src/getting-started/docker.md:58 src/usage/ruby_rails.md:366
+#: src/usage/ruby_rails.md:367
 msgid "pdf"
 msgstr "pdf"
 
-#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:341
+#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:368
 msgid "image"
 msgstr "image"
 
-#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:341
+#: src/getting-started/docker.md:59 src/usage/ruby_rails.md:368
 msgid "ghcr.io/waka/sghtmltopdf:0.8"
 msgstr "ghcr.io/waka/sghtmltopdf:0.8"
 
@@ -916,23 +917,23 @@ msgstr "\"8080:8080\""
 msgid "healthcheck"
 msgstr "healthcheck"
 
-#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:344
+#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:371
 msgid "test"
 msgstr "test"
 
-#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:344
+#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:371
 msgid "\"CMD\""
 msgstr "\"CMD\""
 
-#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:344
+#: src/getting-started/docker.md:62 src/usage/ruby_rails.md:371
 msgid "\"--version\""
 msgstr "\"--version\""
 
-#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:345
+#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:372
 msgid "interval"
 msgstr "interval"
 
-#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:345
+#: src/getting-started/docker.md:63 src/usage/ruby_rails.md:372
 msgid "30s"
 msgstr "30s"
 
@@ -3731,7 +3732,7 @@ msgstr ""
 "the same parser."
 
 #: src/usage/ruby_rails.md:49 src/usage/ruby_rails.md:95
-#: src/usage/ruby_rails.md:150 src/usage/ruby_rails.md:254 src/usage/rust.md:19
+#: src/usage/ruby_rails.md:150 src/usage/ruby_rails.md:281 src/usage/rust.md:19
 #: src/usage/rust.md:81 src/migration/wicked-pdf.md:34
 msgid "\"A4\""
 msgstr "\"A4\""
@@ -4071,14 +4072,14 @@ msgstr "\"invoice\""
 msgid "# ファイル名(.pdfは自動で付く)\n"
 msgstr "# the file name; .pdf is appended for you\n"
 
-#: src/usage/ruby_rails.md:148 src/usage/ruby_rails.md:411
+#: src/usage/ruby_rails.md:148 src/usage/ruby_rails.md:438
 #: src/migration/wicked-pdf.md:22 src/migration/wicked-pdf.md:90
 #: src/migration/wicked-pdf.md:104
 msgid "\"invoices/show\""
 msgstr "\"invoices/show\""
 
 #: src/usage/ruby_rails.md:149 src/usage/ruby_rails.md:186
-#: src/usage/ruby_rails.md:211 src/usage/ruby_rails.md:411
+#: src/usage/ruby_rails.md:212 src/usage/ruby_rails.md:438
 #: src/migration/wicked-pdf.md:22 src/migration/wicked-pdf.md:136
 msgid "\"pdf\""
 msgstr "\"pdf\""
@@ -4118,8 +4119,12 @@ msgid "デバッグ"
 msgstr "Debugging"
 
 #: src/usage/ruby_rails.md:161
-msgid "`show_as_html`(PDFにせずHTMLを返す)"
-msgstr "`show_as_html`, which returns the HTML instead of a PDF"
+msgid ""
+"`show_as_html`(PDFにせずHTMLを返す。アセットの参照は[ブラウザ向け]"
+"(#show_as_htmlでの参照)になる)"
+msgstr ""
+"`show_as_html`, which returns the HTML instead of a PDF, with the asset "
+"references [pointed at the browser](#references-under-show_as_html)"
 
 #: src/usage/ruby_rails.md:162
 msgid "上記以外すべて"
@@ -4205,16 +4210,25 @@ msgstr ""
 "For cases such as development, where assets have not been written to `public/"
 "` yet, there are helpers that put the asset itself into the document."
 
-#: src/usage/ruby_rails.md:187 src/usage/ruby_rails.md:188
+#: src/usage/ruby_rails.md:187 src/usage/ruby_rails.md:189
 #: src/supports/images.md:165 src/migration/wicked-pdf.md:137
 msgid "\"logo.png\""
 msgstr "\"logo.png\""
 
+#: src/usage/ruby_rails.md:188 src/supports/images.md:23
+#: src/supports/images.md:112
+msgid "\""
+msgstr "\""
+
 #: src/usage/ruby_rails.md:188
+msgid "'<%= sghtmltopdf_asset_src \"seal.png\" %>'"
+msgstr "'<%= sghtmltopdf_asset_src \"seal.png\" %>'"
+
+#: src/usage/ruby_rails.md:189
 msgid "<%# 見つからなければnil %>"
 msgstr "<%# nil if it cannot be found %>"
 
-#: src/usage/ruby_rails.md:191
+#: src/usage/ruby_rails.md:192
 msgid ""
 "どちらもアセットの実ファイルをパイプラインのロードパスから引き当てます。 開発"
 "環境で素の`image_tag`が使えないのはこのためです。 `image_tag`が出す`/assets/"
@@ -4226,7 +4240,7 @@ msgstr ""
 "abc123.png` it emits is virtual, with both the digest and the mount point "
 "made up by the pipeline at request time, and no file of that name is on disk."
 
-#: src/usage/ruby_rails.md:195
+#: src/usage/ruby_rails.md:196
 msgid ""
 "`sghtmltopdf_stylesheet_link_tag`はCSSの中身を`<style>`へ展開します。 このと"
 "き中身をそのまま写すのではなく、`url()`の参照先をエンジンが読める形へ指し直"
@@ -4240,7 +4254,7 @@ msgstr ""
 "uses the compiled CSS, so SCSS `@import`s, variables, and nesting are "
 "resolved by the application's Sass processor before the CSS is embedded."
 
-#: src/usage/ruby_rails.md:199
+#: src/usage/ruby_rails.md:200
 msgid ""
 "見つからないスタイルシートは読み飛ばし、Railsのログへ警告を出します(PDFのレン"
 "ダリングは続行します)。 スタイルの当たっていないPDFができたときは、まずログを"
@@ -4249,7 +4263,7 @@ msgstr ""
 "A stylesheet that cannot be found is skipped with a warning in the Rails log "
 "(the PDF still renders). If a PDF comes out unstyled, check the log first."
 
-#: src/usage/ruby_rails.md:202
+#: src/usage/ruby_rails.md:203
 msgid ""
 "読み飛ばさずに`Sghtmltopdf::MissingStylesheetError`を投げるストリクトモードも"
 "あります。 CIやエラートラッカーでアセットの解決失敗に気づけます。 設定の"
@@ -4262,7 +4276,7 @@ msgstr ""
 "whole application with the `raise_on_missing_stylesheet` setting, or choose "
 "per call with `strict:`."
 
-#: src/usage/ruby_rails.md:214
+#: src/usage/ruby_rails.md:215
 msgid ""
 "指し直しが必要なのは、アセットパイプラインがprecompile時に`url()`を"
 "`asset_path`で書き換えるためです。 `asset_host`を設定していればHTTPSの絶対URL"
@@ -4280,57 +4294,57 @@ msgstr ""
 "next `font-family` candidate either: it falls back to the engine's default "
 "font, so the appearance changes in a way that is easy to miss."
 
-#: src/usage/ruby_rails.md:219
+#: src/usage/ruby_rails.md:220
 msgid "CSS中の`url()`"
 msgstr "`url()` in the CSS"
 
-#: src/usage/ruby_rails.md:219
+#: src/usage/ruby_rails.md:220
 msgid "指し直し先"
 msgstr "Pointed at"
 
-#: src/usage/ruby_rails.md:221
+#: src/usage/ruby_rails.md:222
 msgid "`https://cdn.example.com/assets/x-<digest>.otf`"
 msgstr "`https://cdn.example.com/assets/x-<digest>.otf`"
 
-#: src/usage/ruby_rails.md:221
+#: src/usage/ruby_rails.md:222
 msgid "パス部分をローカルのファイルに対応付ける"
 msgstr "The path part is mapped onto a local file"
 
-#: src/usage/ruby_rails.md:222
+#: src/usage/ruby_rails.md:223
 msgid "`/assets/x-<digest>.otf`"
 msgstr "`/assets/x-<digest>.otf`"
 
-#: src/usage/ruby_rails.md:222
+#: src/usage/ruby_rails.md:223
 msgid "`public/`、次にパイプラインのロードパス"
 msgstr "`public/`, then the asset pipeline load path"
 
-#: src/usage/ruby_rails.md:223
+#: src/usage/ruby_rails.md:224
 msgid "`fonts/x.otf`"
 msgstr "`fonts/x.otf`"
 
-#: src/usage/ruby_rails.md:223
+#: src/usage/ruby_rails.md:224
 msgid "まずCSSファイル自身のディレクトリ、次にパイプラインのロードパス"
 msgstr ""
 "The stylesheet's own directory first, then the asset pipeline load path"
 
-#: src/usage/ruby_rails.md:224
+#: src/usage/ruby_rails.md:225
 msgid "`data:`、`#fragment`のみ"
 msgstr "`data:`, a bare `#fragment`"
 
-#: src/usage/ruby_rails.md:224
+#: src/usage/ruby_rails.md:225
 msgid "そのまま"
 msgstr "Left alone"
 
-#: src/usage/ruby_rails.md:225
+#: src/usage/ruby_rails.md:226
 msgid "ローカルに見つからないURL"
 msgstr "A URL that names no local file"
 
-#: src/usage/ruby_rails.md:225
+#: src/usage/ruby_rails.md:226
 msgid "そのまま(CDNのフォントなど本物のリモート参照)"
 msgstr ""
 "Left alone (a genuine remote reference, such as a font served by a CDN)"
 
-#: src/usage/ruby_rails.md:227
+#: src/usage/ruby_rails.md:228
 msgid ""
 "絶対URLはホスト名を`asset_host`と突き合わせません。 `asset_host`はProcや`%d`"
 "を含む文字列も取れるため、逆引きの一般解がないからです。 代わりにパス部分が"
@@ -4340,7 +4354,7 @@ msgstr ""
 "a Proc, or a string holding `%d`, so there is no general way to recognise "
 "one in reverse. Whether the path part exists on disk decides instead."
 
-#: src/usage/ruby_rails.md:231
+#: src/usage/ruby_rails.md:232
 msgid ""
 "指し直したあとの形は`sghtmltopdf_image_tag`と同じで、`base_url`の下なら相対パ"
 "ス、読める場所にあれば絶対パス、読めなければ`data:`URIです。"
@@ -4349,7 +4363,7 @@ msgstr ""
 "relative to `base_url` when the file sits under it, an absolute path when "
 "the engine may read it elsewhere, and a `data:` URI when it may not."
 
-#: src/usage/ruby_rails.md:233
+#: src/usage/ruby_rails.md:234
 msgid ""
 "`sghtmltopdf_image_tag`は画像をパスで指します。 `base_url`の下にあれば相対パ"
 "ス、そうでなければ絶対パスです。 エンジンは`base_url`から解決できない絶対パス"
@@ -4362,30 +4376,137 @@ msgstr ""
 "`base_url`, so a file in `app/assets` in development can be pointed at as it "
 "is."
 
-#: src/usage/ruby_rails.md:237
+#: src/usage/ruby_rails.md:238
 msgid ""
 "パスで指せるのはエンジンがそこを読める場合だけなので、`allow_path`(未設定なら"
-"`base_url`)の外にあるファイルは`data:`URIとして埋め込みます。 取得の失敗は既"
-"定で無視されるため、パスで指したまま読めないと画像が無言で消えてしまうからで"
-"す。 同じ理由で、`server_url`を設定して別プロセスへ委譲する場合も埋め込みま"
-"す。委譲先が同じファイルシステムを見ているとは限りません。"
+"`base_url`)の外にあるファイルは`data:`URIとして埋め込みます。 `render pdf:`に"
+"`allow_path`や`disable_local_file_access`などを渡した場合は、その値で判定しま"
+"す。 取得の失敗は既定で無視されるため、パスで指したまま読めないと画像が無言で"
+"消えてしまうからです。 同じ理由で、`server_url`を設定して別プロセスへ委譲する"
+"場合も埋め込みます。委譲先が同じファイルシステムを見ているとは限りません。"
 msgstr ""
 "A path only works where the engine is allowed to read, so a file outside "
 "`allow_path` (or outside `base_url`, when `allow_path` is not set) is "
-"embedded as a `data:` URI instead. A failed fetch is ignored by default, so "
-"an image pointed at by a path the engine cannot read would silently vanish. "
-"The same goes for delegating to another process with `server_url`, which may "
-"not be looking at this filesystem."
+"embedded as a `data:` URI instead. When `render pdf:` is given `allow_path`, "
+"`disable_local_file_access` or the like, those values decide. A failed fetch "
+"is ignored by default, so an image pointed at by a path the engine cannot "
+"read would silently vanish. The same goes for delegating to another process "
+"with `server_url`, which may not be looking at this filesystem."
 
-#: src/usage/ruby_rails.md:241
+#: src/usage/ruby_rails.md:243
 msgid "`inline: true`を渡すと常に埋め込みます。"
 msgstr "Pass `inline: true` to embed unconditionally."
 
-#: src/usage/ruby_rails.md:243
+#: src/usage/ruby_rails.md:245
+msgid ""
+"`style`属性やテンプレート内の`<style>`で画像を指すときは、"
+"`sghtmltopdf_asset_src`を使います。 `sghtmltopdf_image_tag`の`src`と同じ値を"
+"返します。 `sghtmltopdf_asset_path`はファイルシステムのパスを返すだけで、エン"
+"ジンがそこを読めるかどうかは考慮しません。"
+msgstr ""
+"To point at an image from a `style` attribute or a `<style>` in the "
+"template, use `sghtmltopdf_asset_src`. It returns the same value as the "
+"`src` of `sghtmltopdf_image_tag`. `sghtmltopdf_asset_path` only returns a "
+"filesystem path, whether or not the engine can read it."
+
+#: src/usage/ruby_rails.md:249
+msgid "`show_as_html`での参照"
+msgstr "References under `show_as_html`"
+
+#: src/usage/ruby_rails.md:251
+msgid ""
+"`show_as_html`のHTMLを読むのはエンジンではなくブラウザです。 ブラウザはファイ"
+"ルシステムのパスを開けず、相対パスはページのURLを基準に解決します。 そのた"
+"め、`show_as_html`で描画している間は、ヘルパが参照をブラウザ向けに切り替えま"
+"す。"
+msgstr ""
+"The HTML of `show_as_html` is read by a browser, not by the engine. A "
+"browser cannot open filesystem paths, and it resolves a relative path "
+"against the URL of the page. While rendering under `show_as_html`, the "
+"helpers therefore switch their references to ones a browser can load."
+
+#: src/usage/ruby_rails.md:255
+msgid "ファイルの場所"
+msgstr "Where the file is"
+
+#: src/usage/ruby_rails.md:255
+msgid "PDF"
+msgstr "PDF"
+
+#: src/usage/ruby_rails.md:255
+msgid "`show_as_html`"
+msgstr "`show_as_html`"
+
+#: src/usage/ruby_rails.md:257
+msgid "`public/`"
+msgstr "`public/`"
+
+#: src/usage/ruby_rails.md:257
+msgid "`base_url`からの相対パス"
+msgstr "A path relative to `base_url`"
+
+#: src/usage/ruby_rails.md:257
+msgid "`/logo.png`(`relative_url_root`と`asset_host`を反映)"
+msgstr "`/logo.png`, with `relative_url_root` and `asset_host` applied"
+
+#: src/usage/ruby_rails.md:258
+msgid "パイプラインのロードパス"
+msgstr "The asset pipeline load path"
+
+#: src/usage/ruby_rails.md:258 src/usage/ruby_rails.md:259
+msgid "絶対パス"
+msgstr "An absolute path"
+
+#: src/usage/ruby_rails.md:258
+msgid "パイプラインが配信するURL(`/assets/logo-<digest>.png`)"
+msgstr "The URL the pipeline serves it from (`/assets/logo-<digest>.png`)"
+
+#: src/usage/ruby_rails.md:259
+msgid "それ以外(`allow_path`で足した`storage/`など)"
+msgstr "Anywhere else, such as a `storage/` added with `allow_path`"
+
+#: src/usage/ruby_rails.md:259
+msgid "`data:`URI"
+msgstr "A `data:` URI"
+
+#: src/usage/ruby_rails.md:261
+msgid ""
+"ロードパスのファイルでも、同じ論理パスの別ファイル(アプリとengineの両方にある"
+"`logo.png`など)がパイプラインから配信される場合は`data:`URIにします。 URLにす"
+"るとPDFとは別の画像が表示されるためです。"
+msgstr ""
+"A file on the load path also becomes a `data:` URI when the pipeline serves "
+"a different file under the same logical path, such as a `logo.png` that both "
+"the application and an engine have. A URL would show a different image from "
+"the one in the PDF."
+
+#: src/usage/ruby_rails.md:264
+msgid ""
+"対象は`sghtmltopdf_image_tag`、`sghtmltopdf_asset_src`、"
+"`sghtmltopdf_stylesheet_link_tag`の中の`url()`です。 ヘルパを通さずに書いたパ"
+"スや`sghtmltopdf_asset_path`の戻り値は切り替わらないので、ブラウザでは表示さ"
+"れません。"
+msgstr ""
+"This covers `sghtmltopdf_image_tag`, `sghtmltopdf_asset_src`, and each "
+"`url()` inside `sghtmltopdf_stylesheet_link_tag`. A path written without a "
+"helper, and the return value of `sghtmltopdf_asset_path`, are not switched, "
+"so a browser does not show them."
+
+#: src/usage/ruby_rails.md:267
+msgid ""
+"ヘルパの出力はPDFと`show_as_html`で変わるので、`cache`ブロックのフラグメント"
+"キャッシュは両者で別のキーになります。 PDF用のキーは変わらないので、既存の"
+"キャッシュはそのまま使われます。"
+msgstr ""
+"The helpers' output differs between a PDF and `show_as_html`, so the "
+"fragment cache of a `cache` block uses a separate key for each. The key for "
+"a PDF is unchanged, so existing caches keep working."
+
+#: src/usage/ruby_rails.md:270
 msgid "サーバへ委譲する"
 msgstr "Delegating to a server"
 
-#: src/usage/ruby_rails.md:245
+#: src/usage/ruby_rails.md:272
 msgid ""
 "`server_url`を指定すると、変換を[HTTPサーバモード](../server/index.md)で動く "
 "別プロセスへ投げます。 アプリのCPUを使いたくない場合や、gemの対応プラット"
@@ -4396,21 +4517,21 @@ msgstr ""
 "the application's CPU on rendering, or when you run somewhere the gem does "
 "not support."
 
-#: src/usage/ruby_rails.md:251 src/migration/wicked-pdf.md:166
+#: src/usage/ruby_rails.md:278 src/migration/wicked-pdf.md:166
 msgid "\"http://pdf.internal:8080\""
 msgstr "\"http://pdf.internal:8080\""
 
-#: src/usage/ruby_rails.md:254
+#: src/usage/ruby_rails.md:281
 msgid "# 委譲される\n"
 msgstr "# delegated\n"
 
-#: src/usage/ruby_rails.md:257
+#: src/usage/ruby_rails.md:284
 msgid "URLは1つだけです。負荷分散はLB(nginx・k8s Service)を前段に置く前提です"
 msgstr ""
 "Only one URL is accepted. Load balancing is expected to be handled by "
 "something in front, such as nginx or a Kubernetes Service"
 
-#: src/usage/ruby_rails.md:258
+#: src/usage/ruby_rails.md:285
 msgid ""
 "到達できないときはローカルへフォールバックしません(`ServerError`)。 サーバ起"
 "動時にだけ指定できるフォントが効かず、出力が変わってしまうためです"
@@ -4419,7 +4540,7 @@ msgstr ""
 "it raises `ServerError`. Fonts can only be set when the server starts, so "
 "falling back would silently change the output"
 
-#: src/usage/ruby_rails.md:260
+#: src/usage/ruby_rails.md:287
 msgid ""
 "HTTPのステータスは上のエラー分類へ対応します(400→`UsageError`、"
 "413→`InputError`、500→`RenderError`、その他→`ServerError`)"
@@ -4427,11 +4548,11 @@ msgstr ""
 "The HTTP statuses map onto the error classes above: 400 to `UsageError`, 413 "
 "to `InputError`, 500 to `RenderError`, and anything else to `ServerError`"
 
-#: src/usage/ruby_rails.md:262
+#: src/usage/ruby_rails.md:289
 msgid "サーバでは指定できないオプション"
 msgstr "Options that cannot be set against a server"
 
-#: src/usage/ruby_rails.md:264
+#: src/usage/ruby_rails.md:291
 msgid ""
 "ローカルパスを取るものと出力先・アクセス制御はサーバ起動時にしか設定できませ"
 "ん(指定すると`UsageError`)。"
@@ -4440,7 +4561,7 @@ msgstr ""
 "controls can only be set when the server starts; passing them raises "
 "`UsageError`."
 
-#: src/usage/ruby_rails.md:274
+#: src/usage/ruby_rails.md:301
 msgid ""
 "Railtieが入れる`base_url`/`allow_path`の既定値は自動的に外れるので、Railsでそ"
 "のまま`server_url`を足しても400にはなりません。 `configure`で明示的に設定して"
@@ -4451,19 +4572,19 @@ msgstr ""
 "a 400. If you set them explicitly with `configure`, move them to the "
 "server's startup options."
 
-#: src/usage/ruby_rails.md:277
+#: src/usage/ruby_rails.md:304
 msgid "Dockerで使う"
 msgstr "Using with Docker"
 
-#: src/usage/ruby_rails.md:279
+#: src/usage/ruby_rails.md:306
 msgid "方法は2つあります。"
 msgstr "There are two ways."
 
-#: src/usage/ruby_rails.md:281
+#: src/usage/ruby_rails.md:308
 msgid "gemをアプリのイメージに入れて、同じコンテナの中で変換する"
 msgstr "Put the gem in your app's image and convert inside the same container"
 
-#: src/usage/ruby_rails.md:282
+#: src/usage/ruby_rails.md:309
 msgid ""
 "[公式イメージ](../getting-started/docker.md)を別のコンテナで動かし、[サーバへ"
 "委譲](#サーバへ委譲する)する"
@@ -4471,11 +4592,11 @@ msgstr ""
 "Run the [official image](../getting-started/docker.md) in a separate "
 "container and [delegate to the server](#delegating-to-a-server)"
 
-#: src/usage/ruby_rails.md:284
+#: src/usage/ruby_rails.md:311
 msgid "アプリのイメージにgemを入れる"
 msgstr "Putting the gem in your app's image"
 
-#: src/usage/ruby_rails.md:286
+#: src/usage/ruby_rails.md:313
 msgid ""
 "ビルド済みgemなので、イメージにRustもビルドツールも要りません。 公式の`ruby`"
 "イメージは、Debian系(`-slim`を含む)もAlpineもそのまま使えます。"
@@ -4484,11 +4605,11 @@ msgstr ""
 "official `ruby` images work as they are, Debian-based (including `-slim`) "
 "and Alpine alike."
 
-#: src/usage/ruby_rails.md:300
+#: src/usage/ruby_rails.md:327
 msgid "つまずきやすい点が3つあります。"
 msgstr "Three things tend to trip people up."
 
-#: src/usage/ruby_rails.md:302
+#: src/usage/ruby_rails.md:329
 msgid ""
 "**`Gemfile.lock`にLinuxのプラットフォームを足す。** macOSやWindowsで`bundle "
 "install`したロックファイルは、その環境のプラットフォームしか含みません。 その"
@@ -4500,7 +4621,7 @@ msgstr ""
 "`bundle install` (`frozen` / `deployment`) as-is in a Linux image then fails "
 "because the platform does not match. Add them beforehand."
 
-#: src/usage/ruby_rails.md:308
+#: src/usage/ruby_rails.md:335
 msgid ""
 "# Alpineなら: bundle lock --add-platform x86_64-linux-musl aarch64-linux-"
 "musl\n"
@@ -4508,7 +4629,7 @@ msgstr ""
 "# For Alpine: bundle lock --add-platform x86_64-linux-musl aarch64-linux-"
 "musl\n"
 
-#: src/usage/ruby_rails.md:312
+#: src/usage/ruby_rails.md:339
 msgid ""
 "**`force_ruby_platform`を有効にしない。** `BUNDLE_FORCE_RUBY_PLATFORM=1`や"
 "`bundle config set force_ruby_platform true`があると、ビルド済みgemではなく"
@@ -4520,7 +4641,7 @@ msgstr ""
 "instead of the precompiled one. The source gem has no Rust core, so it "
 "refuses to build and exits."
 
-#: src/usage/ruby_rails.md:316
+#: src/usage/ruby_rails.md:343
 msgid ""
 "**フォントを入れて明示する。** `ruby`イメージにはフォントが入っていません。 "
 "システムのフォントに任せると、日本語が豆腐(□)になったり、出力が環境によって変"
@@ -4532,19 +4653,19 @@ msgstr ""
 "tofu (□) or makes the output vary by environment. Copy font files into the "
 "image and configure them as described in [Fonts](#fonts)."
 
-#: src/usage/ruby_rails.md:323
+#: src/usage/ruby_rails.md:350
 msgid "\"/app/vendor/fonts/NotoSansJP-Regular.ttf\""
 msgstr "\"/app/vendor/fonts/NotoSansJP-Regular.ttf\""
 
-#: src/usage/ruby_rails.md:324
+#: src/usage/ruby_rails.md:351
 msgid "\"/app/vendor/fonts/NotoSerifJP-Regular.ttf\""
 msgstr "\"/app/vendor/fonts/NotoSerifJP-Regular.ttf\""
 
-#: src/usage/ruby_rails.md:328
+#: src/usage/ruby_rails.md:355
 msgid "公式イメージを別コンテナで動かす"
 msgstr "Running the official image in a separate container"
 
-#: src/usage/ruby_rails.md:330
+#: src/usage/ruby_rails.md:357
 msgid ""
 "アプリのCPUを変換に使わずに済み、フォントも公式イメージが持っているものをその"
 "まま使えます。 Composeなら次のようになります。"
@@ -4552,31 +4673,31 @@ msgstr ""
 "Conversion no longer uses the app's CPU, and you get the fonts the official "
 "image already carries. With Compose it looks like this."
 
-#: src/usage/ruby_rails.md:335
+#: src/usage/ruby_rails.md:362
 msgid "web"
 msgstr "web"
 
-#: src/usage/ruby_rails.md:336
+#: src/usage/ruby_rails.md:363
 msgid "build"
 msgstr "build"
 
-#: src/usage/ruby_rails.md:337
+#: src/usage/ruby_rails.md:364
 msgid "environment"
 msgstr "environment"
 
-#: src/usage/ruby_rails.md:338
+#: src/usage/ruby_rails.md:365
 msgid "PDF_SERVER_URL"
 msgstr "PDF_SERVER_URL"
 
-#: src/usage/ruby_rails.md:338
+#: src/usage/ruby_rails.md:365
 msgid "http://pdf:8080"
 msgstr "http://pdf:8080"
 
-#: src/usage/ruby_rails.md:339
+#: src/usage/ruby_rails.md:366
 msgid "depends_on"
 msgstr "depends_on"
 
-#: src/usage/ruby_rails.md:342
+#: src/usage/ruby_rails.md:369
 msgid ""
 "# portsは公開しない。webからだけ、Composeのネットワーク越しに届く\n"
 "    healthcheck"
@@ -4584,15 +4705,15 @@ msgstr ""
 "# Do not publish ports; only web can reach it, over the Compose network\n"
 "    healthcheck"
 
-#: src/usage/ruby_rails.md:349 src/migration/wicked-pdf.md:32
+#: src/usage/ruby_rails.md:376 src/migration/wicked-pdf.md:32
 msgid "# config/initializers/sghtmltopdf.rb\n"
 msgstr "# config/initializers/sghtmltopdf.rb\n"
 
-#: src/usage/ruby_rails.md:351
+#: src/usage/ruby_rails.md:378
 msgid "\"PDF_SERVER_URL\""
 msgstr "\"PDF_SERVER_URL\""
 
-#: src/usage/ruby_rails.md:355
+#: src/usage/ruby_rails.md:382
 msgid ""
 "gemとイメージは同じリリースから配布されます。バージョン(上の例なら`0.8`)を揃"
 "えてください"
@@ -4600,7 +4721,7 @@ msgstr ""
 "The gem and the image are distributed from the same release. Keep the "
 "versions aligned (`0.8` in the example above)"
 
-#: src/usage/ruby_rails.md:356
+#: src/usage/ruby_rails.md:383
 msgid ""
 "`gothic_font`などのフォント指定はサーバでは指定できません(`UsageError`)。 "
 "`server_url`を使う環境では`configure`に書かず、サーバ側の`command`に`--font`"
@@ -4613,7 +4734,7 @@ msgstr ""
 "font. Japanese works as is with the bundled fonts (BIZ UDPGothic / BIZ "
 "UDPMincho)"
 
-#: src/usage/ruby_rails.md:359
+#: src/usage/ruby_rails.md:386
 msgid ""
 "サーバのコンテナからアプリのファイルは見えません。 画像やCSSはHTMLへ埋め込ん"
 "でください(`sghtmltopdf_image_tag \"logo.png\", inline: true`、"
@@ -4623,7 +4744,7 @@ msgstr ""
 "HTML (`sghtmltopdf_image_tag \"logo.png\", inline: true`, "
 "`sghtmltopdf_stylesheet_link_tag`, and so on)"
 
-#: src/usage/ruby_rails.md:361
+#: src/usage/ruby_rails.md:388
 msgid ""
 "認証とTLSはありません。ポートをホストへ公開せず、内部ネットワークだけに置いて"
 "ください"
@@ -4631,11 +4752,11 @@ msgstr ""
 "There is no authentication and no TLS. Do not publish the port to the host; "
 "keep it on the internal network only."
 
-#: src/usage/ruby_rails.md:363
+#: src/usage/ruby_rails.md:390
 msgid "チャンクごとに受け取る"
 msgstr "Receiving the PDF in chunks"
 
-#: src/usage/ruby_rails.md:365
+#: src/usage/ruby_rails.md:392
 msgid ""
 "ブロックを渡すと、PDF全体を組み立ててから返す代わりにチャンクごとにブロックが"
 "呼ばれます(返り値は`nil`)。 Rackの`response.stream`へ流したり、S3のマルチパー"
@@ -4645,7 +4766,7 @@ msgstr ""
 "assembled and returned; the return value is `nil`. This is the hook for "
 "writing into Rack's `response.stream` or feeding an S3 multipart upload."
 
-#: src/usage/ruby_rails.md:372
+#: src/usage/ruby_rails.md:399
 msgid ""
 "ローカル変換でもサーバ委譲でも、PDF全体が組み上がるのを待たずに書き出せま"
 "す。 ローカルは確定したページから順に、サーバはその`?stream=1`(chunked "
@@ -4656,7 +4777,7 @@ msgstr ""
 "is finalised; with a server, its `?stream=1` response, sent with chunked "
 "transfer encoding, is passed straight through."
 
-#: src/usage/ruby_rails.md:375
+#: src/usage/ruby_rails.md:402
 msgid ""
 "ただし逐次になるのはPDFの書き出しだけで、HTMLのパースとレイアウトは文書全体に"
 "対して先に行います。 そのため最初のチャンクが届くのは変換の終盤で、ピークメモ"
@@ -4669,7 +4790,7 @@ msgstr ""
 "block. To have pages finalised while the HTML is still being read, combine "
 "this with [streaming mode](#when-you-need-to-keep-memory-down)."
 
-#: src/usage/ruby_rails.md:379
+#: src/usage/ruby_rails.md:406
 msgid ""
 "1回に渡すバイト数の目安は`chunk_size:`で変えられます(既定64KiB、ローカル変換"
 "のみ)。 小さくすると細かく届きますが、そのたびにGVLを取り直すのでレンダリング"
@@ -4680,11 +4801,11 @@ msgstr ""
 "more finely, but the GVL has to be reacquired each time, which slows "
 "rendering down."
 
-#: src/usage/ruby_rails.md:386
+#: src/usage/ruby_rails.md:413
 msgid "`Thread#kill`とタイムアウトが効く"
 msgstr "`Thread#kill` and timeouts work"
 
-#: src/usage/ruby_rails.md:388
+#: src/usage/ruby_rails.md:415
 msgid ""
 "ブロックの呼び出しはRubyのメソッド呼び出しなので、その時点で保留中の割り込み"
 "が処理されます。 ブロック付きで呼んでいる限り、`Thread#kill`や"
@@ -4694,11 +4815,11 @@ msgstr ""
 "is handled at that point. As long as you pass a block, `Thread#kill`, "
 "`Timeout.timeout`, and `Rack::Timeout` all take effect at chunk boundaries."
 
-#: src/usage/ruby_rails.md:393
+#: src/usage/ruby_rails.md:420
 msgid "# 10秒で中断できる\n"
 msgstr "# can be interrupted after 10 seconds\n"
 
-#: src/usage/ruby_rails.md:397
+#: src/usage/ruby_rails.md:424
 msgid ""
 "ブロックを渡さない`render`/`render_to_file`は変換の間まったくRubyへ戻らないた"
 "め、途中で止められません。 長い変換に上限をかけたい場合はブロック付きで呼んで"
@@ -4708,11 +4829,11 @@ msgstr ""
 "the conversion and therefore cannot be stopped part way. To put a limit on a "
 "long conversion, call them with a block."
 
-#: src/usage/ruby_rails.md:400
+#: src/usage/ruby_rails.md:427
 msgid "Railsで逐次返却する"
 msgstr "Streaming the response from Rails"
 
-#: src/usage/ruby_rails.md:402
+#: src/usage/ruby_rails.md:429
 msgid ""
 "`render pdf:`のレンダラは、組み上がったPDFを`send_data`で一括返却します。 確"
 "定したページから順に返したい場合は`ActionController::Live`と組み合わせます。"
@@ -4721,15 +4842,15 @@ msgstr ""
 "`send_data`. To send pages as they are finalised, combine it with "
 "`ActionController::Live`."
 
-#: src/usage/ruby_rails.md:410
+#: src/usage/ruby_rails.md:437
 msgid "\"Content-Type\""
 msgstr "\"Content-Type\""
 
-#: src/usage/ruby_rails.md:410 src/usage/ruby_rails.md:429
+#: src/usage/ruby_rails.md:437 src/usage/ruby_rails.md:456
 msgid "\"application/pdf\""
 msgstr "\"application/pdf\""
 
-#: src/usage/ruby_rails.md:419
+#: src/usage/ruby_rails.md:446
 msgid ""
 "途中まで書き出したあとに失敗すると、クライアントには壊れたPDFが届きます(ヘッ"
 "ダは既に送信済みなのでステータスを変えられません)。 サーバモードの`?stream=1`"
@@ -4739,11 +4860,11 @@ msgstr ""
 "broken PDF, because the headers have already gone out and the status can no "
 "longer be changed. This is the same property as `?stream=1` in server mode."
 
-#: src/usage/ruby_rails.md:422
+#: src/usage/ruby_rails.md:449
 msgid "S3へ直接上げる"
 msgstr "Uploading straight to S3"
 
-#: src/usage/ruby_rails.md:424
+#: src/usage/ruby_rails.md:451
 msgid ""
 "gemはS3向けの実装を持ちません(依存を増やさず、書き方も短いためです)。 マルチ"
 "パートアップロードは最後のパート以外は5MB以上という制約があるので、溜めてから"
@@ -4753,20 +4874,20 @@ msgstr ""
 "the code is short anyway. A multipart upload requires every part except the "
 "last to be at least 5MB, so buffer before sending."
 
-#: src/usage/ruby_rails.md:430
+#: src/usage/ruby_rails.md:457
 msgid "\"\""
 msgstr "\"\""
 
-#: src/usage/ruby_rails.md:453
+#: src/usage/ruby_rails.md:480
 msgid "小さいPDFなら`put_object(body: Sghtmltopdf.render(html))`で十分です。"
 msgstr ""
 "For a small PDF, `put_object(body: Sghtmltopdf.render(html))` is enough."
 
-#: src/usage/ruby_rails.md:455
+#: src/usage/ruby_rails.md:482
 msgid "メモリを抑えたいとき"
 msgstr "When you need to keep memory down"
 
-#: src/usage/ruby_rails.md:457
+#: src/usage/ruby_rails.md:484
 msgid ""
 "数万要素規模のHTMLでは、エンジンの[ストリーミングモード](./cli/streaming.md)"
 "を使うとメモリが大きく減ります(実測: 60,000要素で 228MB → 28MB。[メモリと処理"
@@ -4777,7 +4898,7 @@ msgstr ""
 "goes from 228MB to 28MB. See [Memory and processing time](./cli/"
 "streaming.md#memory-and-processing-time)."
 
-#: src/usage/ruby_rails.md:463
+#: src/usage/ruby_rails.md:490
 msgid ""
 "その代わり、`<body>`より後の`<style>`などが使えません。 `toc`・"
 "`counter(pages)`・`[topage]`は、総ページ数が確定してから目次と装飾を描画する"
@@ -8422,8 +8543,8 @@ msgid ""
 "インラインの`<svg>`要素も描画できます([後述](#インラインsvg))。"
 msgstr ""
 "It works from both `<img src>` and `background-image: url()`. An inline "
-"`<svg>` element written directly in the HTML can be drawn too ([see below](#"
-"インラインsvg))."
+"`<svg>` element written directly in the HTML can be drawn too ([see below]"
+"(#inline-svg))."
 
 #: src/supports/images.md:22
 msgid "\"logo.svg\""
@@ -8432,10 +8553,6 @@ msgstr "\"logo.svg\""
 #: src/supports/images.md:22 src/supports/images.md:165
 msgid "\"120\""
 msgstr "\"120\""
-
-#: src/supports/images.md:23 src/supports/images.md:112
-msgid "\""
-msgstr "\""
 
 #: src/supports/images.md:23
 msgid "pattern.svg"
@@ -8733,8 +8850,8 @@ msgid ""
 "`<text>`は[SVG内のテキストとフォント](#svg内のテキストとフォント)と同じ扱い"
 "で、 `svg-text` featureが必要です。"
 msgstr ""
-"`<text>` is handled as described in [Text and fonts inside SVG](#svg内のテキ"
-"ストとフォント), and needs the `svg-text` feature."
+"`<text>` is handled as described in [Text and fonts inside SVG](#text-and-"
+"fonts-inside-an-svg), and needs the `svg-text` feature."
 
 #: src/supports/images.md:137
 msgid ""
@@ -9405,10 +9522,10 @@ msgid ""
 "でクリップされる部分は後続ページへ流れません。"
 msgstr ""
 "When the content of a box with a `height` is taller than the box and reaches "
-"past the bottom of the page, the overflow flows onto the following pages. The "
-"background and borders end at the declared height (those of a grid container "
-"itself extend to the rows that overflow it). What `overflow: hidden` and the "
-"like clip does not flow onto the following pages."
+"past the bottom of the page, the overflow flows onto the following pages. "
+"The background and borders end at the declared height (those of a grid "
+"container itself extend to the rows that overflow it). What `overflow: "
+"hidden` and the like clip does not flow onto the following pages."
 
 #: src/supports/pagination.md:115
 msgid ""
@@ -10489,10 +10606,10 @@ msgstr ""
 "Nothing is shrunk by default. `--enable-smart-shrinking` shrinks as "
 "wkhtmltopdf does, laying the page out 1.25 to 2 times wider. With both "
 "options, the last one wins. As in wkhtmltopdf, the cover, the table of "
-"contents, `--header-html` and `--footer-html` are each shrunk on their "
-"own. `@page` margin boxes, which `--header-center` and the like are drawn "
-"in, and the rules of `--header-line` and `--footer-line` are not shrunk. It "
-"cannot be combined with `--streaming`"
+"contents, `--header-html` and `--footer-html` are each shrunk on their own. "
+"`@page` margin boxes, which `--header-center` and the like are drawn in, and "
+"the rules of `--header-line` and `--footer-line` are not shrunk. It cannot "
+"be combined with `--streaming`"
 
 #: src/migration/wkhtmltopdf-options.md:108
 msgid "`--ssl-crt-path` / `--ssl-key-password` / `--ssl-key-path`"
@@ -11470,8 +11587,7 @@ msgstr ""
 "`data:` URI), and from an inline `<svg>` element written directly in the "
 "HTML. Referencing a different `<svg>` in the page from an inline SVG with "
 "`<use href=\"#id\">`, and setting `fill` and `stroke` on the SVG from the "
-"page CSS, are not supported (see [Images](../supports/images.md#インライン"
-"svg))"
+"page CSS, are not supported (see [Images](../supports/images.md#inline-svg))"
 
 #: src/appendix/limitations.md:41
 msgid ""
@@ -11641,6 +11757,9 @@ msgstr ""
 "Embedding a JavaScript engine remains something to consider if the need "
 "arises. Items above that are not deliberate non-goals, such as PDF outlines, "
 "may well be supported later."
+
+#~ msgid "`show_as_html`(PDFにせずHTMLを返す)"
+#~ msgstr "`show_as_html`, which returns the HTML instead of a PDF"
 
 #~ msgid "余白に入りきらない分はクリップされます(マージンは自動で広がりません)"
 #~ msgstr ""
