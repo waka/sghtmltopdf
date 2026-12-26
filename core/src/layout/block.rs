@@ -71,14 +71,100 @@ pub struct FragmentationHints {
     /// Whether the box clips its content (`overflow` other than `visible`). What overflows it
     /// is never seen, so pagination does not count it.
     pub clips: bool,
+    /// What pagination has to know and to tell about a split box, packed in one byte.
+    split: SplitFlags,
+}
+
+// Every box carries the hints, and with two bytes more a [`LaidOutBox`] grows by eight.
+const _: () = assert!(size_of::<FragmentationHints>() <= 10);
+
+/// The flags behind the accessors of [`FragmentationHints`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SplitFlags(u8);
+
+impl SplitFlags {
+    const CONTENT_OVERFLOWS: u8 = 1;
+    const DRAWN_AS_UNIT: u8 = 1 << 1;
+    const UNIT_BOX: u8 = 1 << 2;
+    const UNIT_CONTENT_ONLY: u8 = 1 << 3;
+
+    fn has(self, flag: u8) -> bool {
+        self.0 & flag != 0
+    }
+
+    fn set(&mut self, flag: u8, on: bool) {
+        if on {
+            self.0 |= flag;
+        } else {
+            self.0 &= !flag;
+        }
+    }
+}
+
+impl FragmentationHints {
     /// Set by pagination on a decoration fragment of a box whose content overflows it: the
     /// content may go on after the last fragment, so that fragment does not mean that nothing
     /// under the box's node is needed any more.
-    pub content_overflows: bool,
+    pub fn content_overflows(&self) -> bool {
+        self.split.has(SplitFlags::CONTENT_OVERFLOWS)
+    }
+
+    pub(super) fn set_content_overflows(&mut self, on: bool) {
+        self.split.set(SplitFlags::CONTENT_OVERFLOWS, on);
+    }
+
+    /// Whether the element's `opacity` or `transform` applies to its content too. A box split
+    /// across pages then keeps what it holds on each page inside its fragment there.
+    pub(super) fn drawn_as_unit(&self) -> bool {
+        self.split.has(SplitFlags::DRAWN_AS_UNIT)
+    }
+
+    pub(super) fn set_drawn_as_unit(&mut self, on: bool) {
+        self.split.set(SplitFlags::DRAWN_AS_UNIT, on);
+    }
+
+    /// Set by pagination on a fragment that holds its content because of
+    /// [`Self::drawn_as_unit`].
+    pub fn unit_fragment(&self) -> Option<UnitFragment> {
+        if self.split.has(SplitFlags::UNIT_BOX) {
+            Some(UnitFragment::Box)
+        } else if self.split.has(SplitFlags::UNIT_CONTENT_ONLY) {
+            Some(UnitFragment::ContentOnly)
+        } else {
+            None
+        }
+    }
+
+    /// The hints of a fragment that is `unit`. A fragment is not split again, so the others are
+    /// left at their default.
+    pub(super) fn for_unit_fragment(unit: UnitFragment) -> Self {
+        let mut hints = Self::default();
+        let flag = match unit {
+            UnitFragment::Box => SplitFlags::UNIT_BOX,
+            UnitFragment::ContentOnly => SplitFlags::UNIT_CONTENT_ONLY,
+        };
+        hints.split.set(flag, true);
+        hints
+    }
+}
+
+/// What a fragment of a split box with `opacity` or `transform` stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitFragment {
+    /// The part of the box on the page, with its content there.
+    Box,
+    /// Content on a page the box itself does not reach (what overflows it, or its float). The
+    /// box paints no background, border or outline there.
+    ContentOnly,
 }
 
 impl From<&ComputedStyle> for FragmentationHints {
     fn from(style: &ComputedStyle) -> Self {
+        let mut split = SplitFlags(0);
+        split.set(
+            SplitFlags::DRAWN_AS_UNIT,
+            style.opacity < 1.0 || !style.transform.is_empty(),
+        );
         Self {
             break_before: style.break_before,
             break_after: style.break_after,
@@ -87,7 +173,7 @@ impl From<&ComputedStyle> for FragmentationHints {
             widows: style.widows.try_into().unwrap_or(u16::MAX),
             bookmarked: style.bookmark_level.is_some(),
             clips: style.overflow.clips(),
-            content_overflows: false,
+            split,
         }
     }
 }

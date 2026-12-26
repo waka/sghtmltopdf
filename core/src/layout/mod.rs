@@ -19,7 +19,7 @@ pub(crate) use block::{
 };
 pub use block::{
     layout_document, layout_document_from, CollapsedBoundary, LaidOutBox, LaidOutContent,
-    LaidOutTable, LaidOutTableRow, TableBreak,
+    LaidOutTable, LaidOutTableRow, TableBreak, UnitFragment,
 };
 pub(crate) use box_tree::{
     build_box_for_element, build_box_for_inline_run, build_box_for_table_run, top_level_kind,

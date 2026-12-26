@@ -29,8 +29,8 @@ use crate::style::{ComputedStyle, PageRule};
 
 use super::color_font::{write_color_fonts, FontPlan};
 use super::document::{
-    alpha_gs_resource_name, collect_anchor_positions, collect_image_uses, collect_link_areas,
-    collect_margin_box_usage, collect_opacity_uses, collect_usage, form_resource_name,
+    allocate_opacity_forms, alpha_gs_resource_name, collect_anchor_positions, collect_image_uses,
+    collect_link_areas, collect_margin_box_usage, collect_usage, form_resource_name,
     internal_anchor_target, render_box, render_header_footer_rules, render_margin_boxes,
     render_page_overlay, write_document_info, write_link_annotation, write_resources,
     DestinationScope, LinkArea, LinkSettings, PageOverlay, RefAllocator, RenderTarget, TextFonts,
@@ -555,14 +555,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
 
         // Collect the elements with `opacity < 1` first and allocate their Refs (the same
         // structure as batch mode's `encode_pdf`).
-        let mut opacity_nodes = Vec::new();
-        for b in &page.boxes {
-            collect_opacity_uses(b, styles, &mut opacity_nodes);
-        }
-        let opacity_form_ids: HashMap<NodeId, Ref> = opacity_nodes
-            .iter()
-            .map(|&n| (n, self.alloc.next()))
-            .collect();
+        let opacity_form_ids = allocate_opacity_forms(&page.boxes, styles, &mut self.alloc);
         let mut pending_forms: Vec<(Ref, Vec<u8>)> = Vec::new();
 
         let page_id = self.alloc.next();

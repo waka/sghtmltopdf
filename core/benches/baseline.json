@@ -51,7 +51,7 @@
       "alloc_bytes": 56476724,
       "peak_live_bytes": 24783592,
       "pages": 6,
-      "pdf_bytes": 54838
+      "pdf_bytes": 54859
     },
     {
       "name": "engine/batch/table_basic",
@@ -211,7 +211,7 @@
       "alloc_bytes": 56953085,
       "peak_live_bytes": 24279474,
       "pages": 6,
-      "pdf_bytes": 54837
+      "pdf_bytes": 54862
     },
     {
       "name": "engine/streaming/table_basic",

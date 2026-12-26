@@ -25,6 +25,10 @@
 //! - The top margin, border and padding apply to the first fragment only
 //! - The bottom margin, border and padding apply to the last fragment only
 //! - The left and right borders and padding apply to every fragment
+//!
+//! The children themselves are placed directly on the page, beside that fragment. Only where
+//! the container's `opacity` or `transform` applies to them as well does the fragment hold them
+//! (see [`UnitFragment`]).
 //! - The background colour is painted over each fragment's real content extent
 //!
 //! A subtree that fits on one page without crossing a boundary, and contains no forced
@@ -42,6 +46,7 @@ use crate::pdf::ImageAssetCache;
 use super::block::{
     layout_document, layout_document_positioned, shift_box_x, shift_box_y, shift_box_y_in_place,
     FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTableRow, PositionedBox, PositionedKind,
+    UnitFragment,
 };
 use super::box_tree::TableSection;
 use super::box_tree::{build_box_tree, resolve_images};
@@ -56,7 +61,7 @@ mod streaming;
 mod table;
 
 use flex::{group_flex_items_into_bands, place_flex_band, FlexBand};
-use grid::{grid_row_fit_bottom, place_grid, single_row_overflows};
+use grid::{grid_run_fit_bottom, place_grid, single_row_overflows};
 use overflow::row_fit_bottom;
 pub(crate) use streaming::PositionedLeftovers;
 pub use streaming::StreamingPaginator;
@@ -110,6 +115,9 @@ struct PaginationBuffer {
     /// or the start of the document. Until something is placed on the page, a top margin
     /// meeting its top edge is truncated (see [`truncated_top_margin`]).
     unforced_page_start: bool,
+    /// Whether the first page holds content that is not in `buffer`: that above a table row
+    /// whose cells are paginated on their own (see [`current_page_is_occupied`]).
+    starts_below_content: bool,
 }
 
 impl PaginationBuffer {
@@ -121,6 +129,7 @@ impl PaginationBuffer {
             active: 0,
             flow_entry: vec![0],
             unforced_page_start: false,
+            starts_below_content: false,
         }
     }
 }
@@ -209,6 +218,59 @@ impl<'a> PaginationState<'a> {
         let entry = &mut self.inner.flow_entry[absolute - self.inner.flushed];
         if index < *entry {
             *entry += 1;
+        }
+    }
+
+    /// Take the boxes off every page after the current one: those of floats placed earlier.
+    /// What is put there from now on belongs to the box about to be placed. Returns them by
+    /// page, for [`Self::enclose_unit`] to put back.
+    fn set_aside_later_pages(&mut self) -> Vec<Vec<LaidOutBox>> {
+        let next = self.inner.active + 1 - self.inner.flushed;
+        self.inner.buffer[next..]
+            .iter_mut()
+            .map(|page| std::mem::take(&mut page.boxes))
+            .collect()
+    }
+
+    /// Move everything `container` placed, from the box at `start_index` on page `first_page`
+    /// on, into one fragment per page: the one in `fragments` for that page, or one without
+    /// the box itself where there is none. `set_aside` goes back below them.
+    fn enclose_unit(
+        &mut self,
+        container: &SplitContainer,
+        first_page: usize,
+        start_index: usize,
+        set_aside: Vec<Vec<LaidOutBox>>,
+        mut fragments: HashMap<usize, LaidOutBox>,
+    ) {
+        let last_page = (first_page..self.len())
+            .rev()
+            .find(|&page| !self.get(page).boxes.is_empty());
+        let mut set_aside = set_aside.into_iter();
+        for page in first_page..self.len() {
+            let boxes = &mut self.get_mut(page).boxes;
+            let content = if page == first_page {
+                boxes.split_off(start_index)
+            } else {
+                std::mem::replace(boxes, set_aside.next().unwrap_or_default())
+            };
+            let index = boxes.len();
+            if !content.is_empty() {
+                let mut fragment = match fragments.remove(&page) {
+                    Some(fragment) => LaidOutBox {
+                        content: LaidOutContent::Blocks(content),
+                        ..fragment
+                    },
+                    None => content_only_fragment(container.node, &container.layout, content),
+                };
+                if Some(page) != last_page {
+                    fragment.fragmentation.set_content_overflows(true);
+                }
+                boxes.push(fragment);
+            }
+            if page != first_page {
+                self.inner.flow_entry[page - self.inner.flushed] = index;
+            }
         }
     }
 
@@ -475,7 +537,7 @@ fn collect_completed_subtree_roots_in_box(b: &LaidOutBox, roots: &mut Vec<NodeId
         if matches!(
             b.layout.fragment,
             FragmentPosition::Whole | FragmentPosition::Last
-        ) && !b.fragmentation.content_overflows
+        ) && !b.fragmentation.content_overflows()
         {
             // The caller walks everything under this node recursively, so no recursion into the children is needed.
             roots.push(node);
@@ -787,7 +849,7 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         LaidOutContent::Grid(grid)
             if grid.rows.len() > 1 || single_row_overflows(grid, page_height) =>
         {
-            grid_row_fit_bottom(&grid.rows[0], page_height)
+            grid_run_fit_bottom(&grid.rows, 0, page_height)
         }
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
@@ -969,6 +1031,10 @@ struct SplitContainer {
     bookmarked: bool,
     /// Whether content reaches below the box, whose decoration then ends before the content.
     content_overflows: bool,
+    /// See [`FragmentationHints::clips`].
+    clips: bool,
+    /// See [`FragmentationHints::drawn_as_unit()`].
+    drawn_as_unit: bool,
 }
 
 impl SplitContainer {
@@ -982,12 +1048,54 @@ impl SplitContainer {
             link: b.link.take(),
             bookmarked: b.fragmentation.bookmarked,
             content_overflows: visible_bottom(b) > border_box_bottom(b),
+            clips: b.fragmentation.clips,
+            drawn_as_unit: b.fragmentation.drawn_as_unit(),
         }
+    }
+
+    /// See [`enclose_content`].
+    fn enclose_content(&self, content: Vec<LaidOutBox>) -> Vec<LaidOutBox> {
+        enclose_content(self.drawn_as_unit, self.node, &self.layout, content)
     }
 
     /// The sum of the container's own top margin, border and padding.
     fn top_extra(&self) -> f32 {
         self.layout.margin.top + self.layout.border.top + self.layout.padding.top
+    }
+}
+
+/// `content`, placed on a page the box (`node`, `layout`) itself does not reach, as it goes on
+/// that page: enclosed in a fragment where the box's `opacity` or `transform` applies to it
+/// (`drawn_as_unit`).
+fn enclose_content(
+    drawn_as_unit: bool,
+    node: Option<NodeId>,
+    layout: &Layout,
+    content: Vec<LaidOutBox>,
+) -> Vec<LaidOutBox> {
+    if drawn_as_unit && !content.is_empty() {
+        vec![content_only_fragment(node, layout, content)]
+    } else {
+        content
+    }
+}
+
+/// The fragment of a box on a page only its content reaches (see [`UnitFragment::ContentOnly`]).
+fn content_only_fragment(
+    node: Option<NodeId>,
+    layout: &Layout,
+    content: Vec<LaidOutBox>,
+) -> LaidOutBox {
+    let (top, bottom) = extent_of(&content);
+    LaidOutBox {
+        node,
+        layout: fragment_layout(layout, top, bottom, false, false),
+        fragmentation: FragmentationHints::for_unit_fragment(UnitFragment::ContentOnly),
+        has_visible_decoration: false,
+        is_float: false,
+        content: LaidOutContent::Blocks(content),
+        marker: None,
+        link: None,
     }
 }
 
@@ -1039,11 +1147,18 @@ fn place_split<T>(
     let needs_fragments = needs_decoration
         || container.marker.is_some()
         || container.link.is_some()
-        || container.bookmarked;
+        || container.bookmarked
+        // The fragments carry the box's `opacity` and `transform` to its content.
+        || container.drawn_as_unit;
     if needs_fragments {
         // Record the absolute index of the first page this container touches.
         state.enter_split();
     }
+    let set_aside = if container.drawn_as_unit {
+        state.set_aside_later_pages()
+    } else {
+        Vec::new()
+    };
 
     struct Segment {
         page_index: usize,
@@ -1059,6 +1174,8 @@ fn place_split<T>(
     }
 
     let mut current_page = state.current_index();
+    let first_page = current_page;
+    let first_index = state.get(first_page).boxes.len();
     let mut segments: Vec<Segment> = if needs_fragments {
         vec![Segment {
             page_index: current_page,
@@ -1276,8 +1393,13 @@ fn place_split<T>(
             let is_last = i == valid.len() - 1;
             // An undecorated container only needs the first fragment, the one
             // carrying the marker; the rest would be empty boxes painting
-            // nothing. A link needs them all, for its area on each page.
-            if !needs_decoration && container.link.is_none() && !is_first {
+            // nothing. A link needs them all, for its area on each page, and so does a box
+            // whose fragments hold its content.
+            if !needs_decoration
+                && container.link.is_none()
+                && !container.drawn_as_unit
+                && !is_first
+            {
                 return None;
             }
             let end_index = state.get(seg.page_index).boxes.len();
@@ -1309,18 +1431,23 @@ fn place_split<T>(
             } else {
                 None
             };
+            // A decoration-only fragment is never split again, so the fragmentation hints mean
+            // nothing here (left at their default).
+            let mut fragmentation = if container.drawn_as_unit {
+                FragmentationHints::for_unit_fragment(UnitFragment::Box)
+            } else {
+                FragmentationHints::default()
+            };
+            fragmentation.clips = container.clips;
+            fragmentation.set_content_overflows(container.content_overflows);
             let decoration = LaidOutBox {
                 node: container.node,
                 layout,
-                // A decoration-only fragment is never split again, so the
-                // fragmentation hints mean nothing here (left at their default).
-                fragmentation: FragmentationHints {
-                    content_overflows: container.content_overflows,
-                    ..FragmentationHints::default()
-                },
-                // The box itself holds no children (`Blocks(Vec::new())`) and is
-                // never handed to `place_split` again. A fragment made only to
-                // carry a marker paints neither background nor border.
+                fragmentation,
+                // The box itself holds no children (`Blocks(Vec::new())`, until
+                // `enclose_unit` gives a unit its content) and is never handed to
+                // `place_split` again. A fragment made only to carry a marker paints
+                // neither background nor border.
                 has_visible_decoration: needs_decoration,
                 // A decoration fragment is not itself a float: even when `b` is
                 // one, the fragment travels with the rest of `place_split`'s loop
@@ -1334,12 +1461,20 @@ fn place_split<T>(
         })
         .collect();
 
-    for (page_index, insert_index, decoration) in fragments {
-        state
-            .get_mut(page_index)
-            .boxes
-            .insert(insert_index, decoration);
-        state.shift_flow_entry(page_index, insert_index);
+    if container.drawn_as_unit {
+        let fragments = fragments
+            .into_iter()
+            .map(|(page_index, _, fragment)| (page_index, fragment))
+            .collect();
+        state.enclose_unit(container, first_page, first_index, set_aside, fragments);
+    } else {
+        for (page_index, insert_index, decoration) in fragments {
+            state
+                .get_mut(page_index)
+                .boxes
+                .insert(insert_index, decoration);
+            state.shift_flow_entry(page_index, insert_index);
+        }
     }
 
     // Every decoration fragment of this container is in place, so drop the
@@ -1348,7 +1483,8 @@ fn place_split<T>(
 }
 
 /// Find the vertical union extent, in within-page coordinates, of the descendants really
-/// placed in `boxes` (the smallest top and largest bottom of their margin boxes).
+/// placed in `boxes` (the smallest top and largest bottom of their margin boxes). The content
+/// inside a [`UnitFragment`] counts as well, since it can overflow the fragment.
 fn extent_of(boxes: &[LaidOutBox]) -> (f32, f32) {
     let mut top = f32::INFINITY;
     let mut bottom = f32::NEG_INFINITY;
@@ -1357,6 +1493,15 @@ fn extent_of(boxes: &[LaidOutBox]) -> (f32, f32) {
         let box_bottom = box_top + b.layout.margin_box_height();
         top = top.min(box_top);
         bottom = bottom.max(box_bottom);
+        if let (Some(_), false, LaidOutContent::Blocks(content)) = (
+            b.fragmentation.unit_fragment(),
+            b.fragmentation.clips,
+            &b.content,
+        ) {
+            let (content_top, content_bottom) = extent_of(content);
+            top = top.min(content_top);
+            bottom = bottom.max(content_bottom);
+        }
     }
     (top, bottom)
 }
@@ -1541,6 +1686,13 @@ fn truncated_top_margin(state: &PaginationState<'_>, cursor: f32, margin_top: f3
 /// really a meaningful move (that is, does it avoid discarding the current page while empty)".
 fn current_page_has_content(state: &PaginationState<'_>) -> bool {
     !state.active().boxes.is_empty()
+}
+
+/// [`current_page_has_content`], also counting what is above a table cell paginated on its own:
+/// a break there leaves no page empty, though nothing has been placed in the cell yet.
+fn current_page_is_occupied(state: &PaginationState<'_>) -> bool {
+    current_page_has_content(state)
+        || (state.inner.starts_below_content && state.current_index() == 0)
 }
 
 #[cfg(test)]
