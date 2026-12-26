@@ -128,6 +128,7 @@ impl PdfOutputOptions {
     }
 
     /// The conversion for values written directly in page coordinates (MediaBox, annotation Rects, Dests coordinates).
+    /// With smart shrinking, Rects and Dests take the scale of their document instead.
     pub fn to_pt(&self, px: f32) -> f32 {
         px * self.scale
     }

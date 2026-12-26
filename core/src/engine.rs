@@ -72,7 +72,8 @@ struct Fonts {
 /// What runs across the documents of a PDF, from the first one laid out on.
 struct Pdf<S: Sink> {
     writer: StreamingPdfWriter<S>,
-    /// The first document's setup, which the cover and the table of contents are drawn with.
+    /// The first document's setup, which the table of contents is drawn with under
+    /// `Mode::Streaming`.
     first: Rc<DocumentSetup>,
     /// The number of bookmarked elements so far, so each continues the document order.
     bookmark_count: usize,
@@ -299,8 +300,9 @@ pub struct EngineOptions {
     /// Lay the document out on a wider page and draw it smaller, as wkhtmltopdf's smart
     /// shrinking does (`--enable-smart-shrinking`): at least 1.25 times wider, and as wide as
     /// the content when that is wider, at most twice as wide. The cover, the table of contents
-    /// and the header and footer are drawn at the same scale. Not available in streaming mode,
-    /// which writes pages before the whole document is known.
+    /// and the header and footer HTML are each shrunk on their own. Margin boxes and the header
+    /// and footer lines are not shrunk. Not available in streaming mode, which writes pages
+    /// before the whole document is known.
     pub smart_shrinking: bool,
 }
 
@@ -440,8 +442,10 @@ fn overlay_area(settings: &PageSettings, top: bool) -> (PageSettings, Rect) {
 /// Lay one header/footer HTML out against the margin area and turn it into a [`PageOverlay`].
 ///
 /// Embedded images use the same layout pipeline as body images. Remote resources follow
-/// `overlay_fetcher`; local files are never read.
-fn layout_overlay(
+/// `overlay_fetcher`; local files are never read. With `smart_shrinking` it is shrunk on its
+/// own.
+#[allow(clippy::too_many_arguments)]
+fn layout_overlay<E>(
     html: &str,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -449,39 +453,49 @@ fn layout_overlay(
     fetcher: &ImageFetcher,
     cache: &DocumentImageCache,
     image_cache: Option<&ImageAssetCache>,
-) -> Option<PageOverlay> {
-    let (area_settings, clip) = overlay_area(settings, top);
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<Option<PageOverlay>, EngineError<E>> {
+    let (area_settings, _) = overlay_area(settings, top);
     if area_settings.content_height() <= 0.0 || area_settings.content_width() <= 0.0 {
-        return None;
+        return Ok(None);
     }
 
     let mut dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
     let author = extract_author_stylesheet(&dom, fetcher, cache);
     let styles = compute_styles(&dom, &ua, &author);
-    let (pages, background_images) = if let Some(images) = image_cache {
-        (
-            paginate_document_with_absolutes(&mut dom, &styles, fonts, &area_settings, images),
-            resolve_background_images(&styles, images),
-        )
+    let (pages, factor) = paginate_shrunk(
+        &mut dom,
+        &styles,
+        &area_settings,
+        smart_shrinking,
+        deadline,
+        |dom, settings| match image_cache {
+            Some(images) => paginate_document_with_absolutes(dom, &styles, fonts, settings, images),
+            None => paginate_document(dom, &styles, fonts, settings),
+        },
+    )?;
+    let background_images = if let Some(images) = image_cache {
+        resolve_background_images(&styles, images)
     } else {
-        (
-            paginate_document(&dom, &styles, fonts, &area_settings),
-            HashMap::new(),
-        )
+        HashMap::new()
     };
-    let boxes = pages.into_iter().next().map(|page| page.boxes)?;
+    let (area_settings, clip) = overlay_area(&scaled_page_settings(settings, factor), top);
+    let Some(boxes) = pages.into_iter().next().map(|page| page.boxes) else {
+        return Ok(None);
+    };
     if boxes.is_empty() {
-        return None;
+        return Ok(None);
     }
 
-    Some(PageOverlay {
+    Ok(Some(PageOverlay {
         boxes,
         styles,
         background_images,
         settings: area_settings,
         clip,
-    })
+    }))
 }
 
 /// The fetcher for the header/footer HTML. `data:` URIs are always allowed, remote URLs
@@ -541,9 +555,10 @@ impl OverlayCache {
     }
 }
 
-/// Build the header/footer overlays to composite onto this page.
+/// Build the header/footer overlays to composite onto this page, whose `settings` are those
+/// before smart shrinking.
 #[allow(clippy::too_many_arguments)]
-fn build_page_overlays(
+fn build_page_overlays<E>(
     html: &HeaderFooterHtml,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -552,7 +567,9 @@ fn build_page_overlays(
     allow_remote_assets: bool,
     cached: &mut OverlayCache,
     load_images: bool,
-) -> Vec<PageOverlay> {
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<Vec<PageOverlay>, EngineError<E>> {
     // The header and footer draw with the fonts of the page's document, so what was made
     // with those of another is not used again.
     let view = fonts.view();
@@ -568,7 +585,7 @@ fn build_page_overlays(
     if !html.depends_on_page() {
         if let Some((laid_out_for, overlays)) = cached.pages.as_ref() {
             if laid_out_for == settings {
-                return overlays.clone();
+                return Ok(overlays.clone());
             }
         }
     }
@@ -596,14 +613,16 @@ fn build_page_overlays(
             fetcher,
             &cached.stylesheets,
             images.as_deref(),
-        ) {
+            smart_shrinking,
+            deadline,
+        )? {
             overlays.push(overlay);
         }
     }
     if !html.depends_on_page() {
         cached.pages = Some((*settings, overlays.clone()));
     }
-    overlays
+    Ok(overlays)
 }
 
 /// The function building the table-of-contents HTML from the list of headings.
@@ -964,25 +983,39 @@ fn collect_bookmarks(
     bookmarks
 }
 
+/// The laid-out pages of a cover or TOC, their style map and the factor of [`paginate_shrunk`].
+/// Each is an independent document, so drawing it needs its own style map.
+type StandalonePages = (
+    Vec<crate::layout::Page>,
+    HashMap<NodeId, Rc<ComputedStyle>>,
+    f32,
+);
+
 /// Lay out an independent HTML document (a cover or TOC) into a list of pages, with the style
 /// map that drawing them needs.
 /// It fetches no remote resources and reads no local files.
-fn render_standalone_document(
+fn render_standalone_document<E>(
     html: &str,
     fonts: &FontCollection,
     settings: &PageSettings,
-) -> (Vec<crate::layout::Page>, HashMap<NodeId, Rc<ComputedStyle>>) {
-    let dom = crate::html::parse(html.as_bytes());
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<StandalonePages, EngineError<E>> {
+    let mut dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
     let author =
         extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
     let styles = compute_styles(&dom, &ua, &author);
-    (paginate_document(&dom, &styles, fonts, settings), styles)
+    let (pages, factor) = paginate_shrunk(
+        &mut dom,
+        &styles,
+        settings,
+        smart_shrinking,
+        deadline,
+        |dom, settings| paginate_document(dom, &styles, fonts, settings),
+    )?;
+    Ok((pages, styles, factor))
 }
-
-/// The table of contents' own laid-out pages and style map. The TOC is an independent
-/// document, so drawing it needs its own style map.
-type TocPages = (Vec<crate::layout::Page>, HashMap<NodeId, Rc<ComputedStyle>>);
 
 /// Rebuild the table of contents' pages until the page count converges.
 fn build_toc_pages<E>(
@@ -991,11 +1024,13 @@ fn build_toc_pages<E>(
     page_offset: usize,
     fonts: &FontCollection,
     settings: &PageSettings,
-) -> Result<TocPages, EngineError<E>> {
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<StandalonePages, EngineError<E>> {
     const MAX_ROUNDS: usize = 3;
 
     let mut toc_page_count = 1;
-    let mut result: TocPages = (Vec::new(), HashMap::new());
+    let mut result: StandalonePages = (Vec::new(), HashMap::new(), 1.0);
 
     for round in 0..MAX_ROUNDS {
         let numbering = PageNumberPlan::new(0, toc_page_count, 0, page_offset)?;
@@ -1010,16 +1045,23 @@ fn build_toc_pages<E>(
             .collect::<Result<_, EngineError<E>>>()?;
         let html = (toc.build_html)(&numbered);
 
-        let dom = crate::html::parse(html.as_bytes());
+        let mut dom = crate::html::parse(html.as_bytes());
         let ua = user_agent_stylesheet();
         let author =
             extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
         let styles = compute_styles(&dom, &ua, &author);
-        let pages = paginate_document(&dom, &styles, fonts, settings);
+        let (pages, factor) = paginate_shrunk(
+            &mut dom,
+            &styles,
+            settings,
+            smart_shrinking,
+            deadline,
+            |dom, settings| paginate_document(dom, &styles, fonts, settings),
+        )?;
 
         let converged = pages.len() == toc_page_count;
         toc_page_count = pages.len().max(1);
-        result = (pages, styles);
+        result = (pages, styles, factor);
         if converged {
             return Ok(result);
         }
@@ -1408,7 +1450,7 @@ impl<S: Sink> Engine<S> {
     /// document's is matched by its page number, as in a PDF of one document, so with
     /// `page_offset` set it has no `:first` page.
     ///
-    /// A second document is refused with a table of contents or smart shrinking.
+    /// A second document is refused with a table of contents.
     ///
     /// Call it before feeding the first document too, to give that one its options. An error
     /// leaves the engine unusable, and fails the whole PDF.
@@ -1418,15 +1460,6 @@ impl<S: Sink> Engine<S> {
         document: DocumentOptions,
     ) -> Result<(), EngineError<S::Error>> {
         if self.document_open {
-            // Smart shrinking draws the pages of a document at a scale of its own, and a PDF
-            // has one scale.
-            if self.options.smart_shrinking {
-                return Err(EngineError::UnsupportedWithSeveralDocuments(
-                    "smart shrinking cannot be used with several documents in one PDF\n  \
-                     (it draws the pages of each document at a scale of its own, and a PDF has one).\n  \
-                     To use it, give one document",
-                ));
-            }
             if self.options.toc.enabled {
                 return Err(EngineError::UnsupportedWithSeveralDocuments(
                     "a table of contents over several documents is not implemented yet (#173).\n  \
@@ -1567,7 +1600,7 @@ impl<S: Sink> Engine<S> {
             &author.page_rules,
             &root_properties,
         );
-        let mut page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
+        let page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
 
         let Fonts {
             system: system_fonts,
@@ -1625,49 +1658,19 @@ impl<S: Sink> Engine<S> {
         // them in order. Duplicating `fixed` onto every page and resolving an `absolute`'s
         // ancestor page both require every page to be settled, so this is used rather than
         // `paginate_document_streaming` (which frees incrementally).
-        check_deadline(options.deadline)?;
-
-        // Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always
-        // on a page at least 1.25 times wider, drawn smaller to keep the paper size, then once
-        // more on a page as wide as its content when that is wider, at most twice as wide in
-        // all, whatever `--zoom` or `--dpi`. Content that is still wider, such as a box wider
-        // than the page area, is cut: measuring again would shrink it on every pass.
-        // What the PDF's scale is multiplied by, for pages drawn smaller. A PDF has one scale,
-        // so only the first document can be shrunk (see `begin_document`).
-        let mut smart_shrinking_scale = 1.0_f32;
-        if options.smart_shrinking {
-            page_settings = scaled_page_settings(&page_settings, SMART_SHRINKING_MIN_FACTOR);
-            smart_shrinking_scale /= SMART_SHRINKING_MIN_FACTOR;
-        }
+        //
         // For the cover and TOC, the body's pages are settled before the writer is created,
         // because the `id`s assigned automatically to headings have to be given to the writer.
-        let mut pages = paginate_document_with_absolutes(
+        let (pages, factor) = paginate_shrunk(
             &mut dom,
             &styles,
-            fonts,
             &page_settings,
-            &image_cache,
-        );
-        if options.smart_shrinking {
-            let overflow = (content_right_edge(&dom, &pages, &styles)
-                / page_settings.content_width())
-            .min(SMART_SHRINKING_MAX_FACTOR / SMART_SHRINKING_MIN_FACTOR);
-            if overflow > 1.0 {
-                check_deadline(options.deadline)?;
-                page_settings = scaled_page_settings(&page_settings, overflow);
-                smart_shrinking_scale /= overflow;
-                // The first layout's pages are let go of before the second one is made, so the
-                // two are never held at once.
-                drop(pages);
-                pages = paginate_document_with_absolutes(
-                    &mut dom,
-                    &styles,
-                    fonts,
-                    &page_settings,
-                    &image_cache,
-                );
-            }
-        }
+            options.smart_shrinking,
+            options.deadline,
+            |dom, settings| {
+                paginate_document_with_absolutes(dom, &styles, fonts, settings, &image_cache)
+            },
+        )?;
 
         // Collecting the headings for the table of contents. A heading with no `id` is given
         // an automatic `id`, which is added to `anchor_ids`.
@@ -1685,34 +1688,48 @@ impl<S: Sink> Engine<S> {
             Vec::new()
         };
 
-        // What this document's own `@page` rules, `<base href>` and fonts say. The cover and
-        // the TOC are written with the first document's.
-        let document = Rc::new(DocumentSetup {
-            settings: page_settings,
-            page_rules: page_rules.clone(),
-            base_href: base_href.clone(),
-            fonts: fonts.view(),
-        });
+        // What this document's own `@page` rules, `<base href>` and fonts say, for pages made
+        // `factor` times larger. The cover and the TOC are written with the first document's,
+        // each with a factor of its own.
+        let setup = |factor: f32| {
+            Rc::new(DocumentSetup {
+                settings: scaled_page_settings(&page_settings, factor),
+                unshrunk: page_settings,
+                scale: options.output.scale / factor,
+                page_rules: page_rules.clone(),
+                base_href: base_href.clone(),
+                fonts: fonts.view(),
+            })
+        };
+        let document = setup(factor);
 
         // The cover page is assembled first, as an independent document.
         let first_document = self.pdf.is_none();
-        let (cover_pages, cover_styles) = match &options.cover_html {
-            Some(html) if first_document => render_standalone_document(html, fonts, &page_settings),
-            _ => (Vec::new(), HashMap::new()),
+        let (cover_pages, cover_styles, cover_factor) = match &options.cover_html {
+            Some(html) if first_document => render_standalone_document(
+                html,
+                fonts,
+                &page_settings,
+                options.smart_shrinking,
+                options.deadline,
+            )?,
+            _ => (Vec::new(), HashMap::new(), 1.0),
         };
 
         // The table of contents shifts the body's page numbers by its own page count, so it
         // is rebuilt up to three times until the page count converges.
-        let (toc_pages, toc_styles) = if options.toc.enabled {
+        let (toc_pages, toc_styles, toc_factor) = if options.toc.enabled {
             build_toc_pages(
                 &headings,
                 &options.toc,
                 options.page_offset,
                 fonts,
                 &page_settings,
+                options.smart_shrinking,
+                options.deadline,
             )?
         } else {
-            (Vec::new(), HashMap::new())
+            (Vec::new(), HashMap::new(), 1.0)
         };
 
         let pages_before = self
@@ -1739,7 +1756,6 @@ impl<S: Sink> Engine<S> {
         // The tag roles of the first document are given to the writer as it is made.
         let tag_roles = if first_document {
             let mut output = options.output.clone();
-            output.scale *= smart_shrinking_scale;
             output
                 .metadata
                 .fill_title_from_document(find_document_title(&dom));
@@ -1754,11 +1770,11 @@ impl<S: Sink> Engine<S> {
                 fonts,
                 page_settings,
                 sink,
-                page_rules,
+                page_rules.clone(),
                 LinkSettings {
                     // Each document brings its own anchors (`begin_document`, below).
                     anchor_names: HashMap::new(),
-                    base_href,
+                    base_href: base_href.clone(),
                     external: options.content.external_links,
                     internal: options.content.internal_links,
                     keep_relative: options.content.keep_relative_links,
@@ -1780,7 +1796,7 @@ impl<S: Sink> Engine<S> {
             // document's destinations.
             writer.begin_document(
                 DestinationScope::FIRST,
-                Rc::clone(&document),
+                setup(cover_factor),
                 HashMap::new(),
                 None,
             );
@@ -1793,6 +1809,12 @@ impl<S: Sink> Engine<S> {
                     .map_err(EngineError::Io)?;
             }
 
+            writer.begin_document(
+                DestinationScope::FIRST,
+                setup(toc_factor),
+                HashMap::new(),
+                None,
+            );
             for (index, page) in toc_pages.iter().enumerate() {
                 writer.set_next_page_role(PageRole::Toc);
                 writer.set_next_page_number(Some(numbering.displayed_toc_page(index)?));
@@ -1831,7 +1853,9 @@ impl<S: Sink> Engine<S> {
                     options.allow_remote_assets,
                     &mut self.overlay_cache,
                     options.content.load_images,
-                );
+                    options.smart_shrinking,
+                    options.deadline,
+                )?;
                 if options.content.abort_on_media_error {
                     if let Some(err) = self.overlay_cache.had_errors() {
                         return Err(EngineError::MediaLoad(err));
@@ -1878,12 +1902,14 @@ impl<S: Sink> Engine<S> {
         if self.options.mode == Mode::Streaming && self.options.toc.enabled {
             check_deadline(self.options.deadline)?;
             fonts.use_view(&pdf.first.fonts);
-            let (toc_pages, toc_styles) = build_toc_pages(
+            let (toc_pages, toc_styles, _) = build_toc_pages(
                 &pdf.headings,
                 &self.options.toc,
                 self.options.page_offset,
                 fonts,
                 &pdf.first.settings,
+                false,
+                self.options.deadline,
             )?;
             let numbering = PageNumberPlan::new(
                 0,
@@ -1939,7 +1965,9 @@ impl<S: Sink> Engine<S> {
                     options.allow_remote_assets,
                     overlay_cache,
                     options.content.load_images,
-                );
+                    options.smart_shrinking,
+                    options.deadline,
+                )?;
                 if options.content.abort_on_media_error {
                     if let Some(err) = overlay_cache.had_errors() {
                         return Err(EngineError::MediaLoad(err));
@@ -1957,6 +1985,47 @@ const SMART_SHRINKING_MIN_FACTOR: f32 = 1.25;
 /// The greatest factor by which smart shrinking widens the page: WebKit's maximum shrink factor
 /// for printing.
 const SMART_SHRINKING_MAX_FACTOR: f32 = 2.0;
+/// The tolerance (px) used when deciding whether the content is wider than the page area, so that
+/// a rounding error does not cost a second layout.
+const SMART_SHRINKING_EPSILON: f32 = 0.01;
+
+/// Lay `dom` out on pages with `paginate`, and return them with the factor the page and its
+/// margins were made larger by: 1 without `smart_shrinking`. `deadline` is checked before each
+/// layout.
+///
+/// Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always on a
+/// page at least 1.25 times wider, drawn smaller to keep the paper size, then once more on a
+/// page as wide as its content when that is wider, at most twice as wide in all, whatever
+/// `--zoom` or `--dpi`. Content that is still wider, such as a box wider than the page area, is
+/// cut: measuring again would shrink it on every pass.
+fn paginate_shrunk<E>(
+    dom: &mut Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    settings: &PageSettings,
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+    paginate: impl Fn(&mut Dom, &PageSettings) -> Vec<Page>,
+) -> Result<(Vec<Page>, f32), EngineError<E>> {
+    check_deadline(deadline)?;
+    if !smart_shrinking {
+        return Ok((paginate(dom, settings), 1.0));
+    }
+    let factor = SMART_SHRINKING_MIN_FACTOR;
+    let larger = scaled_page_settings(settings, factor);
+    let pages = paginate(dom, &larger);
+    let right_edge = content_right_edge(dom, &pages, styles);
+    let overflow = right_edge / larger.content_width();
+    if overflow <= 1.0 || right_edge <= larger.content_width() + SMART_SHRINKING_EPSILON {
+        return Ok((pages, factor));
+    }
+    // The first layout's pages are let go of before the second one is made, so the two are
+    // never held at once.
+    drop(pages);
+    check_deadline(deadline)?;
+    let factor = (factor * overflow).min(SMART_SHRINKING_MAX_FACTOR);
+    let pages = paginate(dom, &scaled_page_settings(settings, factor));
+    Ok((pages, factor))
+}
 
 /// The right edge of the laid-out content furthest to the right on any page, relative to the
 /// left edge of the page area: boxes, table cells, grid and flex items, the inline-blocks and
@@ -2518,8 +2587,19 @@ mod tests {
 
         let mut cached = OverlayCache::default();
         let mut header_for = |settings: &PageSettings| {
-            let overlays =
-                build_page_overlays(&html, &fonts, settings, 1, None, false, &mut cached, false);
+            let overlays = build_page_overlays::<std::io::Error>(
+                &html,
+                &fonts,
+                settings,
+                1,
+                None,
+                false,
+                &mut cached,
+                false,
+                false,
+                None,
+            )
+            .unwrap();
             let clip = overlays[0].clip;
             (clip.x, clip.width, clip.height)
         };
@@ -3352,6 +3432,48 @@ mod tests {
         assert!(
             matches!(result, Err(EngineError::TimedOut)),
             "an expired deadline returns TimedOut in streaming too: {result:?}"
+        );
+    }
+
+    /// The cover and the header must be abandoned the same way.
+    #[test]
+    fn a_passed_deadline_stops_the_layout_of_the_cover_and_of_the_header() {
+        let fonts = FontCollection::new(vec![
+            Font::load(DEJAVU_PATH).expect("should load bundled test font")
+        ]);
+        let settings = PageSettings::default();
+        let deadline = Some(std::time::Instant::now());
+        let cover = render_standalone_document::<std::io::Error>(
+            "<p>cover</p>",
+            &fonts,
+            &settings,
+            true,
+            deadline,
+        );
+        assert!(
+            matches!(cover, Err(EngineError::TimedOut)),
+            "an expired deadline returns TimedOut for the cover too"
+        );
+
+        let html = HeaderFooterHtml {
+            header: Some("<p>head</p>".to_string()),
+            ..HeaderFooterHtml::default()
+        };
+        let header = build_page_overlays::<std::io::Error>(
+            &html,
+            &fonts,
+            &settings,
+            1,
+            None,
+            false,
+            &mut OverlayCache::default(),
+            false,
+            true,
+            deadline,
+        );
+        assert!(
+            matches!(header, Err(EngineError::TimedOut)),
+            "an expired deadline returns TimedOut for the header too"
         );
     }
 

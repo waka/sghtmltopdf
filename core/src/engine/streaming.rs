@@ -410,6 +410,9 @@ impl<S: Sink> Engine<S> {
 
         let document = Rc::new(DocumentSetup {
             settings: page_settings,
+            // Smart shrinking is refused in streaming mode above.
+            unshrunk: page_settings,
+            scale: self.options.output.scale,
             page_rules: page_rules.clone(),
             base_href: base_href.clone(),
             fonts: fonts.view(),
@@ -458,7 +461,13 @@ impl<S: Sink> Engine<S> {
                     HashMap::new(),
                     None,
                 );
-                let (pages, styles) = render_standalone_document(html, fonts, &page_settings);
+                let (pages, styles, _) = render_standalone_document(
+                    html,
+                    fonts,
+                    &page_settings,
+                    false,
+                    self.options.deadline,
+                )?;
                 for page in pages {
                     check_deadline(self.options.deadline)?;
                     writer.set_next_page_role(PageRole::Cover);
@@ -967,7 +976,9 @@ fn write_streamed_page<S: Sink>(
             options.allow_remote_assets,
             overlay_cache,
             options.content.load_images,
-        );
+            false,
+            options.deadline,
+        )?;
         if options.content.abort_on_media_error {
             if let Some(err) = overlay_cache.had_errors() {
                 return Err(EngineError::MediaLoad(err));

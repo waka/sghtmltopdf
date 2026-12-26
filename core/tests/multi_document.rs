@@ -206,18 +206,58 @@ fn ids_with_characters_outside_ascii_name_their_own_documents_destinations() {
 }
 
 #[test]
-fn smart_shrinking_is_refused_for_a_second_document() {
-    // A PDF has one scale, and smart shrinking gives each document its own.
-    let with_smart_shrinking = || {
+fn smart_shrinking_shrinks_each_document_on_its_own() {
+    let wide = "<div style='width: 200%'><a href='#t'>wide</a></div><p id='t'>t</p>";
+    let fits = "<div><a href='#t'>fits</a></div><p id='t'>t</p>";
+    let shrunk = || {
         let mut options = options(Mode::Batch);
         options.smart_shrinking = true;
         options
     };
-    let documents = [doc("<p>a</p>"), doc("<p>b</p>")];
-    let error = try_convert(with_smart_shrinking(), &documents).unwrap_err();
-    assert!(error.contains("smart shrinking"), "{error}");
-    // One document is what it was.
-    assert!(try_convert(with_smart_shrinking(), &documents[..1]).is_ok());
+    for documents in [[wide, fits], [fits, wide]] {
+        let pdf = convert(shrunk(), &documents.map(doc));
+        for (page, html) in documents.into_iter().enumerate() {
+            let alone = convert(shrunk(), &[doc(html)]);
+            assert_eq!(pdf.page_scale(page), alone.page_scale(0), "{html}");
+            assert_eq!(pdf.page_size(page), alone.page_size(0), "{html}");
+            assert_eq!(pdf.link_rects(page), alone.link_rects(0), "{html}");
+        }
+        assert_ne!(pdf.page_scale(0), pdf.page_scale(1));
+    }
+}
+
+#[test]
+fn a_shared_footer_and_margin_boxes_keep_their_size_on_the_pages_of_a_shrunk_document() {
+    // They wait for the total, so they are drawn at the end, in a form.
+    let mut options = options(Mode::Batch);
+    options.smart_shrinking = true;
+    options.header_footer_html.footer = Some("<p>[page]/[topage]</p>".to_owned());
+    options.header_footer_html.placeholders.page_token = "[page]".to_owned();
+    options.header_footer_html.placeholders.total_pages_token = "[topage]".to_owned();
+    options.extra_page_css =
+        Some("@page { @top-center { content: \"of\" counter(pages) } }".to_owned());
+    let documents = [doc("<div style='width: 200%'>a</div>"), doc("<p>b</p>")];
+    let pdf = convert(options, &documents);
+    assert_eq!(pdf.page_texts(), ["a1/2of2", "b2/2of2"]);
+    // The first page is drawn at 1/2 of the scale and the second at 1/1.25. On both, the footer
+    // is drawn at 1/1.25 and the margin box at the scale itself.
+    let scales = |page: usize| -> Vec<String> {
+        String::from_utf8_lossy(&pdf.page_forms(page)[0])
+            .lines()
+            .filter(|line| line.ends_with(" cm"))
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(scales(0), ["1.6 0 0 1.6 0 0 cm", "2 0 0 2 0 0 cm"]);
+    assert_eq!(scales(1), ["1.25 0 0 1.25 0 0 cm"]);
+    // The form covers the page, in the px of the page.
+    for page in 0..2 {
+        let (width, height) = pdf.page_size(page);
+        let scale = pdf.page_scale(page);
+        let (form_width, form_height) = pdf.form_size(page);
+        assert!((form_width * scale - width).abs() < 0.01, "{form_width}");
+        assert!((form_height * scale - height).abs() < 0.01, "{form_height}");
+    }
 }
 
 #[test]
