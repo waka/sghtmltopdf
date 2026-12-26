@@ -7081,87 +7081,92 @@ msgid ""
 msgstr ""
 
 #: src/supports/pagination.md:115
-msgid "ブラウザと異なり、箱の後に続く要素は、ページを越えてはみ出した内容に重ならず、その後ろに置かれます。"
+msgid ""
+"テーブルのセル、Gridのアイテム、横に並ぶflexアイテムの中の箱でも同じです。行(flex line)自体は分割せず、はみ出した部分だけが後続ページへ流れます。"
 msgstr ""
 
 #: src/supports/pagination.md:117
-msgid "PDFのしおり(アウトライン)"
+msgid "ブラウザと異なり、箱の後に続く要素は、ページを越えてはみ出した内容に重ならず、その後ろに置かれます。"
 msgstr ""
 
 #: src/supports/pagination.md:119
+msgid "PDFのしおり(アウトライン)"
+msgstr ""
+
+#: src/supports/pagination.md:121
 msgid ""
 "`bookmark-level`を指定した要素は、PDFのしおり(アウトライン)の項目になります。 "
 "項目はレベルで入れ子になり、文書順に並び、クリックするとその要素の置かれたページと位置へ移動します。 "
 "`bookmark-level`を持つ要素が無い文書にはしおりを付けません。"
 msgstr ""
 
-#: src/supports/pagination.md:126
+#: src/supports/pagination.md:128
 msgid "/* 子の項目を畳んで開く */"
 msgstr ""
 
-#: src/supports/pagination.md:127
+#: src/supports/pagination.md:129
 msgid "\"付録: \""
 msgstr ""
 
-#: src/supports/pagination.md:130
+#: src/supports/pagination.md:132
 msgid ""
 "項目名は`bookmark-label`で決まり、初期値は要素のテキストです。`display: "
 "none`の子孫のテキストは含まず、`<br>`とブロックレベルの子の境目は空白になります。空白(スペース・タブ・改行)は1つに畳み、no-break "
 "spaceは残します。日本語などの非ASCII文字も使えます"
 msgstr ""
 
-#: src/supports/pagination.md:131
+#: src/supports/pagination.md:133
 msgid "ラベルが空になる要素は項目になりません"
 msgstr ""
 
-#: src/supports/pagination.md:132
+#: src/supports/pagination.md:134
 msgid "項目は、直前の項目のうち最も近いレベルの浅いものの子になります。`h1`の直後に`h3`が来るなど、レベルが飛んでも`h1`の子になります"
 msgstr ""
 
-#: src/supports/pagination.md:133
+#: src/supports/pagination.md:135
 msgid "1ページに収まらない要素は、始まるページに1度だけ載ります"
 msgstr ""
 
-#: src/supports/pagination.md:134
+#: src/supports/pagination.md:136
 msgid ""
 "`display: "
 "none`の要素、ヘッダー/フッター(`--header-html`/`--footer-html`)の中、表紙(`--cover`)と目次(`--toc`)の中の要素は項目になりません"
 msgstr ""
 
-#: src/supports/pagination.md:135
+#: src/supports/pagination.md:137
 msgid ""
 "ブロックレベルの要素とテーブルの行・行グループ(`<tr>`/`<tbody>`等)が対象です。`<span>`のようなインライン要素に指定しても項目は作られません。`<html>`と`<body>`への指定は無視します"
 msgstr ""
 
-#: src/supports/pagination.md:136
+#: src/supports/pagination.md:138
 msgid "[ストリーミングモード](../usage/cli/streaming.md)でも使えます。しおりは最後のページを書いた後にまとめて書き出されます"
 msgstr ""
 
-#: src/supports/pagination.md:138
+#: src/supports/pagination.md:140
 msgid "よく使う書き方"
 msgstr ""
 
-#: src/supports/pagination.md:140
+#: src/supports/pagination.md:142
 msgid "見出しが単独でページ末尾に残らないようにする:"
 msgstr ""
 
-#: src/supports/pagination.md:144
+#: src/supports/pagination.md:146
 msgid "/* 見出しの直後で改ページしない */"
 msgstr ""
 
-#: src/supports/pagination.md:149
+#: src/supports/pagination.md:151
 msgid "明細の1件が2ページに割れないようにする:"
 msgstr ""
 
-#: src/supports/pagination.md:155
+#: src/supports/pagination.md:157
 msgid "章ごとに必ず改ページする:"
 msgstr ""
 
-#: src/supports/pagination.md:161
+#: src/supports/pagination.md:163
 msgid "Note"
 msgstr ""
 
-#: src/supports/pagination.md:163
+#: src/supports/pagination.md:165
 msgid ""
 "[ストリーミングモード](../usage/cli/streaming.md)では`:last-child`などの後方参照セレクタが常に非マッチになります。 "
 "上の例の`+`(隣接兄弟)は使えます。"
