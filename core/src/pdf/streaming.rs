@@ -14,6 +14,7 @@
 //! so a single final xref suffices even for non-seekable sinks.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::RandomState;
 use std::rc::{Rc, Weak};
 
 use pdf_writer::types::TabOrder;
@@ -37,7 +38,9 @@ use super::document::{
 };
 use super::file_id::{id_entry, FileIdHasher};
 use super::font::{embed_font_streaming_chunks, FontUsage, StreamCompressor};
-use super::img::{embed_image_streaming_chunks, ids_for_image, ImageIds, PreparedImage};
+use super::img::{
+    embed_image_streaming_chunks, ids_for_image, image_key, ImageIds, ImageKey, PreparedImage,
+};
 use super::options::PdfOutputOptions;
 use super::outline::{collect_bookmark_positions, write_outline, Bookmark, OutlineEntry};
 use super::tagging::{strip_empty_artifacts, Bounds, TagRole, Tagger};
@@ -123,6 +126,13 @@ pub struct StreamingPdfWriter<S: Sink> {
     /// SVG used many times warns only once (a raster image fails at the decode stage and
     /// never reaches here).
     failed_svg_ids: HashMap<usize, Weak<PreparedImage>>,
+    /// The images the documents before the current one wrote, by content: each document
+    /// decodes its own copy, and one is enough in the PDF (#173).
+    earlier_images: HashMap<ImageKey, Ref>,
+    /// The images written for the current document. It does not look among its own, so
+    /// that a PDF of one document is written as it always was.
+    document_images: Vec<(ImageKey, Ref)>,
+    image_hasher: RandomState,
     /// The ExtGStates for semi-transparent drawing of `background-color`/`box-shadow`
     /// (21 steps of 0.05). Allocated once for the whole document, as in batch mode (`encode_pdf`).
     alpha_gs_ids: Vec<Ref>,
@@ -243,6 +253,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
             body_page_ids: Vec::new(),
             document,
             image_ids: HashMap::new(),
+            earlier_images: HashMap::new(),
+            document_images: Vec::new(),
+            image_hasher: RandomState::new(),
             failed_svg_ids: HashMap::new(),
             alpha_gs_ids: alpha_gs_ids.clone(),
             alpha_gs_names,
@@ -344,6 +357,10 @@ impl<S: Sink> StreamingPdfWriter<S> {
     ) {
         self.scope = scope;
         self.document_starts = scope != DestinationScope::FIRST;
+        // The first scope is also that of the cover and the table of contents.
+        if scope != DestinationScope::FIRST {
+            self.earlier_images.extend(self.document_images.drain(..));
+        }
         self.links.anchor_names.clear();
         self.extend_anchor_names(ids);
         self.links.base_href.clone_from(&setup.base_href);
@@ -352,6 +369,41 @@ impl<S: Sink> StreamingPdfWriter<S> {
             tagger.begin_document(roles);
         }
         self.document = setup;
+    }
+
+    /// The `Ref` of the XObject that draws `image`, writing it unless the PDF has it
+    /// already. `None` when it cannot be drawn.
+    fn write_image(&mut self, image: &Rc<PreparedImage>) -> Result<Option<Ref>, S::Error> {
+        let address = Rc::as_ptr(image) as usize;
+        let mut key = None;
+        if !self.image_ids.contains_key(&address) {
+            key = image_key(image, &self.image_hasher);
+            if let Some(&root) = key.and_then(|key| self.earlier_images.get(&key)) {
+                self.image_ids
+                    .insert(address, ImageIds::written(root, image));
+            }
+        }
+        // An SVG whose `Ref` renumbering failed becomes `None` (and is not drawn).
+        let Some((ids, is_new)) = ids_for_image(
+            &mut self.alloc,
+            &mut self.image_ids,
+            &mut self.failed_svg_ids,
+            image,
+        ) else {
+            return Ok(None);
+        };
+        let root = ids.root;
+        if !is_new {
+            return Ok(Some(root));
+        }
+        // Writing borrows `self` mutably, so the `ids` borrowed from `self.image_ids` are
+        // released here before moving on to `write_objects`.
+        let embedded = embed_image_streaming_chunks(image, ids, self.output.grayscale);
+        for embed in &embedded {
+            self.write_objects(&embed.chunk, &embed.offsets)?;
+        }
+        self.document_images.extend(key.map(|key| (key, root)));
+        Ok(Some(root))
     }
 
     pub(crate) fn shift_deferred_page_numbers(&mut self, offset: usize) -> Option<()> {
@@ -477,26 +529,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let mut page_image_refs = Vec::with_capacity(used_images.len());
         for image in &used_images {
             // An SVG whose `Ref` renumbering failed becomes `None` (and is not drawn).
-            let Some((ids, is_new)) = ids_for_image(
-                &mut self.alloc,
-                &mut self.image_ids,
-                &mut self.failed_svg_ids,
-                image,
-            ) else {
-                continue;
-            };
-            let root = ids.root;
-            // Writing borrows `self` mutably, so the `ids` borrowed from `self.image_ids` are
-            // released here before moving on to `write_objects`.
-            let embedded = if is_new {
-                embed_image_streaming_chunks(image, ids, self.output.grayscale)
-            } else {
-                Vec::new()
-            };
-            for embed in &embedded {
-                self.write_objects(&embed.chunk, &embed.offsets)?;
+            if let Some(root) = self.write_image(image)? {
+                page_image_refs.push(root);
             }
-            page_image_refs.push(root);
         }
 
         // Collect the elements with `opacity < 1` first and allocate their Refs (the same
@@ -864,24 +899,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
             .collect();
         let mut image_refs = Vec::new();
         for image in &images {
-            let Some((ids, is_new)) = ids_for_image(
-                &mut self.alloc,
-                &mut self.image_ids,
-                &mut self.failed_svg_ids,
-                image,
-            ) else {
-                continue;
-            };
-            let root = ids.root;
-            let embedded = if is_new {
-                embed_image_streaming_chunks(image, ids, self.output.grayscale)
-            } else {
-                Vec::new()
-            };
-            for embed in &embedded {
-                self.write_objects(&embed.chunk, &embed.offsets)?;
+            if let Some(root) = self.write_image(image)? {
+                image_refs.push(root);
             }
-            image_refs.push(root);
         }
         let mut content = Content::new();
         let mut target = RenderTarget::new(&mut content, self.output.grayscale);

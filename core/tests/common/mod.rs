@@ -196,6 +196,7 @@ fn cmap(stream: &[u8]) -> HashMap<u32, String> {
 /// What a page and the forms it draws put on paper.
 #[derive(Default)]
 struct Drawn {
+    images: Vec<u32>,
     text: String,
     fonts: Vec<String>,
     forms: Vec<Vec<u8>>,
@@ -324,6 +325,9 @@ impl Pdf {
                         "Do" => {
                             let number = xobjects[&name];
                             let text = self.text(number);
+                            if text.contains("/Subtype /Image") {
+                                drawn.images.push(number);
+                            }
                             if text.contains("/Subtype /Form") {
                                 let content = self.stream(number);
                                 drawn.forms.push(content.clone());
@@ -360,6 +364,11 @@ impl Pdf {
         fonts.sort();
         fonts.dedup();
         fonts
+    }
+
+    /// The object numbers of the image XObjects the page draws.
+    pub fn page_images(&self, page: usize) -> Vec<u32> {
+        self.drawn(page).images
     }
 
     /// The content of the form XObjects the page draws, such as its SVG images.
