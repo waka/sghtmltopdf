@@ -232,54 +232,35 @@ pub(super) fn layout_table(
         .collect();
 
     let row_count = table.rows.len();
-    // Pass 2: find each row's maximum natural height using only the rowspan=1 cells
+    // Where the rows a cell spans end. A `rowspan` past the last row stops there.
+    let span_end = |gc: &GridCell<'_>| (gc.row_index + gc.cell.rowspan).min(row_count);
+    // Pass 2: find each row's maximum natural height using only the cells of one row
     // (the same two-pass approach as colspan column widths). The row's own `height` is the
     // least it can be.
     let mut row_natural: Vec<f32> = row_heights.iter().map(|h| h.unwrap_or(0.0)).collect();
-    for (row_cells, laid_row) in grid.iter().zip(laid_grid.iter()) {
-        for (gc, laid_cell) in row_cells.iter().zip(laid_row.iter()) {
-            if gc.cell.rowspan == 1 {
-                row_natural[gc.row_index] =
-                    row_natural[gc.row_index].max(laid_cell.layout.margin_box_height());
-            }
+    let mut rowspans: Vec<RowspanCell> = Vec::new();
+    for (gc, laid_cell) in grid.iter().flatten().zip(laid_grid.iter().flatten()) {
+        let height = laid_cell.layout.margin_box_height();
+        if span_end(gc) > gc.row_index + 1 {
+            rowspans.push(RowspanCell {
+                start: gc.row_index,
+                end: span_end(gc),
+                height,
+            });
+        } else {
+            row_natural[gc.row_index] = row_natural[gc.row_index].max(height);
         }
     }
-    // Pass 3: for cells spanning several rows via rowspan, if the sum of the spanned rows'
-    // natural heights (plus the `v_spacing` between them, the same reasoning as colspan's
-    // h_spacing) falls short of the cell's own natural height, distribute the shortfall evenly over the spanned rows.
-    // CSS2.1 leaves open which rows grow. As in Chrome, the ones with a `height` of their own
-    // keep it as long as another row can take the shortfall.
-    for (row_cells, laid_row) in grid.iter().zip(laid_grid.iter()) {
-        for (gc, laid_cell) in row_cells.iter().zip(laid_row.iter()) {
-            if gc.cell.rowspan > 1 {
-                let end = (gc.row_index + gc.cell.rowspan).min(row_count);
-                if end > gc.row_index {
-                    let span_count = end - gc.row_index;
-                    let span_natural_sum: f32 = row_natural[gc.row_index..end].iter().sum::<f32>()
-                        + v_spacing * (span_count - 1) as f32;
-                    let cell_natural = laid_cell.layout.margin_box_height();
-                    if cell_natural > span_natural_sum {
-                        let deficit = cell_natural - span_natural_sum;
-                        let span = gc.row_index..end;
-                        let auto_count = row_heights[span.clone()]
-                            .iter()
-                            .filter(|h| h.is_none())
-                            .count();
-                        let growing = if auto_count > 0 {
-                            auto_count
-                        } else {
-                            span_count
-                        };
-                        let share = deficit / growing as f32;
-                        for r in span {
-                            if auto_count == 0 || row_heights[r].is_none() {
-                                row_natural[r] += share;
-                            }
-                        }
-                    }
-                }
+    // Pass 3: make the rows tall enough for the cells spanning several of them.
+    if !rowspans.is_empty() {
+        let mut has_height: Vec<bool> = row_heights.iter().map(Option::is_some).collect();
+        for gc in grid.iter().flatten() {
+            if span_end(gc) == gc.row_index + 1 && !has_height[gc.row_index] {
+                let style = box_style(&gc.cell.content, styles);
+                has_height[gc.row_index] = definite_lpa_px(style.height).is_some();
             }
         }
+        grow_rows_for_rowspans(&mut row_natural, &mut rowspans, &has_height, v_spacing);
     }
 
     // Pass 4: find each row's absolute Y position (cumulative from the start of the row group, `v_spacing` before and after included).
@@ -416,6 +397,68 @@ pub(super) fn layout_table(
         // case the table is wider than its box.
         containing_width.max(col_x[column_count]),
     )
+}
+
+/// A cell spanning the rows `start..end` (more than one), with its natural height.
+struct RowspanCell {
+    start: usize,
+    end: usize,
+    height: f32,
+}
+
+/// Grow the rows (`row_natural`) until every cell spanning several of them fits. `has_height`
+/// is whether a row, or a cell of that row alone, has a `height` of its own.
+///
+/// CSS2.1 17.5.3 only asks that the spanned rows add up to the cell. Which of them grow follows
+/// Chrome, where the first of these that applies takes what is missing:
+///
+/// 1. the rows after the first one where another `rowspan` cell starts, in equal shares
+/// 2. the rows without a `height`, in proportion to how tall they are
+/// 3. all the rows, in proportion to how tall they are
+/// 4. the last row, when they are all 0 high
+fn grow_rows_for_rowspans(
+    row_natural: &mut [f32],
+    rowspans: &mut [RowspanCell],
+    has_height: &[bool],
+    v_spacing: f32,
+) {
+    let mut starts_rowspan = vec![false; row_natural.len()];
+    for cell in rowspans.iter() {
+        starts_rowspan[cell.start] = true;
+    }
+    // A cell whose rows all lie within another's comes before it, so that the larger one only
+    // adds what is still missing.
+    rowspans.sort_by_key(|cell| (cell.end, std::cmp::Reverse(cell.start)));
+
+    for &RowspanCell { start, end, height } in rowspans.iter() {
+        let rows_sum: f32 = row_natural[start..end].iter().sum();
+        let deficit = height - rows_sum - v_spacing * (end - start - 1) as f32;
+        if deficit <= 0.0 {
+            continue;
+        }
+        let starting = (start + 1..end).filter(|&r| starts_rowspan[r]).count();
+        if starting > 0 {
+            for r in (start + 1..end).filter(|&r| starts_rowspan[r]) {
+                row_natural[r] += deficit / starting as f32;
+            }
+            continue;
+        }
+        if rows_sum <= 0.0 {
+            row_natural[end - 1] += deficit;
+            continue;
+        }
+        let free_sum: f32 = (start..end)
+            .filter(|&r| !has_height[r])
+            .map(|r| row_natural[r])
+            .sum();
+        for r in start..end {
+            if free_sum <= 0.0 {
+                row_natural[r] += deficit * row_natural[r] / rows_sum;
+            } else if !has_height[r] {
+                row_natural[r] += deficit * row_natural[r] / free_sum;
+            }
+        }
+    }
 }
 
 /// The used value of a row's own `height`. `None` for `auto`, for an anonymous row, and for a
