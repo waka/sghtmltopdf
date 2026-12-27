@@ -9440,14 +9440,22 @@ msgstr ""
 
 #: src/supports/pagination.md:92
 msgid ""
-"既知の限界として、`rowspan`が分割点をまたぐセルは開始行の断片に属し、下部が"
-"ページからはみ出します(クリップされません)。 行単位の`break-inside: avoid`と"
-"orphans/widows相当も未対応です。"
+"`rowspan`が分割点をまたぐセルは、背景・枠線・内容ともに各ページへ分割されま"
+"す。 最初のページの部分に収まる内容は、その部分の中で`vertical-align`に従って"
+"配置されます。収まらない内容はセルの上端から始まり、後続ページへ流れます。"
 msgstr ""
-"As a known limitation, a cell whose `rowspan` crosses a break belongs to the "
-"fragment of its starting row and its lower part runs off the page without "
-"being clipped. Row-level `break-inside: avoid` and the equivalent of orphans "
-"and widows are not supported either."
+"A cell whose `rowspan` crosses a break is split over the pages with its "
+"background, borders and content. Content that fits in the part on the first "
+"page is placed within that part according to `vertical-align`. Longer content "
+"starts at the top of the cell and flows onto the following pages."
+
+#: src/supports/pagination.md:95
+msgid ""
+"既知の限界として、行単位の`break-inside: avoid`とorphans/widows相当も未対応で"
+"す。"
+msgstr ""
+"As a known limitation, row-level `break-inside: avoid` and the equivalent of "
+"orphans and widows are not supported."
 
 #: src/supports/pagination.md:95
 msgid "FlexboxとGridの扱い"

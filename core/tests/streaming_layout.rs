@@ -358,3 +358,26 @@ fn table_boxes_directly_under_body_are_drawn_where_batch_draws_them() {
         );
     }
 }
+
+/// A `rowspan` cell across pages is filled in once its last row is placed, so its pages must not
+/// be handed out before that (#234).
+#[test]
+fn a_rowspan_cell_across_pages_is_drawn_where_batch_draws_it() {
+    let lines: String = (1..=80).map(|i| format!("line {i}<br>")).collect();
+    for content in ["GROUP", &lines] {
+        let rows: String = (2..=60)
+            .map(|i| format!(r#"<tr><td style="height:40px">r{i}</td></tr>"#))
+            .collect();
+        let batch = assert_streaming_matches_batch(&format!(
+            r#"<body><table><tr><td rowspan="60" style="color:#cc0000">{content}</td>
+            <td style="height:40px">r1</td></tr>{rows}</table><p>after</p></body>"#
+        ));
+        let marked = marked_positions(&batch);
+        assert_eq!(
+            marked.iter().map(Vec::len).sum::<usize>(),
+            content.matches("<br>").count().max(1),
+            "{marked:?}"
+        );
+        assert!(!marked[0].is_empty(), "{marked:?}");
+    }
+}

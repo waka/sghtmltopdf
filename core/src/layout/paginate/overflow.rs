@@ -4,7 +4,7 @@
 use super::super::block::{shift_box_y_in_place, LaidOutBox, LaidOutContent};
 use super::{
     extent_of, first_piece_bottom, margin_box_top, new_page, place_box, visible_bottom, Page,
-    PaginationBuffer, PaginationState, SplitContainer, OVERFLOW_EPSILON,
+    PageTops, PaginationBuffer, PaginationState, SplitContainer, OVERFLOW_EPSILON,
 };
 
 /// The absolute Y that has to be above the bottom of the page for a row to be placed on it.
@@ -61,14 +61,18 @@ impl Overflow {
         for b in &mut first {
             shift_box_y_in_place(b, -lift);
         }
-        for (i, page) in pages.enumerate() {
-            let placed = enclose(page.boxes);
+        self.extend(pages.map(|page| enclose(page.boxes)));
+        first
+    }
+
+    /// Add what goes on the pages after the current one, the next page first.
+    pub(super) fn extend(&mut self, pages: impl Iterator<Item = Vec<LaidOutBox>>) {
+        for (i, placed) in pages.enumerate() {
             match self.pages.get_mut(i) {
                 Some(boxes) => boxes.extend(placed),
                 None => self.pages.push(placed),
             }
         }
-        first
     }
 
     /// [`Self::place`] for the table or grid whose fragment was just placed: what overflows it
@@ -97,7 +101,7 @@ impl Overflow {
         for boxes in self.pages.drain(..) {
             new_page(state, cursor);
             if !boxes.is_empty() {
-                *cursor = extent_of(&boxes).1.max(0.0);
+                *cursor = extent_of(&boxes).1.max(state.current_page_top());
                 state.active_mut().boxes.extend(boxes);
             }
         }
@@ -146,8 +150,20 @@ pub(super) fn paginate_alone(
     height: f32,
     starts_below_content: bool,
 ) -> Vec<Page> {
+    paginate_alone_on(b, start, height, starts_below_content, PageTops::default())
+}
+
+/// [`paginate_alone`] on pages where the flow starts at `page_tops`.
+pub(super) fn paginate_alone_on(
+    b: &mut LaidOutBox,
+    start: f32,
+    height: f32,
+    starts_below_content: bool,
+    page_tops: PageTops,
+) -> Vec<Page> {
     let mut buffer = PaginationBuffer::new();
     buffer.starts_below_content = starts_below_content;
+    buffer.page_tops = page_tops;
     let mut pages: Vec<Page> = Vec::new();
     let mut cursor = start;
     {

@@ -267,6 +267,41 @@ impl CollapsedBoundary {
     }
 }
 
+/// A cell that spans rows below its own, for `paginate` to split it at the page breaks between
+/// those rows.
+#[derive(Debug, Clone, Copy)]
+pub struct RowSpan {
+    /// The index of the cell in [`LaidOutTableRow::cells`].
+    pub cell: usize,
+    /// The index in the table of the last row the cell spans.
+    pub end_row: usize,
+    /// How far `vertical-align` moved the content down in the full height of the cell.
+    pub shift: f32,
+    /// The part of the spare height `vertical-align` puts above the content (0 for `top`, 0.5
+    /// for `middle`, 1 for `bottom`), to align it again in another height. `None` for
+    /// `baseline`, where `shift` depends on the other cells of the row only.
+    pub align: Option<f32>,
+}
+
+/// The cells of a row that span rows below it. Most rows have none, and every row of a long table
+/// pays for the size of this in peak memory, so it is a single pointer.
+#[derive(Debug, Clone, Default)]
+pub struct RowSpans(Option<Box<Box<[RowSpan]>>>);
+
+impl From<Vec<RowSpan>> for RowSpans {
+    fn from(spans: Vec<RowSpan>) -> Self {
+        Self((!spans.is_empty()).then(|| Box::new(spans.into_boxed_slice())))
+    }
+}
+
+impl std::ops::Deref for RowSpans {
+    type Target = [RowSpan];
+
+    fn deref(&self) -> &[RowSpan] {
+        self.0.as_ref().map_or(&[], |spans| spans)
+    }
+}
+
 /// One laid-out table row.
 #[derive(Debug, Clone)]
 pub struct LaidOutTableRow {
@@ -274,9 +309,11 @@ pub struct LaidOutTableRow {
     /// by the CSS anonymous box generation rules).
     pub node: Option<NodeId>,
     pub cells: Vec<LaidOutBox>,
-    /// The absolute Y of the row's own top and bottom. Only a row without cells of its own (an
-    /// empty `<tr height>` used as a spacer, or one whose columns a `rowspan` from above takes)
-    /// needs them: any other row's extent comes from its cells, which may span rows below.
+    /// Which of the cells span rows below this one.
+    pub spans: RowSpans,
+    /// The absolute Y of the row's own top and bottom. Only a row without cells that end with it
+    /// (an empty `<tr height>` used as a spacer, or one whose columns `rowspan` cells take)
+    /// needs them: any other row's extent comes from its cells.
     pub top: f32,
     pub bottom: f32,
     /// The section this row belongs to. `paginate` uses it to repeat the `<thead>` rows at

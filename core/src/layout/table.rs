@@ -35,7 +35,7 @@ use super::block::{
     apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box,
     layout_box_with_forced_width, resolve_border, resolve_lp, resolve_padding, shift_box_y,
     shift_box_y_in_place, shift_content_vertical, to_content_box_width, CollapsedBoundary,
-    FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx,
+    FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx, RowSpan,
 };
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, TableBox, TableCell, TableRow};
 use super::float_ctx::FloatContext;
@@ -311,23 +311,22 @@ pub(super) fn layout_table(
             .filter_map(|(cell, _)| own_baseline_offset(cell, fonts))
             .fold(0.0f32, f32::max);
 
-        for (cell, gc) in laid_cells.iter_mut().zip(row_cells.iter()) {
+        let mut spans = Vec::new();
+        for (i, (cell, gc)) in laid_cells.iter_mut().zip(row_cells.iter()).enumerate() {
             let span_end = (gc.row_index + gc.cell.rowspan).min(row_count);
             let final_height = if span_end > gc.row_index {
                 row_y[span_end] - row_top[gc.row_index] - v_spacing
             } else {
                 0.0
             };
-            let deficit = final_height - cell.layout.margin_box_height();
-            if deficit <= 0.0 {
-                continue;
-            }
+            let deficit = (final_height - cell.layout.margin_box_height()).max(0.0);
             cell.layout.content.height += deficit;
 
-            let shift_down = match cell_vertical_align(cell, styles) {
-                VerticalAlign::Top => 0.0,
-                VerticalAlign::Middle => deficit / 2.0,
-                VerticalAlign::Bottom => deficit,
+            // How much of the extra space goes above the content.
+            let align = match cell_vertical_align(cell, styles) {
+                VerticalAlign::Top => Some(0.0),
+                VerticalAlign::Middle => Some(0.5),
+                VerticalAlign::Bottom => Some(1.0),
                 // `sub`/`super`/`text-top`/`text-bottom` and lengths are inline-context-only
                 // values and do not apply to a table cell in CSS2.1. They are treated as
                 // `baseline`.
@@ -336,21 +335,37 @@ pub(super) fn layout_table(
                 | VerticalAlign::Super
                 | VerticalAlign::TextTop
                 | VerticalAlign::TextBottom
-                | VerticalAlign::LengthPercentage(_) => match own_baseline_offset(cell, fonts) {
-                    Some(own_offset) => row_baseline_offset - own_offset,
+                | VerticalAlign::LengthPercentage(_) => None,
+            };
+            let shift_down = if deficit <= 0.0 {
+                0.0
+            } else {
+                match align {
+                    Some(share) => deficit * share,
                     // Cell content that cannot provide a baseline falls back to the
                     // equivalent of `bottom` (a known simplification; see the comment at the top of this file).
-                    None => deficit,
-                },
+                    None => own_baseline_offset(cell, fonts).map_or(deficit, |own_offset| {
+                        (row_baseline_offset - own_offset).max(0.0)
+                    }),
+                }
             };
             if shift_down > 0.0 {
                 *cell = shift_content_vertical(cell, -shift_down);
+            }
+            if span_end > r + 1 {
+                spans.push(RowSpan {
+                    cell: i,
+                    end_row: span_end - 1,
+                    shift: shift_down,
+                    align,
+                });
             }
         }
 
         laid_rows.push(LaidOutTableRow {
             node: row.node,
             cells: laid_cells,
+            spans: spans.into(),
             top: row_top[r],
             bottom: row_top[r] + row_natural[r],
             section: row.section,
