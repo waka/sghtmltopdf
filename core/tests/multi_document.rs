@@ -1146,3 +1146,58 @@ fn every_page_of_the_table_of_contents_has_the_header_and_footer() {
         }
     }
 }
+
+#[test]
+fn the_margin_boxes_of_the_table_of_contents_of_one_document_are_titled_as_the_pdf() {
+    for mode in MODES {
+        let mut options = with_toc(mode);
+        options.header_footer_html.placeholders =
+            with_placeholders(mode).header_footer_html.placeholders;
+        options.output.metadata.title = Some("P".to_owned());
+        options.extra_page_css =
+            Some("@page { @bottom-center { content: \"|[title]|[webpage]|\" } }".to_owned());
+        let texts = convert_pages_of(options, &[("a", "<title>A</title><h1>H</h1>")]);
+        assert_eq!(texts, ["H2|P||", "H|A|a|"], "{mode:?}");
+    }
+}
+
+/// Smart shrinking shrinks the cover and the table of contents each on their own, as it does
+/// the header and footer on them (#209), so over several documents they are drawn as over one.
+#[test]
+fn the_cover_and_the_table_of_contents_of_several_documents_are_shrunk_on_their_own() {
+    let wide = "<div style='width: 200%'>w</div>";
+    let fits = "<div>f</div>";
+    // A4 at 0.75 pt a px, on a page 1.25 times wider, or twice as wide.
+    for (front, scale) in [(fits, 0.6), (wide, 0.375)] {
+        // Smart shrinking is not available in streaming mode.
+        let shrunk = || {
+            let mut options = with_placeholders(Mode::Batch);
+            options.smart_shrinking = true;
+            options.toc.enabled = true;
+            options.toc.build_html = Rc::new(move |_| front.to_owned());
+            options.cover_html = Some(front.to_owned());
+            options.header_footer_html.header = Some("<div>top</div>".to_owned());
+            options.header_footer_html.footer =
+                Some("<div>|[page]|[sitepage]/[sitepages]|</div>".to_owned());
+            options
+        };
+        let alone = convert(shrunk(), &[doc(fits)]);
+        assert_eq!(alone.page_scale(0), scale);
+        assert_eq!(alone.page_scale(1), scale);
+        // The first document is shrunk more or less than the cover and the table of contents.
+        for documents in [[wide, fits], [fits, wide]] {
+            let pdf = convert(shrunk(), &documents.map(doc));
+            assert_eq!(pdf.page_count(), 4);
+            for page in [0, 1] {
+                let case = format!("{front} before {documents:?}, page {page}");
+                assert_eq!(pdf.page_size(page), alone.page_size(page), "{case}");
+                assert_eq!(pdf.page_scale(page), alone.page_scale(page), "{case}");
+                assert_eq!(
+                    pdf.page_placements(page),
+                    alone.page_placements(page),
+                    "{case}"
+                );
+            }
+        }
+    }
+}

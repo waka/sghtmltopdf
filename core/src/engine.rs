@@ -76,8 +76,8 @@ struct Fonts {
 /// What runs across the documents of a PDF, from the first one laid out on.
 struct Pdf<S: Sink> {
     writer: StreamingPdfWriter<S>,
-    /// The first document's setup, which the table of contents is drawn with under
-    /// `Mode::Streaming`.
+    /// The setup the table of contents is drawn with when it is written after the last
+    /// document: the first document's, before smart shrinking, with the PDF's title.
     first: Rc<DocumentSetup>,
     /// The fonts of the documents after the first, which the table of contents falls back to
     /// for the headings the first one's fonts cannot draw.
@@ -2060,7 +2060,7 @@ impl<S: Sink> Engine<S> {
 
             writer.begin_document(
                 DestinationScope::FIRST,
-                setup(toc_factor),
+                shrunk_setup(&front_setup, toc_factor),
                 HashMap::new(),
                 None,
             );
@@ -2071,7 +2071,7 @@ impl<S: Sink> Engine<S> {
                     writer.set_page_overlays(checked_page_overlays(
                         options,
                         fonts,
-                        &front_setup.settings,
+                        &front_setup.unshrunk,
                         &toc_page_values(number, total_pages, index, count, &front_setup),
                         &mut self.overlay_cache,
                     )?);
@@ -2245,7 +2245,7 @@ impl<S: Sink> Engine<S> {
                 pdf.writer.set_page_overlays(checked_page_overlays(
                     &self.options,
                     fonts,
-                    &setup.settings,
+                    &setup.unshrunk,
                     &toc_page_values(number, Some(total), index, count, &setup),
                     &mut self.overlay_cache,
                 )?);
