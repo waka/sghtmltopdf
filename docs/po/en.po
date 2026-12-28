@@ -1716,8 +1716,8 @@ msgid "1.0"
 msgstr "1.0"
 
 #: src/usage/cli/reference.md:92
-msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)"
-msgstr "A scale factor for the content. The paper and the margins keep their size, as in wkhtmltopdf"
+msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
+msgstr "A scale factor for the content. The paper and the margins keep their size, as in wkhtmltopdf. The cover, the table of contents, `--header-html` and `--footer-html` are zoomed too. The `@page` margin boxes (`--header-center` and the like included) and the `--header-line` and `--footer-line` rules are not"
 
 #: src/usage/cli/reference.md:93
 msgid "`--enable-smart-shrinking` / `--disable-smart-shrinking`"

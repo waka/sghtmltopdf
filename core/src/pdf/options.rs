@@ -94,8 +94,9 @@ pub struct PdfOutputOptions {
     /// The CSS px to PDF pt factor.
     pub scale: f32,
     /// Draw the content `zoom` times larger and keep the paper size and the margins (`--zoom`),
-    /// as wkhtmltopdf does: the engine lays the page out `1 / zoom` times larger and multiplies
-    /// `scale` by `zoom`. The writer reads only `scale`.
+    /// as wkhtmltopdf does. The engine applies it to each HTML part: the documents, the cover,
+    /// the table of contents, and the header and footer HTML. Text headers and footers, `@page`
+    /// margin boxes and the header and footer lines keep their size.
     pub zoom: f32,
     /// Convert fill and stroke colours to grayscale.
     pub grayscale: bool,
@@ -124,6 +125,15 @@ impl Default for PdfOutputOptions {
 }
 
 impl PdfOutputOptions {
+    /// The [`scale`](Self::scale) that reads a CSS px at `dpi` and draws everything `zoom` times
+    /// larger, the paper and the margins included.
+    #[deprecated(
+        note = "set `scale` to `72.0 / dpi`, and `zoom` to zoom the content and keep the paper"
+    )]
+    pub fn scale_from_dpi_and_zoom(dpi: f32, zoom: f32) -> f32 {
+        72.0 / dpi * zoom
+    }
+
     /// The conversion for values written directly in page coordinates (MediaBox, annotation Rects, Dests coordinates).
     /// With smart shrinking, Rects and Dests take the scale of their document instead.
     pub fn to_pt(&self, px: f32) -> f32 {
@@ -333,6 +343,15 @@ mod tests {
         // A4 is 793.7 x 1122.5 CSS px, which in pt is 595.3 x 841.9 (= 210 x 297mm).
         assert!((options.to_pt(793.7) - 595.275).abs() < 0.1);
         assert!((options.to_pt(1122.5) - 841.875).abs() < 0.1);
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn dpi_72_keeps_one_css_px_as_one_pt() {
+        assert!((PdfOutputOptions::scale_from_dpi_and_zoom(72.0, 1.0) - 1.0).abs() < 1e-6);
+        assert!((PdfOutputOptions::scale_from_dpi_and_zoom(96.0, 1.0) - 0.75).abs() < 1e-6);
+        // zoom multiplies the factor.
+        assert!((PdfOutputOptions::scale_from_dpi_and_zoom(96.0, 2.0) - 1.5).abs() < 1e-6);
     }
 
     #[test]
