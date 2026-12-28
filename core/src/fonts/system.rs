@@ -441,7 +441,7 @@ pub fn load_missing_system_fonts(
                 system.load(family, style.font_weight, style.font_style)
             };
             if let Some(font) = font {
-                fonts.push_font_face(family.clone(), None, None, Vec::new(), font);
+                fonts.push_system_face(family.clone(), font, false);
             }
         }
     }
@@ -609,7 +609,7 @@ fn cover_char(
         return;
     }
     if let Some((family, font)) = system.load_covering(c, weight, font_style) {
-        fonts.push_fallback_font_face(family, font);
+        fonts.push_system_face(family, font, true);
     }
 }
 

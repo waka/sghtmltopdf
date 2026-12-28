@@ -1,0 +1,2 @@
+`height` on a table row, in CSS or as the `<tr height>` attribute, is no longer ignored (#235). It is the least the row can be, as CSS 2.1 section 17.5.3 says and browsers do: cells that need more room still make the row taller. A row without cells, such as a `<tr height="50"></tr>` spacer, takes its height too. A percentage is still treated as `auto`.
+An empty `<tr>` at the start of a table that spans pages no longer makes the whole table disappear, and one at the end no longer loses the content after the table.

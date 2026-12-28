@@ -1,0 +1,1 @@
+A table's `<thead>` is no longer left alone on a page when the first body row has a `rowspan` cell taller than a page (#223). The table moved to the next page, and the page broke again between the head and that row; the head now stays with the row.

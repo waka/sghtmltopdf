@@ -53,6 +53,9 @@ pub(super) fn presentational_hint_declarations(
             }
         }
         "tr" | "thead" | "tbody" | "tfoot" => {
+            if tag == "tr" {
+                push_length(&mut css, "height", attr(attrs, "height"));
+            }
             push_color(&mut css, "background-color", attr(attrs, "bgcolor"));
             push_vertical_align(&mut css, attr(attrs, "valign"));
         }

@@ -151,7 +151,7 @@ fn parse_data_uri(rest: &str) -> Option<ImgSrc> {
 /// a URL). That lets a `data:` URI wrapped across lines inside an HTML attribute or a CSS
 /// `url()` be accepted without picking up stray control characters. **Spaces are kept**,
 /// because in an unencoded SVG (`data:image/svg+xml,<svg ...>`) they separate tags.
-fn percent_decode(data: &str) -> Vec<u8> {
+pub(crate) fn percent_decode(data: &str) -> Vec<u8> {
     let bytes = data.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

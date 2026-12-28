@@ -1682,8 +1682,20 @@ fn every_toc_link_names_the_destination_of_its_heading() {
         <h1 style="break-before: page" id="sec 3">A space in the id</h1>
         <h1 style="break-before: page" id="はじめに">A non-ASCII id</h1>
         <h1 style="break-before: page" id="q&amp;&quot;&lt;x">Markup characters in the id</h1>
+        <h1 style="break-before: page" id="sec_3">Like the id with a space</h1>
+        <h1 style="break-before: page" id="おわりに">As long as the other non-ASCII id</h1>
     </body></html>"#;
-    let expected = ["a_sec1", "a___sgtoc_1", "a_sec_3", "a_____", "a_q___x"];
+    // A byte that a PDF name can't hold as it is (whitespace, a delimiter, `#`, or outside
+    // `!`..`~`) is written as `#xx` (ISO 32000-1, 7.3.5), so ids that differ stay apart (#207).
+    let expected = [
+        "a_sec1",
+        "a___sgtoc_1",
+        "a_sec#203",
+        "a_#E3#81#AF#E3#81#98#E3#82#81#E3#81#AB",
+        "a_q&\"#3Cx",
+        "a_sec_3",
+        "a_#E3#81#8A#E3#82#8F#E3#82#8A#E3#81#AB",
+    ];
 
     for (mode, name) in [
         (None, "toc-dests-batch"),
@@ -1805,6 +1817,36 @@ fn a_cover_renders_its_own_content() {
         text_ops(&with) > text_ops(&plain),
         "the cover's own text must be drawn"
     );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The cover's pages were written with an empty style map, so they drew only their text.
+#[test]
+fn a_cover_draws_its_backgrounds_and_borders() {
+    let dir = std::env::temp_dir().join(format!("sghtmltopdf-e2e-cover3-{}", std::process::id()));
+    let cover = write_temp_html(
+        &dir,
+        "cover.html",
+        r#"<html><head><style>
+            div { height: 20px; background: rgb(0, 0, 255); border: 2px solid rgb(255, 0, 0); }
+        </style></head><body><div></div></body></html>"#,
+    );
+
+    for (mode, name) in [
+        (None, "cover-decoration"),
+        (Some("--streaming"), "cover-decoration-streaming"),
+    ] {
+        let mut args = vec!["--no-pdf-compression", "--cover", cover.to_str().unwrap()];
+        args.extend(mode);
+        let bytes = run_cli_with(TOC_DOC_HTML, &args, name);
+        for (fill, what) in [(&b"0 0 1 rg"[..], "background"), (b"1 0 0 rg", "border")] {
+            assert!(
+                count_occurrences(&bytes, fill) > 0,
+                "{name}: the cover's {what} must be drawn"
+            );
+        }
+    }
 
     std::fs::remove_dir_all(&dir).ok();
 }

@@ -9,7 +9,7 @@
 
 use pdf_writer::{Chunk, Ref, TextStr};
 
-use super::document::{to_pdf_y, RefAllocator};
+use super::document::{to_pdf_y, DestinationScope, RefAllocator};
 use crate::html::NodeId;
 use crate::layout::{LaidOutBox, LaidOutContent, PageSettings};
 
@@ -33,6 +33,8 @@ pub struct Bookmark {
 #[derive(Debug, Clone)]
 pub(super) struct OutlineEntry {
     pub bookmark: Bookmark,
+    /// The scope of the document the element is in.
+    pub scope: DestinationScope,
     pub page: Ref,
     /// The top left of the element's border box, in pt.
     pub x: f32,
@@ -111,7 +113,9 @@ pub(super) fn collect_bookmark_positions(
 ///
 /// An entry nests under the nearest preceding entry with a smaller level, so a level that
 /// skips ahead (a level 3 right after a level 1) simply nests one step down, and one that
-/// returns to a shallower level than the entry before it closes the deeper ones.
+/// returns to a shallower level than the entry before it closes the deeper ones. An entry
+/// never nests under one of another document (#173): each document's outline starts at the
+/// top, as wkhtmltopdf's does.
 pub(super) fn write_outline(
     mut entries: Vec<OutlineEntry>,
     alloc: &mut RefAllocator,
@@ -130,10 +134,9 @@ pub(super) fn write_outline(
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); entries.len() + 1];
     let mut open_chain: Vec<usize> = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
-        while open_chain
-            .last()
-            .is_some_and(|&p| entries[p].bookmark.level >= entry.bookmark.level)
-        {
+        while open_chain.last().is_some_and(|&p| {
+            entries[p].scope != entry.scope || entries[p].bookmark.level >= entry.bookmark.level
+        }) {
             open_chain.pop();
         }
         let p = open_chain.last().copied().unwrap_or(top);

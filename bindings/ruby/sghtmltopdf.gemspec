@@ -36,4 +36,8 @@ Gem::Specification.new do |spec|
   ]
   spec.require_paths = ["lib"]
   spec.extensions = ["ext/sghtmltopdf/extconf.rb"]
+
+  # Needed by extconf.rb when the gem is built from a git checkout.
+  # rb_sys drops it from the precompiled gems.
+  spec.add_dependency "rb_sys", "~> 0.9.128"
 end

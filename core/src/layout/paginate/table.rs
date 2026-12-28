@@ -8,10 +8,11 @@ use super::super::block::{
 };
 use super::super::box_tree::TableSection;
 use super::super::geometry::Layout;
+use super::overflow::{paginate_alone, row_fit_bottom, Overflow};
 use super::{
-    can_be_split, current_page_has_content, extent_of, fragment_layout, margin_box_top, new_page,
-    place_box, rows_avoid_break_between, table_first_piece_bottom, truncated_top_margin, Page,
-    PaginationBuffer, PaginationState, SplitContainer,
+    can_be_split, current_page_has_content, current_page_is_occupied, enclose_content, extent_of,
+    fragment_layout, margin_box_top, new_page, rows_avoid_break_between, table_first_piece_bottom,
+    truncated_top_margin, visible_bottom, PaginationState, SplitContainer, OVERFLOW_EPSILON,
 };
 use crate::style::{BreakBetween, CaptionSide};
 
@@ -20,6 +21,9 @@ use crate::style::{BreakBetween, CaptionSide};
 /// Consecutive rows landing on the same page are gathered into one fragment (a `LaidOutBox`
 /// holding `LaidOutContent::Table`). A fragment inherits the table's own node and geometry,
 /// replacing only `content.y`/`content.height` and `FragmentPosition`.
+///
+/// Content that overflows the cells of a row past the bottom of the page goes on to the next
+/// pages outside the table, and the rows below follow it there in a fragment of their own.
 pub(super) fn place_table(
     container: &SplitContainer,
     table: &mut LaidOutTable,
@@ -73,7 +77,19 @@ pub(super) fn place_table(
     // The row placed last (its cells left out), to hand to the fragment that follows a break.
     let mut previous_row: Option<LaidOutTableRow> = None;
 
-    let repeat_head = !head_rows.is_empty() && head_height < page_height;
+    // Content that overflows the head is repeated with it, so it has to fit as well.
+    let head_visible_bottom = head_rows
+        .iter()
+        .flat_map(|row| &row.cells)
+        .map(visible_bottom)
+        .fold(head_bottom, f32::max);
+    let repeat_head = !head_rows.is_empty() && head_visible_bottom - head_top < page_height;
+    // The height a page has for a body row.
+    let body_height = page_height - if repeat_head { head_height } else { 0.0 };
+    // What the rows in `pending` put on the pages after this one, and the absolute Y of the
+    // bottom of those rows: a row above it is beside one of their `rowspan` cells.
+    let mut overflow = Overflow::default();
+    let mut overflow_row_bottom = f32::MIN;
     // A `caption-side: top` caption goes on the first fragment.
     let caption_is_top = table.caption_side == CaptionSide::Top;
     let mut pending_caption = table.caption.as_deref().filter(|_| caption_is_top).cloned();
@@ -97,7 +113,7 @@ pub(super) fn place_table(
     // The first piece of the table (see `table_first_piece_bottom`). When it does not fit in
     // what is left of the page, the whole table starts on the next one rather than leaving its
     // head alone at the bottom.
-    let first_piece_bottom = table_first_piece_bottom(&table.rows).unwrap_or(f32::MIN);
+    let first_piece_bottom = table_first_piece_bottom(&table.rows, page_height).unwrap_or(f32::MIN);
 
     // A queue rather than a plain iteration: at a break, the rows the page should not break
     // between go back to the front and are placed again on the next page. Each row keeps its
@@ -110,16 +126,25 @@ pub(super) fn place_table(
     while let Some((index, mut row, mut kind)) = queue.pop_front() {
         let mut row_top = table_row_top(&row);
         let mut cells_bottom = table_row_bottom(&row);
+        // The rows below content that went on to the next pages follow it there.
+        let follows_overflow = !overflow.is_empty() && row_top > overflow_row_bottom - 0.5;
         // The last row needs room for the table's closing collapsed border too. Other rows
         // need none: at a break after them the border can move to the next page whole. A row
         // split across pages needs it on its last piece only.
         let closes_table = index + 1 == row_count && !matches!(kind, RowKind::Piece);
-        let row_bottom = cells_bottom
-            + if closes_table {
-                table.trailing_gap
-            } else {
-                0.0
-            };
+        let closing_gap = if closes_table {
+            table.trailing_gap
+        } else {
+            0.0
+        };
+        let row_bottom = cells_bottom + closing_gap;
+        // The same with the content that overflows the row and has to share its page. The
+        // pieces of a split row are made to fit theirs.
+        let fit_bottom = if kind == RowKind::Whole {
+            row_fit_bottom(row.cells.iter(), row_top, cells_bottom, body_height) + closing_gap
+        } else {
+            row_bottom
+        };
         let extra_above = if index == 0 && is_first_fragment {
             caption_height
         } else {
@@ -140,15 +165,18 @@ pub(super) fn place_table(
             // towards it).
             let whole_first = index == 0 && kind == RowKind::Whole;
             let first_bottom = if whole_first {
-                first_piece_bottom.max(row_bottom)
+                first_piece_bottom.max(fit_bottom)
             } else {
-                row_bottom
+                fit_bottom
             };
             // ...unless the row would not fit an empty page either: a row cannot be kept
-            // whole anywhere then, so it starts here and splits.
+            // whole anywhere then, so it starts here and splits, provided some room is left
+            // for its content.
             let on_empty_page = row_bottom - (row_top - gap_above - extra_above)
                 + if is_first_fragment { top_extra } else { 0.0 };
-            let too_tall_for_a_page = may_split && on_empty_page > page_height;
+            let too_tall_for_a_page = may_split
+                && on_empty_page > page_height
+                && content_starts_above(&row, shift + page_height);
             if first_bottom - shift > page_height
                 && current_page_has_content(state)
                 && !too_tall_for_a_page
@@ -176,18 +204,43 @@ pub(super) fn place_table(
         //
         // A row that is to be split (see `split_tall_row`) takes the place of the first body
         // row in the same way, also on the first page, where breaking before it would leave
-        // the head alone.
-        let row_bottom_on_page = row_bottom - shift;
+        // the head alone. So does a row a break would not help (#223): one whose `rowspan`
+        // cell is taller than a page, say.
         let only_head = pending.iter().all(|r| r.section == TableSection::Head);
         let only_repeated_head = !is_first_fragment && only_head;
+        // Whether some cell that overflows here would fit below the head on the next page.
+        let break_helps = || {
+            let next_shift = row_top - row.boundary_above.gap() - head_height;
+            row.cells.iter().any(|cell| {
+                let (top, bottom) = (margin_box_top(cell), cell_bottom(cell));
+                let bottom =
+                    row_fit_bottom([cell].into_iter(), top, bottom, body_height) + closing_gap;
+                bottom - shift > page_height && bottom - next_shift <= page_height
+            })
+        };
+        let stays_below_first_head = is_first_fragment
+            && only_head
+            && repeat_head
+            && row.section != TableSection::Head
+            && !break_helps();
         let mut carried_back = false;
-        if row_bottom_on_page > page_height
-            && !pending.is_empty()
-            && !only_repeated_head
-            && !(may_split && only_head)
+        // A row without cells has nothing to draw, so it never breaks the page: what of its
+        // height does not fit is dropped at the break the next row makes.
+        if follows_overflow
+            || (fit_bottom - shift > page_height
+                && !row.cells.is_empty()
+                && !pending.is_empty()
+                && !only_repeated_head
+                && !stays_below_first_head
+                && !(may_split && only_head))
         {
-            // The rows the page should not break between go to the next page together.
-            let keep = rows_to_keep_at_break(&pending, &row);
+            // The rows the page should not break between go to the next page together, unless
+            // one of them has already put content on the pages after this one.
+            let keep = if overflow.is_empty() {
+                rows_to_keep_at_break(&pending, &row)
+            } else {
+                pending.len()
+            };
             if keep < pending.len() {
                 carried_back = true;
                 let mut carried = pending.split_off(keep);
@@ -239,7 +292,23 @@ pub(super) fn place_table(
                 state,
             );
             is_first_fragment = false;
-            new_page(state, cursor);
+            if overflow.is_empty() {
+                new_page(state, cursor);
+            } else {
+                overflow.place_after_fragment(container, state, cursor);
+                // Below the overflow there may be no room for the row, with the head above it.
+                // One that fits no page is split from where it starts, as elsewhere.
+                let head_offset = page_height - body_height;
+                let splits_here = may_split
+                    && row_bottom - row_top > body_height
+                    && content_starts_above(&row, row_top + page_height - *cursor - head_offset);
+                if !row.cells.is_empty()
+                    && !splits_here
+                    && *cursor + head_offset + (fit_bottom - row_top) > page_height
+                {
+                    new_page(state, cursor);
+                }
+            }
             fragment_top = *cursor;
             // Copy the heading rows to the top of the new page (the original rows are placed
             // on the first page as-is, so copies only appear from the second page on).
@@ -271,7 +340,8 @@ pub(super) fn place_table(
             && pending.iter().all(|r| r.section == TableSection::Head)
         {
             let head_offset = if repeat_head { head_height } else { 0.0 };
-            let pieces = split_tall_row(&mut row, shift, head_offset, page_height);
+            let below_content = current_page_is_occupied(state);
+            let pieces = split_tall_row(&mut row, shift, head_offset, page_height, below_content);
             let last = pieces.len() - 1;
             for (i, piece) in pieces.into_iter().enumerate().rev() {
                 // The rows below the split row go on from where it ended.
@@ -289,8 +359,23 @@ pub(super) fn place_table(
 
         previous_row = Some(without_cells(&row));
         shift_table_row_y_in_place(&mut row, shift);
+        *cursor = if row.cells.is_empty() {
+            row.bottom = row.bottom.min(page_height);
+            row.bottom.max(*cursor)
+        } else {
+            cells_bottom - shift
+        };
+        if kind == RowKind::Whole {
+            for cell in &mut row.cells {
+                if cell_bottom(cell) <= page_height + OVERFLOW_EPSILON
+                    && visible_bottom(cell) > page_height
+                {
+                    split_cell_overflow(cell, page_height, &mut overflow);
+                    overflow_row_bottom = overflow_row_bottom.max(cells_bottom);
+                }
+            }
+        }
         pending.push(row);
-        *cursor = cells_bottom - shift;
         // The rows after a split row sit below it by the same distance as in the layout.
         if let RowKind::LastPiece { resume_at } = kind {
             shift = resume_at - *cursor;
@@ -301,8 +386,38 @@ pub(super) fn place_table(
     // A `caption-side: bottom` caption goes on the last fragment.
     if !caption_is_top {
         if let Some(caption) = table.caption.as_deref() {
+            let caption_height = caption.layout.margin_box_height();
+            let caption_bottom = margin_box_top(caption) - shift + caption_height;
+            // Like a row, it follows content that went on to the next pages, and moves to the
+            // next page when it does not fit below the rows.
+            if !overflow.is_empty()
+                || (caption_bottom > page_height + OVERFLOW_EPSILON && !pending.is_empty())
+            {
+                flush_table_fragment(
+                    container,
+                    &mut pending,
+                    &mut pending_caption,
+                    fragment_top,
+                    *cursor,
+                    is_first_fragment,
+                    false,
+                    state,
+                );
+                is_first_fragment = false;
+                if overflow.is_empty() {
+                    new_page(state, cursor);
+                } else {
+                    overflow.place_after_fragment(container, state, cursor);
+                    if *cursor + caption_height > page_height {
+                        new_page(state, cursor);
+                    }
+                }
+                fragment_top = *cursor;
+                shift = margin_box_top(caption) - *cursor;
+            }
             let translated = shift_box_y(caption, shift);
-            *cursor += caption.layout.margin_box_height();
+            // From the caption itself, which sits below the `border-spacing` after the rows.
+            *cursor = margin_box_top(&translated) + caption_height;
             pending_caption = Some(translated);
         }
     }
@@ -317,7 +432,35 @@ pub(super) fn place_table(
         true,
         state,
     );
+    overflow.place_after_fragment(container, state, cursor);
     *cursor += bottom_extra;
+}
+
+/// Split the content of a cell, already in the coordinates of its page, that overflows the cell
+/// past the bottom of that page. The cell keeps its box and what stays on the page.
+fn split_cell_overflow(cell: &mut LaidOutBox, page_height: f32, overflow: &mut Overflow) {
+    let top = margin_box_top(cell);
+    // Without the cell's node and marker, which stay with the cell, the split makes no
+    // decoration fragment for it. Its `opacity` and `transform` reach the content on the later
+    // pages through a fragment of the cell there, and the content on this page through the cell.
+    let (node, layout) = (cell.node, cell.layout);
+    let drawn_as_unit = cell.fragmentation.drawn_as_unit();
+    let mut fragmentation = cell.fragmentation;
+    fragmentation.bookmarked = false;
+    fragmentation.set_drawn_as_unit(false);
+    let mut inner = LaidOutBox {
+        node: None,
+        layout: cell.layout,
+        fragmentation,
+        has_visible_decoration: false,
+        is_float: false,
+        content: std::mem::replace(&mut cell.content, LaidOutContent::Blocks(Vec::new())),
+        marker: None,
+        link: None,
+    };
+    cell.content = LaidOutContent::Blocks(overflow.split(&mut inner, top, page_height, |boxes| {
+        enclose_content(drawn_as_unit, node, &layout, boxes)
+    }));
 }
 
 /// How many of the rows of a fragment stay on its page when `next` does not fit below them.
@@ -362,15 +505,20 @@ enum RowKind {
 /// that splits, and the cells all end together (a cell spanning rows below does not, and the
 /// rows below it could not follow the split).
 fn row_splits_through_cells(row: &LaidOutTableRow, page_height: f32) -> bool {
-    let bottom_of = |cell: &LaidOutBox| margin_box_top(cell) + cell.layout.margin_box_height();
     let Some(first) = row.cells.first() else {
         return false;
     };
-    let bottom = bottom_of(first);
+    let bottom = cell_bottom(first);
     row.cells
         .iter()
-        .all(|cell| (bottom_of(cell) - bottom).abs() < 0.5)
+        .all(|cell| (cell_bottom(cell) - bottom).abs() < 0.5)
         && row.cells.iter().any(|cell| can_be_split(cell, page_height))
+}
+
+/// Whether the content of every cell of `row` starts above the absolute Y `foot`. Split where
+/// that is the foot of the page, the row would leave an empty piece that does not fit there.
+fn content_starts_above(row: &LaidOutTableRow, foot: f32) -> bool {
+    row.cells.iter().all(|cell| cell.layout.content.y < foot)
 }
 
 /// Split a table row that is taller than a page through its cells, as a block is, so that the
@@ -379,7 +527,8 @@ fn row_splits_through_cells(row: &LaidOutTableRow, page_height: f32) -> bool {
 /// Every cell is paginated on its own, as if it stood alone on the pages, from where it starts
 /// (`shift`, the translation from layout coordinates to the page the row starts on, says where
 /// that is). `head_offset` is the height of the head repeated at the top of the pages after
-/// the first, which the row's pieces there are placed below.
+/// the first, which the row's pieces there are placed below. `below_content` says whether the
+/// page the row starts on holds content above the table.
 ///
 /// A cell's content can land on later pages than the row starts on (a short cell, centred in
 /// the row's height), and the cell is as tall as the row whatever its content: so a cell has
@@ -397,6 +546,7 @@ fn split_tall_row(
     shift: f32,
     head_offset: f32,
     page_height: f32,
+    below_content: bool,
 ) -> Vec<LaidOutTableRow> {
     let height = page_height - head_offset;
 
@@ -424,6 +574,8 @@ fn split_tall_row(
             marker: None,
             link: cell.link.clone(),
         };
+        // The pieces below hold the cell's content themselves.
+        cell.fragmentation.set_drawn_as_unit(false);
         let start = (margin_box_top(cell) - shift - head_offset).max(0.0);
         // A cell holding one line has nothing to split, but its line may sit anywhere in the
         // height of the row (`vertical-align`). Made a block child, it is placed where it
@@ -449,7 +601,7 @@ fn split_tall_row(
         let mut pages: Vec<(Vec<LaidOutBox>, Option<f32>)> = Vec::new();
         let mut placed_whole = None;
         if can_be_split(cell, height) {
-            pages = paginate_cell(cell, start, height)
+            pages = paginate_alone(cell, start, height, below_content)
                 .into_iter()
                 .map(|page| take_decoration(&shell, page.boxes))
                 .collect();
@@ -510,6 +662,8 @@ fn split_tall_row(
     // The bottom of every cell's margin box on the last page.
     let last_page_end = row_end - (page_count - 1) as f32 * height;
 
+    let row_start = cells.iter().map(|c| c.start).fold(f32::MAX, f32::min);
+
     let mut pieces: Vec<LaidOutTableRow> = Vec::new();
     for page in 0..page_count {
         let origin = shift + head_offset + page as f32 * page_height;
@@ -549,6 +703,8 @@ fn split_tall_row(
         pieces.push(LaidOutTableRow {
             node: row.node,
             cells: fragments,
+            top: origin + if is_first { row_start } else { 0.0 },
+            bottom: origin + if is_last { last_page_end } else { height },
             section: row.section,
             group: row.group,
             fragmentation: row.fragmentation,
@@ -577,20 +733,6 @@ fn split_tall_row(
     pieces
 }
 
-/// Paginate one table cell from `start`, as if it were laid down alone on pages `height` tall.
-fn paginate_cell(cell: &mut LaidOutBox, start: f32, height: f32) -> Vec<Page> {
-    let mut buffer = PaginationBuffer::new();
-    let mut pages: Vec<Page> = Vec::new();
-    let mut cursor = start;
-    {
-        let mut on_flush = |page: Page| pages.push(page);
-        let mut state = PaginationState::new(&mut buffer, &mut on_flush);
-        place_box(cell, height, &mut state, &mut cursor);
-    }
-    pages.extend(buffer.buffer);
-    pages
-}
-
 /// What a table cell placed on one page: `boxes` is what [`place_split`](super::place_split)
 /// put there, with the decoration fragment it made for the cell (if the cell has any) first.
 /// Returns the rest, and the bottom of the cell's content box on the page according to that
@@ -617,6 +759,8 @@ fn without_cells(row: &LaidOutTableRow) -> LaidOutTableRow {
     LaidOutTableRow {
         node: row.node,
         cells: Vec::new(),
+        top: row.top,
+        bottom: row.bottom,
         section: row.section,
         group: row.group,
         fragmentation: row.fragmentation,
@@ -673,24 +817,36 @@ fn flush_table_fragment(
     state.active_mut().boxes.push(fragment);
 }
 
-/// The absolute Y of the top of a table row's margin box (the topmost among its cells).
-fn table_row_top(row: &LaidOutTableRow) -> f32 {
+/// The absolute Y of the top of a table row's margin box (the topmost among its cells, or the
+/// row's own top when it has none).
+pub(super) fn table_row_top(row: &LaidOutTableRow) -> f32 {
+    if row.cells.is_empty() {
+        return row.top;
+    }
     row.cells
         .iter()
         .map(margin_box_top)
         .fold(f32::MAX, f32::min)
 }
 
-/// The absolute Y of the bottom of a table row's margin box (the lowest among its cells).
+/// The absolute Y of the bottom of a table row's margin box (the lowest among its cells, or
+/// the row's own bottom when it has none).
 pub(super) fn table_row_bottom(row: &LaidOutTableRow) -> f32 {
-    row.cells
-        .iter()
-        .map(|cell| margin_box_top(cell) + cell.layout.margin_box_height())
-        .fold(f32::MIN, f32::max)
+    if row.cells.is_empty() {
+        return row.bottom;
+    }
+    row.cells.iter().map(cell_bottom).fold(f32::MIN, f32::max)
+}
+
+/// The absolute Y of the bottom of a table cell's margin box.
+fn cell_bottom(cell: &LaidOutBox) -> f32 {
+    margin_box_top(cell) + cell.layout.margin_box_height()
 }
 
 /// Translate a row (all of its cells) vertically in place.
 fn shift_table_row_y_in_place(row: &mut LaidOutTableRow, shift: f32) {
+    row.top -= shift;
+    row.bottom -= shift;
     for cell in &mut row.cells {
         shift_box_y_in_place(cell, shift);
     }
@@ -701,6 +857,8 @@ fn shift_table_row_y(row: &LaidOutTableRow, shift: f32) -> LaidOutTableRow {
     LaidOutTableRow {
         node: row.node,
         cells: row.cells.iter().map(|c| shift_box_y(c, shift)).collect(),
+        top: row.top - shift,
+        bottom: row.bottom - shift,
         section: row.section,
         group: row.group,
         fragmentation: row.fragmentation,

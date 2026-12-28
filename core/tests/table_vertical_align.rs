@@ -105,9 +105,14 @@ fn vertical_align_bottom_pushes_shorter_cell_content_down_end_to_end() {
         first_line_y(tall_cell).abs() < 0.5,
         "the tallest cell's own content should not shift"
     );
+    // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
+    let LaidOutContent::Inline(lines) = &short_cell.content else {
+        panic!("expected inline content");
+    };
+    let line_height = lines[0].rect.height;
     assert!(
-        (first_line_y(short_cell) - 70.0).abs() < 0.5,
-        "the shorter cell's content should be pushed down to the bottom (deficit=70px)"
+        (first_line_y(short_cell) - (80.0 - line_height)).abs() < 0.5,
+        "the shorter cell's line should end at the bottom of the row (80-{line_height}px)"
     );
 
     let dom = html::parse(html_src.as_bytes());

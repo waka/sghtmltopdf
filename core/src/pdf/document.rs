@@ -40,7 +40,7 @@
 //!   per-corner blending is not supported)
 //! - `border-style`'s `groove`/`ridge`/`inset`/`outset` (two-tone pseudo-3D shading) are not supported
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use pdf_writer::types::{ActionType, AnnotationType, LineCapStyle, StructRole, TextRenderingMode};
@@ -49,11 +49,11 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect as PdfRect, Ref, TextStr};
 use super::outline::{collect_bookmark_positions, write_outline, Bookmark, OutlineEntry};
 use crate::fonts::{Font, FontCollection};
 use crate::html::NodeId;
-use crate::img::resolve_against_base_href;
+use crate::img::{percent_decode, resolve_against_base_href};
 use crate::layout::{
     resolve_border, shape_standalone_line, EdgeSizes, EmphasisMark, FragmentPosition, LaidOutBox,
     LaidOutContent, LaidOutTable, LaidOutTableRow, Layout, LineBox, Page, PageSettings, Rect,
-    TableSection, TextRun,
+    TableSection, TextRun, UnitFragment,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -420,12 +420,7 @@ pub fn encode_pdf_with_options(
         // Collect the elements with `opacity < 1` first and allocate their Refs (the same
         // structure as images and fonts). Turning them into Form XObjects (drawing and
         // embedding the subtree) happens inside `render_box`, piling up in `pending_forms`.
-        let mut opacity_nodes = Vec::new();
-        for b in &page.boxes {
-            collect_opacity_uses(b, styles, &mut opacity_nodes);
-        }
-        let opacity_form_ids: HashMap<NodeId, Ref> =
-            opacity_nodes.iter().map(|&n| (n, alloc.next())).collect();
+        let opacity_form_ids = allocate_opacity_forms(&page.boxes, styles, &mut alloc);
         let mut pending_forms: Vec<(Ref, Vec<u8>)> = Vec::new();
 
         let mut content = Content::new();
@@ -473,6 +468,7 @@ pub fn encode_pdf_with_options(
                 if let Some(bookmark) = pending_bookmarks.remove(&node) {
                     outline_entries.push(OutlineEntry {
                         bookmark,
+                        scope: DestinationScope::FIRST,
                         page: page_id,
                         x: output.to_pt(x),
                         y: output.to_pt(y),
@@ -551,11 +547,13 @@ pub fn encode_pdf_with_options(
 
     // Write the annotations themselves. An internal anchor only references a named
     // destination, so which page the target is on (a forward reference or not) does not matter.
+    let anchors: HashSet<&str> = links.anchor_names.values().map(String::as_str).collect();
     for (id, area) in &link_annotations {
         write_link_annotation(
             pdf.annotation(*id),
             area,
             DestinationScope::FIRST,
+            |id| anchors.contains(anchor_destination_name(id).as_str()),
             links.annotation_base_href(),
             output.scale,
             None,
@@ -627,11 +625,13 @@ fn with_file_identifier(mut bytes: Vec<u8>) -> Vec<u8> {
 
 /// Write one `/Link` annotation. An internal anchor (`#id`) writes a named destination
 /// (`/Dest`) in `scope`, the scope of the document the link is in, and an external link a
-/// `/URI` action.
+/// `/URI` action. `is_anchor` tells whether an element has an `id` (see
+/// [`link_destination_name`]).
 pub(super) fn write_link_annotation(
     mut annotation: pdf_writer::writers::Annotation<'_>,
     area: &LinkArea,
     scope: DestinationScope,
+    is_anchor: impl Fn(&str) -> bool,
     base_href: Option<&str>,
     scale: f32,
     struct_parent: Option<i32>,
@@ -656,7 +656,7 @@ pub(super) fn write_link_annotation(
         // target does not exist, the name never appears in `/Dests` and a viewer simply does
         // nothing on a click.
         Some(id) => {
-            let name = scope.destination_name(id);
+            let name = link_destination_name(scope, id, is_anchor);
             annotation.pair(Name(b"Dest"), Name(name.as_bytes()));
         }
         None => {
@@ -671,12 +671,31 @@ pub(super) fn write_link_annotation(
     }
 }
 
+/// The name of the destination that a link to `#fragment` asks for in `scope`, following
+/// "the indicated part" of the HTML Standard: that of the element whose `id` is the fragment
+/// as written, and if there is none, that of the element whose `id` is the fragment
+/// percent-decoded and read as UTF-8. `is_anchor` tells whether an element has an `id`.
+/// When neither does, the name is that of the fragment as written.
+fn link_destination_name(
+    scope: DestinationScope,
+    fragment: &str,
+    is_anchor: impl Fn(&str) -> bool,
+) -> String {
+    if fragment.contains('%') && !is_anchor(fragment) {
+        let decoded = percent_decode(fragment);
+        let decoded = String::from_utf8_lossy(&decoded);
+        if is_anchor(&decoded) {
+            return scope.destination_name(&decoded);
+        }
+    }
+    scope.destination_name(fragment)
+}
+
 /// Build the name used for the PDF named destination from an anchor's `id`.
 ///
-/// Using the `id` value directly as a name object would require escaping spaces, `#` and
-/// delimiters. Only ASCII alphanumerics plus `-`/`_` are kept, everything else is replaced
-/// with `_`, and a prefix is added (a collision merely resolves "destinations of the same
-/// name to the first one" and breaks nothing).
+/// The `id` is kept whole after a prefix, so ids that differ have names that differ (#207).
+/// Writing the name object escapes what PDF syntax cannot hold (spaces, `#`, delimiters and
+/// non-ASCII bytes) as `#xx`; `pdf_writer::Name` does that.
 pub fn anchor_destination_name(id: &str) -> String {
     DestinationScope::FIRST.destination_name(id)
 }
@@ -697,13 +716,6 @@ impl DestinationScope {
     pub(crate) const FIRST: Self = Self(0);
 
     /// The scope of the document at `index` (0-based) among the documents of a PDF.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the documents after the first get theirs once a PDF can have several (#173)"
-        )
-    )]
     pub(crate) fn new(index: u32) -> Self {
         Self(index)
     }
@@ -717,13 +729,7 @@ impl DestinationScope {
             name.push_str(&self.0.to_string());
         }
         name.push('_');
-        for ch in id.chars() {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                name.push(ch);
-            } else {
-                name.push('_');
-            }
-        }
+        name.push_str(id);
         name
     }
 }
@@ -814,7 +820,8 @@ pub(super) fn write_document_info(
 }
 
 /// The shared logic assembling a page's `/Resources` dictionary, and the `/Resources`
-/// dictionary of each opacity group Form XObject (which has the same contents as the page's).
+/// dictionary of each opacity group Form XObject (which has the same contents as the page's,
+/// but only the forms of its own document).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_resources(
     mut resources: pdf_writer::writers::Resources<'_>,
@@ -1356,11 +1363,29 @@ pub(super) fn internal_anchor_target(href: &str) -> Option<&str> {
     href.strip_prefix('#').filter(|id| !id.is_empty())
 }
 
+/// Allocate a Ref for each opacity group the boxes of a page draw. An element has several where
+/// more than one of its fragments is on the page (a table and what overflowed it, say).
+pub(super) fn allocate_opacity_forms(
+    boxes: &[LaidOutBox],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    alloc: &mut RefAllocator,
+) -> HashMap<NodeId, Vec<Ref>> {
+    let mut nodes = Vec::new();
+    for b in boxes {
+        collect_opacity_uses(b, styles, &mut nodes);
+    }
+    let mut form_ids: HashMap<NodeId, Vec<Ref>> = HashMap::new();
+    for node in nodes {
+        form_ids.entry(node).or_default().push(alloc.next());
+    }
+    form_ids
+}
+
 /// Walk the page (or pages) recursively and collect the `NodeId`s of elements with
 /// `opacity < 1`. The same "collect the usage first, then allocate the Refs" structure as
 /// fonts and images. An `opacity` element always corresponds to a real DOM element (an
 /// anonymous box has no `style` and so cannot carry `opacity`), so `b.node` should always be `Some`.
-pub(super) fn collect_opacity_uses(
+fn collect_opacity_uses(
     b: &LaidOutBox,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     out: &mut Vec<NodeId>,
@@ -1425,7 +1450,7 @@ pub(super) fn render_box(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
     let style = b
@@ -1469,10 +1494,12 @@ fn render_box_with_style(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
-    let tagged = content.tag_begin(b.node);
+    // Content on a page its box does not reach is not part of what the box's element encloses.
+    let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
+    let tagged = content.tag_begin(b.node.filter(|_| !content_only));
     if style.transform.is_empty() {
         render_box_opacity_wrapped(
             content,
@@ -1530,7 +1557,7 @@ fn render_box_opacity_wrapped(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
     if style.opacity >= 1.0 {
@@ -1551,11 +1578,15 @@ fn render_box_opacity_wrapped(
         return;
     }
 
-    // `collect_opacity_uses` should have allocated this node's Ref in advance
-    // (`b.node` is always a real DOM element).
+    // `allocate_opacity_forms` should have allocated a Ref for each fragment of this node in
+    // advance (`b.node` is always a real DOM element), so take the first one not drawn yet.
     let form_ref = *b
         .node
         .and_then(|n| opacity_form_ids.get(&n))
+        .and_then(|refs| {
+            refs.iter()
+                .find(|r| !pending_forms.iter().any(|(drawn, _)| drawn == *r))
+        })
         .expect("an element with opacity < 1 should have had a Ref allocated in advance");
 
     let mut sub_content = Content::new();
@@ -1658,7 +1689,7 @@ fn render_box_with_style_inner(
     image_ids: &HashMap<usize, ImageIds>,
     background_images: &HashMap<NodeId, Rc<PreparedImage>>,
     alpha_gs_names: &[String],
-    opacity_form_ids: &HashMap<NodeId, Ref>,
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
     // `visibility: hidden` (with `collapse` treated the same). This box's own decoration and
@@ -1671,7 +1702,7 @@ fn render_box_with_style_inner(
     if style.visibility.is_hidden() {
         match &b.content {
             LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
-                for child in paint_order(children, styles) {
+                for child in children_to_paint(b, children, styles) {
                     render_box(
                         content,
                         child,
@@ -1758,17 +1789,21 @@ fn render_box_with_style_inner(
                 })
         });
 
-    let decoration = content.mark_artifact_begin();
-    render_box_decoration(
-        content,
-        &b.layout,
-        style,
-        settings,
-        background_image_paint,
-        alpha_gs_names,
-    );
-    render_outline(content, &b.layout, style, settings);
-    content.mark_end(decoration);
+    // A page only the content reaches has nothing of the box itself.
+    let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
+    if !content_only {
+        let decoration = content.mark_artifact_begin();
+        render_box_decoration(
+            content,
+            &b.layout,
+            style,
+            settings,
+            background_image_paint,
+            alpha_gs_names,
+        );
+        render_outline(content, &b.layout, style, settings);
+        content.mark_end(decoration);
+    }
 
     // The marker of a `display: list-item`. It reuses the same `render_line` as an ordinary
     // text line.
@@ -1777,13 +1812,14 @@ fn render_box_with_style_inner(
         render_line(content, marker, fonts, settings, text_fonts, alpha_gs_names);
         content.tag_end(label);
     }
-    let list_body = content.tag_begin_list_body(b.node);
+    let list_body = content.tag_begin_list_body(b.node.filter(|_| !content_only));
 
     // `overflow: hidden`/`scroll`/`auto` (not distinguished; all clip the same way).
     // The decoration (background, borders, outline, marker) is drawn above and is unaffected
     // by the clip. The clip boundary is the padding box, rounded by the padding edge curve
     // when a `border-radius` is set (CSS Backgrounds 3, 5.3).
-    if style.overflow.clips() {
+    let clips = style.overflow.clips() && !content_only;
+    if clips {
         let radii = inner_radii(
             effective_radii(&b.layout, style),
             b.layout.border_box(),
@@ -1795,7 +1831,7 @@ fn render_box_with_style_inner(
 
     match &b.content {
         LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
-            for child in paint_order(children, styles) {
+            for child in children_to_paint(b, children, styles) {
                 render_box(
                     content,
                     child,
@@ -1982,8 +2018,24 @@ fn render_box_with_style_inner(
     }
 
     content.tag_end(list_body);
-    if style.overflow.clips() {
+    if clips {
         content.restore_state();
+    }
+}
+
+/// The children of `b` in the order they are drawn: that of [`paint_order`], except in a
+/// fragment pagination put together. Its content is what was placed on the page, with the
+/// background of a split descendant beside what it holds, so it is drawn in the order it is in,
+/// like the boxes of the page itself.
+fn children_to_paint<'a>(
+    b: &LaidOutBox,
+    children: &'a [LaidOutBox],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> Vec<&'a LaidOutBox> {
+    if b.fragmentation.unit_fragment().is_some() {
+        children.iter().collect()
+    } else {
+        paint_order(children, styles)
     }
 }
 
@@ -2265,11 +2317,11 @@ fn set_top_edge(style: &mut ComputedStyle, (width, border_style, color): BorderE
 /// One table row's band, with the styles of the row and of its row group, for merging row
 /// and row-group borders into the collapsed cell borders.
 ///
-/// `LaidOutTableRow` carries no geometry, so a row's band runs from the top of its cells to
-/// the top of the next row (the bottom of its tallest cell for the last row); `cells_bottom`
-/// is where its cells end, above the space the layout keeps for the borders below the row. A
-/// row that holds no cell of its own (every column taken by a `rowspan` from above) has no
-/// band and takes no part.
+/// A row's band runs from the top of its cells to the top of the next row (the bottom of its
+/// tallest cell for the last row); `cells_bottom` is where its cells end, above the space the
+/// layout keeps for the borders below the row. A row that holds no cell of its own (an empty
+/// one, or one with every column taken by a `rowspan` from above) has no band and takes no
+/// part.
 #[derive(Debug)]
 struct CollapsedRow<'a> {
     top: f32,
@@ -2912,6 +2964,10 @@ type CornerRadiusPx = (f32, f32);
 /// fragments pagination produced ([`FragmentPosition`]). On a continuing fragment
 /// (`Middle`, the top of a `Last`, the bottom of a `First`), the radius of any corner
 /// touching that edge is set to 0, so an edge that has no border is not rounded.
+///
+/// A percentage radius resolves against the border box, and radii too large for it are
+/// scaled down together ([`fit_radii`]), so `50%` draws a circle or ellipse and
+/// `border-radius: 9999px` draws a pill on any box.
 fn effective_radii(
     layout: &Layout,
     style: &ComputedStyle,
@@ -2929,29 +2985,60 @@ fn effective_radii(
         layout.fragment,
         FragmentPosition::Whole | FragmentPosition::Last
     );
-    let px = |r: CornerRadius| (r.horizontal.0, r.vertical.0);
+    let border_box = layout.border_box();
+    let px = |r: CornerRadius| r.resolve_px(border_box.width, border_box.height);
+    let radii = fit_radii(
+        (
+            px(style.border_top_left_radius),
+            px(style.border_top_right_radius),
+            px(style.border_bottom_right_radius),
+            px(style.border_bottom_left_radius),
+        ),
+        border_box.width,
+        border_box.height,
+    );
+    let keep = |keep: bool, radius: CornerRadiusPx| if keep { radius } else { (0.0, 0.0) };
     (
-        if apply_top {
-            px(style.border_top_left_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_top {
-            px(style.border_top_right_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_bottom {
-            px(style.border_bottom_right_radius)
-        } else {
-            (0.0, 0.0)
-        },
-        if apply_bottom {
-            px(style.border_bottom_left_radius)
-        } else {
-            (0.0, 0.0)
-        },
+        keep(apply_top, radii.0),
+        keep(apply_top, radii.1),
+        keep(apply_bottom, radii.2),
+        keep(apply_bottom, radii.3),
     )
+}
+
+/// Scale every radius by one factor so that no two adjacent corners overlap along a side
+/// (CSS Backgrounds 3, 5.5): the factor is the smallest of side / sum of the two radii on
+/// it, capped at 1. Negative radii count as 0. Clamping each radius to half its side on its
+/// own would draw a pill (`9999px` on a wide, short box) as an ellipse.
+fn fit_radii(
+    (tl, tr, br, bl): (
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+    ),
+    width: f32,
+    height: f32,
+) -> (
+    CornerRadiusPx,
+    CornerRadiusPx,
+    CornerRadiusPx,
+    CornerRadiusPx,
+) {
+    let positive = |(rx, ry): CornerRadiusPx| (rx.max(0.0), ry.max(0.0));
+    let (tl, tr, br, bl) = (positive(tl), positive(tr), positive(br), positive(bl));
+    let factor = [
+        (width, tl.0 + tr.0),
+        (height, tr.1 + br.1),
+        (width, bl.0 + br.0),
+        (height, tl.1 + bl.1),
+    ]
+    .into_iter()
+    .filter(|&(_, sum)| sum > 0.0)
+    .map(|(side, sum)| side.max(0.0) / sum)
+    .fold(1.0_f32, f32::min);
+    let scale = |(rx, ry): CornerRadiusPx| (rx * factor, ry * factor);
+    (scale(tl), scale(tr), scale(br), scale(bl))
 }
 
 /// The number of alpha quantisation steps (21 steps of 0.05).
@@ -3293,10 +3380,10 @@ fn render_background_image(
 /// Paint a `<tr>`'s (`display: table-row`'s) `background-color` as a rectangle covering that
 /// row's cells.
 ///
-/// A row box carries no geometry on `LaidOutTableRow`, so the union of the border boxes of
-/// the cells belonging to the row is taken as the row's rectangle (with `border-spacing`, the
-/// gaps between cells are painted with the row background too, which looks the same as CSS2.1
-/// 17.5.1's drawing order, where the row background sits beneath the cell backgrounds).
+/// The union of the border boxes of the cells belonging to the row is taken as the row's
+/// rectangle (with `border-spacing`, the gaps between cells are painted with the row
+/// background too, which looks the same as CSS2.1 17.5.1's drawing order, where the row
+/// background sits beneath the cell backgrounds). A row with no cells draws nothing.
 /// Both the CSS `tr { background-color: ... }` and the legacy presentational attribute
 /// `<tr bgcolor>` are drawn through this path.
 fn render_row_background(
@@ -5185,27 +5272,48 @@ pub struct PageOverlay {
     pub styles: HashMap<NodeId, Rc<ComputedStyle>>,
     /// The drawing settings relative to the margin area.
     pub settings: PageSettings,
-    /// The clip rectangle trimming any overflow (CSS px, origin at the page's top left): the
-    /// top margin for a header, everything below the top margin for a footer.
+    /// The clip rectangle trimming any overflow (CSS px of `settings`, origin at the page's top
+    /// left): the top margin for a header, everything below the top margin for a footer.
     pub clip: Rect,
 }
 
-/// Draw a [`PageOverlay`] into the page's content stream.
+/// Scale what is laid out on the page `settings` to the page `page_settings` it is drawn on: the
+/// same paper, whose CSS px have another size when smart shrinking has made one of them larger.
+fn scale_to_page(
+    content: &mut RenderTarget<'_>,
+    settings: &PageSettings,
+    page_settings: &PageSettings,
+) {
+    if settings.size.width != page_settings.size.width {
+        let scale = page_settings.size.width / settings.size.width;
+        content.transform([scale, 0.0, 0.0, scale, 0.0, 0.0]);
+    }
+}
+
+/// Draw a [`PageOverlay`] into the content stream of the page `page_settings`.
+///
+/// Returns the Form XObjects of its opacity groups, for the caller to write out. Their Refs are
+/// allocated here, for this overlay alone: the header and the footer are documents of their
+/// own, so the same `NodeId` can be an element of each.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_page_overlay(
     content: &mut RenderTarget<'_>,
     overlay: &PageOverlay,
+    page_settings: &PageSettings,
     fonts: &FontCollection,
     text_fonts: &TextFonts<'_>,
     alpha_gs_names: &[String],
     image_ids: &HashMap<usize, ImageIds>,
-) {
+    alloc: &mut RefAllocator,
+) -> Vec<(Ref, Vec<u8>)> {
     if overlay.boxes.is_empty() {
-        return;
+        return Vec::new();
     }
-    let empty_form_ids: HashMap<NodeId, Ref> = HashMap::new();
+    let opacity_form_ids = allocate_opacity_forms(&overlay.boxes, &overlay.styles, alloc);
     let mut pending_forms: Vec<(Ref, Vec<u8>)> = Vec::new();
 
     content.save_state();
+    scale_to_page(content, &overlay.settings, page_settings);
     // Clip to `overlay.clip` (the margin is never grown automatically): a header to the top
     // margin, a footer to everything below the top margin, so what a footer pulls up above
     // the bottom margin draws over the content area (see `overlay_area` in `engine.rs`).
@@ -5225,20 +5333,23 @@ pub(super) fn render_page_overlay(
             image_ids,
             &overlay.background_images,
             alpha_gs_names,
-            &empty_form_ids,
+            &opacity_form_ids,
             &mut pending_forms,
         );
     }
     content.restore_state();
+    pending_forms
 }
 
-/// Draw the rule for `--header-line`/`--footer-line`.
+/// Draw the rule for `--header-line`/`--footer-line` into the content stream of the page
+/// `page_settings`.
 ///
 /// A margin box supports no decoration (no borders), so it is drawn directly as a horizontal
 /// line when the page is drawn. The positions are the top (header) and bottom (footer) of the content area.
 pub(super) fn render_header_footer_rules(
     content: &mut RenderTarget<'_>,
     settings: &PageSettings,
+    page_settings: &PageSettings,
     header_line: bool,
     footer_line: bool,
 ) {
@@ -5249,6 +5360,7 @@ pub(super) fn render_header_footer_rules(
     let x1 = settings.size.width - settings.margin.right;
 
     content.save_state();
+    scale_to_page(content, settings, page_settings);
     content.set_stroke_rgb(0.0, 0.0, 0.0);
     content.set_line_width(1.0);
     if header_line {
@@ -5274,12 +5386,14 @@ fn shape_margin_boxes_for_page(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
+    starts_document: bool,
     total_pages: Option<usize>,
 ) -> Vec<ShapedMarginBox> {
     if page_rules.is_empty() {
         return Vec::new();
     }
-    let is_first = page_number == 1;
+    // `:first` is page number 1, and the first page of each document after the first (#173).
+    let is_first = page_number == 1 || starts_document;
     let is_left = page_number.is_multiple_of(2);
     let resolved = resolve_page_rules(page_rules, is_first, is_left);
 
@@ -5309,20 +5423,29 @@ fn shape_margin_boxes_for_page(
         .collect()
 }
 
-/// Draw the settled result of `shape_margin_boxes_for_page` into the content stream for real
-/// (placing the origin according to the alignment and then reusing `render_line`).
+/// Draw the settled result of `shape_margin_boxes_for_page` into the content stream of the page
+/// `page_settings` for real (placing the origin according to the alignment and then reusing
+/// `render_line`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_margin_boxes(
     content: &mut RenderTarget<'_>,
     settings: &PageSettings,
+    page_settings: &PageSettings,
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
+    starts_document: bool,
     total_pages: Option<usize>,
     text_fonts: &TextFonts<'_>,
 ) {
-    for shaped in shape_margin_boxes_for_page(settings, fonts, page_rules, page_number, total_pages)
-    {
+    for shaped in shape_margin_boxes_for_page(
+        settings,
+        fonts,
+        page_rules,
+        page_number,
+        starts_document,
+        total_pages,
+    ) {
         let mut line = shaped.line;
         line.rect.x = match shaped.h_align {
             HAlign::Left => shaped.rect.x,
@@ -5334,7 +5457,15 @@ pub(super) fn render_margin_boxes(
             VAlign::Middle => shaped.rect.y + (shaped.rect.height - line.rect.height) / 2.0,
             VAlign::Bottom => shaped.rect.y + shaped.rect.height - line.rect.height,
         };
+        let scaled = settings.size.width != page_settings.size.width;
+        if scaled {
+            content.save_state();
+            scale_to_page(content, settings, page_settings);
+        }
         render_line(content, &line, fonts, settings, text_fonts, &[]);
+        if scaled {
+            content.restore_state();
+        }
     }
 }
 
@@ -5345,11 +5476,18 @@ pub(super) fn collect_margin_box_usage(
     fonts: &FontCollection,
     page_rules: &[PageRule],
     page_number: usize,
+    starts_document: bool,
     total_pages: Option<usize>,
     usages: &mut [FontUsage],
 ) {
-    for shaped in shape_margin_boxes_for_page(settings, fonts, page_rules, page_number, total_pages)
-    {
+    for shaped in shape_margin_boxes_for_page(
+        settings,
+        fonts,
+        page_rules,
+        page_number,
+        starts_document,
+        total_pages,
+    ) {
         collect_line_usage(&shaped.line, fonts, usages);
     }
 }
@@ -6046,6 +6184,39 @@ mod tests {
     }
 
     #[test]
+    fn fit_radii_scale_all_corners_together_when_two_overlap() {
+        // A pill: 9999px on an 80 x 24 box becomes 12px on every corner, not an ellipse.
+        let huge = (9999.0, 9999.0);
+        let (tl, tr, br, bl) = fit_radii((huge, huge, huge, huge), 80.0, 24.0);
+        for corner in [tl, tr, br, bl] {
+            assert!((corner.0 - 12.0).abs() < 0.01 && (corner.1 - 12.0).abs() < 0.01);
+        }
+        // Radii that already fit are left alone, even one longer than half its side.
+        let radii = ((90.0, 10.0), (10.0, 10.0), (10.0, 10.0), (90.0, 10.0));
+        assert_eq!(fit_radii(radii, 100.0, 100.0), radii);
+        // Only the side that overflows sets the factor (0.5), and it applies to all corners.
+        let (tl, tr, br, bl) = fit_radii(
+            ((60.0, 8.0), (40.0, 8.0), (4.0, 4.0), (4.0, 4.0)),
+            50.0,
+            100.0,
+        );
+        assert_eq!(
+            [tl, tr, br, bl],
+            [(30.0, 4.0), (20.0, 4.0), (2.0, 2.0), (2.0, 2.0)]
+        );
+        // A negative radius counts as 0.
+        assert_eq!(
+            fit_radii(
+                ((-5.0, -5.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)),
+                10.0,
+                10.0
+            )
+            .0,
+            (0.0, 0.0)
+        );
+    }
+
+    #[test]
     fn spread_radii_grow_a_box_shadow_shape_as_the_spec_describes() {
         let radii = ((0.0, 0.0), (10.0, 10.0), (2.0, 6.0), (8.0, 8.0));
         let (tl, tr, br, bl) = spread_radii(radii, 4.0);
@@ -6287,6 +6458,41 @@ mod tests {
             !text.contains(" re\n"),
             "rounded box should not use a plain rectangle"
         );
+    }
+
+    /// The decompressed content stream of one `.box` styled with `box_css`.
+    fn content_stream_of_box(box_css: &str) -> Vec<u8> {
+        let ua = user_agent_stylesheet();
+        let fonts = test_fonts();
+        let settings = PageSettings::default();
+        let dom = html::parse(br#"<div class="box"></div>"#);
+        let author = parse_stylesheet(&format!(".box {{ {box_css} }}"));
+        let styles = compute_styles(&dom, &ua, &author);
+        let pages = paginate_document(&dom, &styles, &fonts, &settings);
+        decompressed_stream_bytes(&encode_pdf(
+            &pages,
+            &styles,
+            &HashMap::new(),
+            &fonts,
+            &settings,
+        ))
+    }
+
+    #[test]
+    fn percentage_and_infinite_border_radius_draw_curved_paths() {
+        for radius in ["50%", "9999px", "calc(infinity * 1px)"] {
+            let stream = content_stream_of_box(&format!(
+                "width: 80px; height: 24px; background-color: rgb(0, 0, 255); border-radius: {radius};"
+            ));
+            assert!(
+                count_occurrences(&stream, b" c\n") >= 4,
+                "border-radius: {radius} should round the corners"
+            );
+            assert!(
+                !String::from_utf8_lossy(&stream).contains(" re\n"),
+                "border-radius: {radius} should not draw a plain rectangle"
+            );
+        }
     }
 
     /// Paginate a rounded, bordered box three pages tall onto 400x200 pages with no page
@@ -7780,14 +7986,28 @@ mod tests {
         assert_eq!(DestinationScope::new(1).destination_name("sec1"), "a1_sec1");
         assert_eq!(
             DestinationScope::new(12).destination_name("sec 1"),
-            "a12_sec_1"
+            "a12_sec 1"
         );
     }
 
     #[test]
     fn no_two_scopes_name_a_destination_alike() {
         // Ids that look like the number of a scope, or of a prefix, are the awkward ones.
-        let ids = ["x", "1_x", "11_x", "_x", "", "a", "a_x", "1", "11"];
+        let ids = [
+            "x",
+            "1_x",
+            "11_x",
+            "_x",
+            "",
+            "a",
+            "a_x",
+            "1",
+            "11",
+            "sec 1",
+            "sec_1",
+            "はじめに",
+            "おわりに",
+        ];
         let mut seen = HashSet::new();
         for scope in (0..120).map(DestinationScope::new) {
             for id in ids {
@@ -7801,11 +8021,12 @@ mod tests {
     }
 
     #[test]
-    fn destination_names_are_sanitised_for_pdf_names() {
-        assert_eq!(anchor_destination_name("sec1"), "a_sec1");
-        assert_eq!(anchor_destination_name("sec 1"), "a_sec_1");
-        assert_eq!(anchor_destination_name("日本語"), "a____");
-        assert_eq!(anchor_destination_name("a-b_c"), "a_a-b_c");
+    fn a_destination_name_keeps_every_character_of_the_id() {
+        // #207: a name that drops characters is shared by ids that differ only in them.
+        // Escaping for the PDF syntax is left to the writing of the name object.
+        for id in ["sec1", "sec 1", "日本語", "a-b_c", "q&\"<x#/%"] {
+            assert_eq!(anchor_destination_name(id), format!("a_{id}"));
+        }
     }
 
     #[test]

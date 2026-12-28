@@ -5,12 +5,18 @@
 
 use cssparser::UnicodeRange;
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::style::{FontStyle, FontWeight};
 
 use super::face::{FontFaceKey, LoadedFontFace};
 use super::font::Font;
+
+/// A document's view of a [`FontCollection`]: the indices of the faces it can use, in the
+/// order of precedence.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FontView(Rc<[usize]>);
 
 /// The fonts a conversion can draw with, in registration order.
 ///
@@ -20,17 +26,24 @@ use super::font::Font;
 /// later document is read can be used from that point on without touching the pages already
 /// written.
 ///
-/// Selection also treats the order as the order of precedence, so a face added later never
-/// takes over from an earlier one with the same family, weight and style. It has no notion
-/// of documents. That is not enough once several are joined into one PDF (#173), where CSS
-/// is per document: if two declare `Brand` from different files, the second one's text
-/// would be drawn with the first one's face. Selection will then have to be limited to the
-/// faces the current document declared, plus those of `--font` and the system.
+/// Selection does not walk the whole collection but the current document's **view** of it.
+/// CSS is per document, so in a PDF of several (#173) one must not draw with the `@font-face`
+/// of another: if two declare `Brand` from different files, each gets its own. A view holds
+/// the faces every document has (`--font` and the generic fonts), then those the current one
+/// brought in, in the order it did. Selection treats that order as the order of precedence,
+/// so a face added later never takes over from an earlier one with the same family, weight
+/// and style, and a document selects the same faces as it would on its own. With a single
+/// document the view is the whole collection.
 pub struct FontCollection {
     fonts: Vec<Font>,
-    /// The `@font-face` rules loaded so far ([`super::load_new_font_faces`]), so that a rule
-    /// repeated by a later document is not loaded again.
-    loaded_faces: HashSet<FontFaceKey>,
+    /// The faces the current document can use, as indices into `fonts`, in the order of
+    /// precedence.
+    view: Vec<usize>,
+    /// The number of faces, from the start of `fonts`, that every document has.
+    shared: usize,
+    /// The face loaded for each `@font-face` rule so far ([`super::load_new_font_faces`]),
+    /// so that a rule repeated by a later document is not loaded again.
+    loaded_faces: HashMap<FontFaceKey, usize>,
     /// The family name declared in CSS for a font loaded from `@font-face` or from the
     /// system fonts. Entries that are `None` (fonts named explicitly with `--font` and the
     /// like) are matched on the font's own `name` table (`Font::family_name`).
@@ -55,7 +68,9 @@ impl FontCollection {
         let len = fonts.len();
         Self {
             fonts,
-            loaded_faces: HashSet::new(),
+            view: (0..len).collect(),
+            shared: len,
+            loaded_faces: HashMap::new(),
             declared_families: vec![None; len],
             declared_weights: vec![None; len],
             declared_styles: vec![None; len],
@@ -79,6 +94,7 @@ impl FontCollection {
         unicode_range: Vec<UnicodeRange>,
         font: Font,
     ) {
+        self.view.push(self.fonts.len());
         self.fonts.push(font);
         self.declared_families.push(Some(family));
         self.declared_weights.push(weight);
@@ -87,15 +103,15 @@ impl FontCollection {
         self.auto_fallbacks.push(false);
     }
 
-    /// Whether the `@font-face` rule `key` stands for was already added by
-    /// [`Self::push_loaded_face`].
-    pub(super) fn has_loaded_face(&self, key: &FontFaceKey) -> bool {
-        self.loaded_faces.contains(key)
+    /// The face already added for the `@font-face` rule `key` stands for, if any
+    /// ([`Self::push_loaded_face`]).
+    pub(super) fn loaded_face(&self, key: &FontFaceKey) -> Option<usize> {
+        self.loaded_faces.get(key).copied()
     }
 
     /// Add a face loaded from the `@font-face` rule `key` stands for, and remember the rule.
     pub(super) fn push_loaded_face(&mut self, key: FontFaceKey, face: LoadedFontFace) {
-        self.loaded_faces.insert(key);
+        self.loaded_faces.entry(key).or_insert(self.fonts.len());
         self.push_font_face(
             face.family,
             Some(face.weight),
@@ -103,6 +119,69 @@ impl FontCollection {
             face.unicode_range,
             face.font,
         );
+    }
+
+    /// Let the current document use the face at `index`, which an earlier one added.
+    pub(super) fn show(&mut self, index: usize) {
+        if !self.view.contains(&index) {
+            self.view.push(index);
+        }
+    }
+
+    /// Add a system font for the current document: one looked up by its family name, or one
+    /// found by character coverage (`fallback`).
+    ///
+    /// Where an earlier document added the same face under the same name, the current one is
+    /// given that face instead of a second copy of it.
+    pub(crate) fn push_system_face(&mut self, family: String, font: Font, fallback: bool) {
+        // Only a face of an earlier document can be missing from the view. An `@font-face`
+        // one declares a weight, which a system font does not.
+        let earlier = (self.shared..self.fonts.len()).find(|&i| {
+            !self.view.contains(&i)
+                && self.declared_weights[i].is_none()
+                && self.auto_fallbacks[i] == fallback
+                && self.declared_families[i].as_deref() == Some(family.as_str())
+                && self.fonts[i].face_index() == font.face_index()
+                && self.fonts[i].data() == font.data()
+        });
+        match earlier {
+            Some(index) => self.view.push(index),
+            None if fallback => self.push_fallback_font_face(family, font),
+            None => self.push_font_face(family, None, None, Vec::new(), font),
+        }
+    }
+
+    /// Make the faces added so far the ones every document has.
+    pub(crate) fn share_fonts(&mut self) {
+        self.shared = self.fonts.len();
+    }
+
+    /// Start a document: its view holds the shared faces only, until it adds its own.
+    pub(crate) fn begin_document(&mut self) {
+        self.view = (0..self.shared).collect();
+    }
+
+    /// The current document's view, to go back to it later ([`Self::use_view`]) for what is
+    /// drawn after other documents have been read.
+    pub(crate) fn view(&self) -> FontView {
+        FontView(self.view.as_slice().into())
+    }
+
+    /// Select from `view` from now on.
+    pub(crate) fn use_view(&mut self, view: &FontView) {
+        if self.view != *view.0 {
+            self.view = view.0.to_vec();
+        }
+    }
+
+    /// The indices of the faces in the current document's view, in the order of precedence.
+    pub(crate) fn visible(&self) -> impl Iterator<Item = usize> + '_ {
+        self.view.iter().copied()
+    }
+
+    /// Whether the current document has no face to draw with.
+    pub(crate) fn view_is_empty(&self) -> bool {
+        self.view.is_empty()
     }
 
     /// Add a fallback font found automatically from character coverage
@@ -150,7 +229,8 @@ impl FontCollection {
     /// the family of the first registered font that can draw `c` (one that is bold/italic
     /// as requested if there is one), and in it the face closest to `weight`/`style`
     /// (see [`Self::first_registered_match`]); (3) failing all that, the first font
-    /// in the collection (which renders as tofu). `None` only when the collection is empty.
+    /// (which renders as tofu). All of this is within the current document's view; `None`
+    /// only when that is empty.
     ///
     /// Whether the chosen font really satisfies the requested `weight`/`style` can be
     /// checked separately with [`Self::is_bold`]/[`Self::is_italic`] (callers use that to
@@ -162,9 +242,7 @@ impl FontCollection {
         style: FontStyle,
         c: char,
     ) -> Option<usize> {
-        if self.fonts.is_empty() {
-            return None;
-        }
+        let &first_font = self.view.first()?;
 
         for family in families {
             if let Some(index) =
@@ -193,7 +271,7 @@ impl FontCollection {
             });
         }
 
-        Some(0)
+        Some(first_font)
     }
 
     /// The first font in registration order whose `unicode-range` (if declared) contains
@@ -206,7 +284,7 @@ impl FontCollection {
         c: char,
     ) -> Option<usize> {
         let mut first_match = None;
-        for (i, f) in self.fonts.iter().enumerate() {
+        for (i, f) in self.visible_fonts() {
             if !self.in_unicode_range(i, c) || !f.has_glyph(c) {
                 continue;
             }
@@ -236,7 +314,7 @@ impl FontCollection {
     ///
     /// `unicode-range` acts as a hard filter: if a declared range does not contain `c`, the
     /// font is excluded from the candidates even when it really does have a glyph for `c`.
-    /// Between equally good fonts the first in scan order (= registration order = CSS source
+    /// Between equally good fonts the first in scan order (= the view's order = CSS source
     /// order) is taken, so overlapping ranges within the same family/weight/style naturally
     /// resolve as "declaration order wins".
     ///
@@ -254,7 +332,7 @@ impl FontCollection {
         // (not the requested style, weight preference): the lower, the better.
         type Rank = (bool, (u8, u16));
         let mut best: Option<(usize, Rank)> = None;
-        for (i, f) in self.fonts.iter().enumerate() {
+        for (i, f) in self.visible_fonts() {
             if !eligible(i, f) || !self.in_unicode_range(i, c) || !f.has_glyph(c) {
                 continue;
             }
@@ -286,21 +364,25 @@ impl FontCollection {
         }
     }
 
+    /// The current document's view: each face's index and font, in the order of precedence.
+    fn visible_fonts(&self) -> impl Iterator<Item = (usize, &Font)> {
+        self.view.iter().map(|&i| (i, &self.fonts[i]))
+    }
+
     /// Whether a font matching `family` (from `--font`, `@font-face` or the system fonts
-    /// alike) is already in the collection, ignoring weight and style.
+    /// alike) is already in the current document's view, ignoring weight and style.
     pub fn has_family(&self, family: &str) -> bool {
-        self.fonts
-            .iter()
-            .enumerate()
+        self.visible_fonts()
             .any(|(i, f)| self.matches_family(i, f, family))
     }
 
     /// Whether a font matching `family` that also really satisfies `weight`/`style` (bold or
-    /// not, italic or not) is already in the collection. System font discovery uses this to look only for the
+    /// not, italic or not) is already in the current document's view. System font discovery uses this to
+    /// look only for the
     /// weights and styles the existing fonts cannot cover (a Bold request against a family
     /// that only has Regular, say).
     pub fn has_matching_face(&self, family: &str, weight: FontWeight, style: FontStyle) -> bool {
-        self.fonts.iter().enumerate().any(|(i, f)| {
+        self.visible_fonts().any(|(i, f)| {
             self.matches_family(i, f, family)
                 && self.is_bold(i) == weight.is_bold()
                 && self.is_italic(i) == (style == FontStyle::Italic)

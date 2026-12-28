@@ -1,16 +1,67 @@
 //! Splitting a grid container across pages by row band.
 use super::super::block::{shift_box_y, FragmentationHints, LaidOutBox, LaidOutContent};
 use super::super::grid::{LaidOutGrid, LaidOutGridRow};
+use super::overflow::{row_fit_bottom, Overflow};
 use super::{
-    current_page_has_content, fragment_layout, new_page, truncated_top_margin, PaginationState,
-    SplitContainer,
+    border_box_bottom, current_page_is_occupied, fragment_layout, margin_box_top, new_page,
+    truncated_top_margin, visible_bottom, PaginationState, SplitContainer, OVERFLOW_EPSILON,
 };
+
+/// The items of a row band whose content may overflow the band. In a band an item spans the
+/// bottom of, an item with nothing overflowing its own box is left out: it reaches the bands
+/// below because it spans them.
+fn overflowing_items(row: &LaidOutGridRow) -> impl Iterator<Item = &LaidOutBox> + Clone {
+    row.items.iter().filter(|item| {
+        !row.spans_bottom || visible_bottom(item) > border_box_bottom(item) + OVERFLOW_EPSILON
+    })
+}
+
+/// [`row_fit_bottom`] for a row band.
+pub(super) fn grid_row_fit_bottom(row: &LaidOutGridRow, page_height: f32) -> f32 {
+    row_fit_bottom(overflowing_items(row), row.top, row.bottom, page_height)
+}
+
+/// The absolute Y that has to be above the bottom of the page for the grid to start at, or go
+/// on from, the row band `first`: the lowest [`grid_row_fit_bottom`] of the bands down to the
+/// next one the page can break after. When those do not fit a page together, only what does is
+/// asked for: the bands without their overflow, or else the first band alone.
+pub(super) fn grid_run_fit_bottom(rows: &[LaidOutGridRow], first: usize, page_height: f32) -> f32 {
+    let own = grid_row_fit_bottom(&rows[first], page_height);
+    if !rows[first].spans_bottom {
+        return own;
+    }
+    let last = (first..rows.len())
+        .find(|&i| !rows[i].spans_bottom)
+        .unwrap_or(rows.len() - 1);
+    let run = &rows[first..=last];
+    let with_overflow = run
+        .iter()
+        .map(|row| grid_row_fit_bottom(row, page_height))
+        .fold(own, f32::max);
+    let by_height = run.iter().map(|row| row.bottom).fold(own, f32::max);
+    [with_overflow, by_height]
+        .into_iter()
+        .find(|bottom| bottom - rows[first].top <= page_height + OVERFLOW_EPSILON)
+        .unwrap_or(own)
+}
+
+/// Whether the grid is a single row band that fits a page by its own height, with content that
+/// overflows it.
+pub(super) fn single_row_overflows(grid: &LaidOutGrid, page_height: f32) -> bool {
+    matches!(grid.rows.as_slice(), [row]
+        if row.bottom - row.top <= page_height
+            && overflowing_items(row)
+                .any(|item| visible_bottom(item) > row.bottom + OVERFLOW_EPSILON))
+}
 
 /// Place a grid container across pages by row band. The same "assemble a fragment and settle
 /// it" structure as `place_table`, with the row band as the unit.
 ///
 /// No split happens at a boundary where an item spans the bottom of the band (a grid item
 /// spanning several rows), the same as a table's `rowspan`.
+///
+/// Content that overflows the items of a band past the bottom of the page goes on to the next
+/// pages, and the bands below follow it there.
 pub(super) fn place_grid(
     container: &SplitContainer,
     grid: &LaidOutGrid,
@@ -27,12 +78,37 @@ pub(super) fn place_grid(
     let mut shift = 0.0f32;
     let mut fragment_top = 0.0f32;
     let mut is_first_fragment = true;
+    // What the bands in `pending` put on the pages after this one.
+    let mut overflow = Overflow::default();
 
     // Before the first fragment, reserve the container's own top margin, border and padding
     // (handled the same way as in `place_split`/`place_table`).
     *cursor += top_extra;
 
     for (index, row) in grid.rows.iter().enumerate() {
+        // With an item carried over from the previous band, no cut is possible at that boundary.
+        let can_break_before = index > 0 && !grid.rows[index - 1].spans_bottom;
+        // Only read where the page can break before the band.
+        let fit_bottom = if index == 0 || can_break_before {
+            grid_run_fit_bottom(&grid.rows, index, page_height)
+        } else {
+            row.bottom
+        };
+
+        if !overflow.is_empty() && can_break_before {
+            flush_grid_fragment(
+                container,
+                &mut pending,
+                fragment_top,
+                *cursor,
+                is_first_fragment,
+                false,
+                state,
+            );
+            is_first_fragment = false;
+            overflow.place_after_fragment(container, state, cursor);
+        }
+
         if pending.is_empty() {
             fragment_top = *cursor;
             shift = row.top - *cursor;
@@ -42,7 +118,7 @@ pub(super) fn place_grid(
             // (without this, a row laid down at the bottom of the page loses its
             // lower half). A row too tall for an empty page is placed as it is,
             // so that pagination keeps moving forward.
-            if row.bottom - shift > page_height && current_page_has_content(state) {
+            if fit_bottom - shift > page_height && current_page_is_occupied(state) {
                 new_page(state, cursor);
                 // Still the first fragment: its top margin, border and padding were reserved
                 // on the page just left, so reserve them again on this one.
@@ -55,10 +131,7 @@ pub(super) fn place_grid(
             }
         }
 
-        // With an item carried over from the previous band, no cut is possible at that boundary.
-        let can_break_before = index > 0 && !grid.rows[index - 1].spans_bottom;
-        let row_bottom_on_page = row.bottom - shift;
-        if row_bottom_on_page > page_height && !pending.is_empty() && can_break_before {
+        if fit_bottom - shift > page_height && !pending.is_empty() && can_break_before {
             flush_grid_fragment(
                 container,
                 &mut pending,
@@ -74,7 +147,12 @@ pub(super) fn place_grid(
             shift = row.top - *cursor;
         }
 
-        pending.push(shift_grid_row_y(row, shift));
+        let mut placed = shift_grid_row_y(row, shift);
+        let overflows = |item: &LaidOutBox| visible_bottom(item) - shift > page_height;
+        if row.bottom - shift <= page_height && overflowing_items(row).any(overflows) {
+            split_overflow(&mut placed, page_height, &mut overflow);
+        }
+        pending.push(placed);
         *cursor = row.bottom - shift;
     }
 
@@ -87,7 +165,25 @@ pub(super) fn place_grid(
         true,
         state,
     );
+    overflow.place_after_fragment(container, state, cursor);
     *cursor += bottom_extra;
+}
+
+/// Split the items of `row`, already in the coordinates of its page, that content overflows
+/// past the bottom of that page. Each is replaced by what it leaves on the page.
+fn split_overflow(row: &mut LaidOutGridRow, page_height: f32, overflow: &mut Overflow) {
+    let spans_bottom = row.spans_bottom;
+    for mut item in std::mem::take(&mut row.items) {
+        let bottom = visible_bottom(&item);
+        let spans_only = spans_bottom && bottom <= border_box_bottom(&item) + OVERFLOW_EPSILON;
+        if bottom > page_height && !spans_only {
+            let top = margin_box_top(&item);
+            row.items
+                .extend(overflow.split(&mut item, top, page_height, |boxes| boxes));
+        } else {
+            row.items.push(item);
+        }
+    }
 }
 
 /// Translates a row band, and the items inside it, along Y. As in `shift_box_y`,

@@ -8,6 +8,7 @@ mod shape;
 mod system;
 
 pub use collection::FontCollection;
+pub(crate) use collection::FontView;
 pub use color::{ColorBitmap, ColorGlyph, ColorLayer};
 pub use face::{load_font_faces, load_new_font_faces, LoadedFontFace};
 pub use font::{warn_font_cannot_render, BoundingBox, Font, FontLoadError};

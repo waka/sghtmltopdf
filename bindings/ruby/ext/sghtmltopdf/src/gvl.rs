@@ -9,16 +9,14 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 ///
 /// # Why the `Send` bound is needed
 ///
-/// magnus caches the GVL state in a thread local on the assumption that "there is no API
-/// that releases the GVL" (*assumed not to change because there's currently no api to
-/// unlock* in `magnus::api`), so `Ruby::get()` returns `Ok` even after we release it here.
-/// Touching Ruby through the handle it returns would be UB.
-///
 /// Imposing a `Send` bound makes capturing a magnus value (`NonNull<RBasic>`) or a `Ruby`
-/// handle (`*mut ()`) a compile error, both being `!Send`.
-/// Calling `Ruby::get()` again inside the closure is not something the types can prevent,
-/// but the only things called in the released region are `sghtmltopdf_core` functions, and
-/// the core knows nothing about Ruby, so it is unreachable.
+/// handle (`*mut ()`) a compile error, both being `!Send`. Touching Ruby through either of
+/// them while the GVL is released would be UB.
+///
+/// Calling `Ruby::get()` again inside the closure is not something the types can prevent.
+/// Since magnus 0.9 it checks the GVL on every call and returns `Err` there (0.8 cached the
+/// state and returned `Ok`). The only things called in the released region are
+/// `sghtmltopdf_core` functions anyway, and the core knows nothing about Ruby.
 ///
 /// # Interruption
 ///

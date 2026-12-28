@@ -1795,11 +1795,14 @@ pub fn shape_standalone_line(
 /// needed it, and its space glyph is sized for emoji rather than for text
 /// (Noto Color Emoji is monospaced at about 1.25em). Measuring with it would
 /// leave a gap four times too wide after every emoji, so fall back to the
-/// first font in the collection that actually draws text.
+/// first font of the document's that actually draws text.
 fn measure_space_width(fonts: &FontCollection, font_index: usize, font_size: f32) -> f32 {
     let font = match fonts.get(font_index) {
         Some(font) if font.has_outlines() => Some(font),
-        _ => fonts.fonts().iter().find(|font| font.has_outlines()),
+        _ => fonts
+            .visible()
+            .filter_map(|index| fonts.get(index))
+            .find(|font| font.has_outlines()),
     };
     font.map(|font| measure_text(font, " ", font_size))
         .unwrap_or(0.0)

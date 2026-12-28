@@ -104,11 +104,24 @@ pub(super) fn layout_table(
     // past a column filled by a rowspan).
     let (grid, column_count) = build_table_grid(&table.rows);
 
+    // The rows' own `height`s: a minimum for each row (CSS2.1 17.5.3).
+    let row_heights: Vec<Option<f32>> = table
+        .rows
+        .iter()
+        .map(|row| specified_row_height(row, styles))
+        .collect();
+
     if column_count == 0 {
-        let (caption, total_height) = match laid_caption {
-            Some(c) => (Some(Box::new(c)), caption_height),
-            None => (None, 0.0),
-        };
+        // No row has a cell, so there is nothing to draw, but the rows still take their
+        // `height`. Like Chrome, leave out the `border-spacing`.
+        let rows_height: f32 = row_heights.iter().flatten().sum();
+        let total_height = caption_height + rows_height;
+        let caption = laid_caption.map(|mut c| {
+            if !caption_is_top {
+                shift_box_y_in_place(&mut c, -rows_height);
+            }
+            Box::new(c)
+        });
         return (
             LaidOutTable {
                 caption,
@@ -220,8 +233,9 @@ pub(super) fn layout_table(
 
     let row_count = table.rows.len();
     // Pass 2: find each row's maximum natural height using only the rowspan=1 cells
-    // (the same two-pass approach as colspan column widths).
-    let mut row_natural = vec![0.0f32; row_count];
+    // (the same two-pass approach as colspan column widths). The row's own `height` is the
+    // least it can be.
+    let mut row_natural: Vec<f32> = row_heights.iter().map(|h| h.unwrap_or(0.0)).collect();
     for (row_cells, laid_row) in grid.iter().zip(laid_grid.iter()) {
         for (gc, laid_cell) in row_cells.iter().zip(laid_row.iter()) {
             if gc.cell.rowspan == 1 {
@@ -233,6 +247,8 @@ pub(super) fn layout_table(
     // Pass 3: for cells spanning several rows via rowspan, if the sum of the spanned rows'
     // natural heights (plus the `v_spacing` between them, the same reasoning as colspan's
     // h_spacing) falls short of the cell's own natural height, distribute the shortfall evenly over the spanned rows.
+    // CSS2.1 leaves open which rows grow. As in Chrome, the ones with a `height` of their own
+    // keep it as long as another row can take the shortfall.
     for (row_cells, laid_row) in grid.iter().zip(laid_grid.iter()) {
         for (gc, laid_cell) in row_cells.iter().zip(laid_row.iter()) {
             if gc.cell.rowspan > 1 {
@@ -244,9 +260,21 @@ pub(super) fn layout_table(
                     let cell_natural = laid_cell.layout.margin_box_height();
                     if cell_natural > span_natural_sum {
                         let deficit = cell_natural - span_natural_sum;
-                        let share = deficit / span_count as f32;
-                        for h in &mut row_natural[gc.row_index..end] {
-                            *h += share;
+                        let span = gc.row_index..end;
+                        let auto_count = row_heights[span.clone()]
+                            .iter()
+                            .filter(|h| h.is_none())
+                            .count();
+                        let growing = if auto_count > 0 {
+                            auto_count
+                        } else {
+                            span_count
+                        };
+                        let share = deficit / growing as f32;
+                        for r in span {
+                            if auto_count == 0 || row_heights[r].is_none() {
+                                row_natural[r] += share;
+                            }
                         }
                     }
                 }
@@ -342,6 +370,8 @@ pub(super) fn layout_table(
         laid_rows.push(LaidOutTableRow {
             node: row.node,
             cells: laid_cells,
+            top: row_top[r],
+            bottom: row_top[r] + row_natural[r],
             section: row.section,
             group: row.group,
             fragmentation: row
@@ -386,6 +416,17 @@ pub(super) fn layout_table(
         // case the table is wider than its box.
         containing_width.max(col_x[column_count]),
     )
+}
+
+/// The used value of a row's own `height`. `None` for `auto`, for an anonymous row, and for a
+/// percentage, which CSS2.1 17.5.3 leaves undefined and browsers treat as `auto` in a table
+/// without a height.
+fn specified_row_height(
+    row: &TableRow,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> Option<f32> {
+    let style = styles.get(&row.node?)?;
+    definite_lpa_px(style.height).map(|h| h.max(0.0))
 }
 
 /// Under `border-collapse: collapse`, the borders meeting at each row boundary: `[b]` is the
@@ -1502,6 +1543,13 @@ mod tests {
         lines[0].rect.y
     }
 
+    fn first_line_height(cell: &LaidOutBox) -> f32 {
+        let super::super::block::LaidOutContent::Inline(lines) = &cell.content else {
+            panic!("expected inline content");
+        };
+        lines[0].rect.height
+    }
+
     /// Walk `b`'s content and return the `LaidOutTable` of the first nested table found.
     fn find_nested_table(b: &LaidOutBox) -> Option<&LaidOutTable> {
         match &b.content {
@@ -1844,6 +1892,37 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_height_smaller_than_its_content_is_a_minimum() {
+        // CSS 2.1 section 17.5.3: a cell's `height` is a minimum. A 16px line with 8px of
+        // padding above and below needs 32px, whatever smaller height the cell asks for.
+        for height in ["height: 0", "box-sizing: border-box; height: 16px"] {
+            let table = layout_table_html(
+                "<table><tr><td>a</td></tr><tr><td>b</td></tr></table>",
+                &format!(
+                    "table {{ border-collapse: collapse; }} \
+                     td {{ padding: 8px; line-height: 16px; }} \
+                     tr:first-child td {{ {height}; }}"
+                ),
+                700.0,
+            );
+            let super::super::block::LaidOutContent::Table(laid_table) = &table.content else {
+                panic!("expected a laid-out table");
+            };
+            let first = laid_table.rows[0].cells[0].layout.border_box();
+            let second = laid_table.rows[1].cells[0].layout.border_box();
+            assert_eq!(
+                first.height, 32.0,
+                "{height}: the cell should fit its content"
+            );
+            assert_eq!(
+                second.y,
+                first.y + 32.0,
+                "{height}: the next row should start below the content"
+            );
+        }
+    }
+
+    #[test]
     fn cells_in_the_same_row_are_placed_side_by_side() {
         let table = layout_table_html(
             "<table><tr><td>a</td><td>b</td><td>c</td></tr></table>",
@@ -2088,9 +2167,11 @@ mod tests {
             "the tallest cell defines the row height so its own content shouldn't shift: {}",
             first_line_y(&cells[1])
         );
+        // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
+        let line_height = first_line_height(&cells[0]);
         assert!(
-            (first_line_y(&cells[0]) - 70.0).abs() < 0.5,
-            "the shorter cell's content should be pushed down by the full deficit(80-10=70px): {}",
+            (first_line_y(&cells[0]) - (80.0 - line_height)).abs() < 0.5,
+            "the shorter cell's line should end at the bottom of the row (80-{line_height}px): {}",
             first_line_y(&cells[0])
         );
     }
@@ -2110,9 +2191,11 @@ mod tests {
             "the tallest cell defines the row height so its own content shouldn't shift: {}",
             first_line_y(&cells[1])
         );
+        // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
+        let line_height = first_line_height(&cells[0]);
         assert!(
-            (first_line_y(&cells[0]) - 35.0).abs() < 0.5,
-            "the shorter cell's content should be pushed down by half the deficit((80-10)/2=35px): {}",
+            (first_line_y(&cells[0]) - (80.0 - line_height) / 2.0).abs() < 0.5,
+            "the shorter cell's line should be centred in the row ((80-{line_height})/2px): {}",
             first_line_y(&cells[0])
         );
     }
@@ -2162,16 +2245,17 @@ mod tests {
             700.0,
         );
         let cells = row_cells(&table, 0);
-        let nested_top_y = find_nested_table(&cells[1])
+        let nested_cell = find_nested_table(&cells[1])
             .expect("expected the outer cell to contain a nested table")
             .rows[0]
             .cells[0]
             .layout
-            .border_box()
-            .y;
+            .border_box();
+        // The 10px cell is as tall as the nested table, since a cell's `height` is a minimum.
+        let nested_bottom = nested_cell.y + nested_cell.height;
         assert!(
-            (nested_top_y - 70.0).abs() < 0.5,
-            "content without a baseline should fall back to bottom alignment (deficit=80-10=70px): {nested_top_y}"
+            (nested_bottom - 80.0).abs() < 0.5,
+            "content without a baseline should fall back to bottom alignment (ending at 80px): {nested_bottom}"
         );
     }
 

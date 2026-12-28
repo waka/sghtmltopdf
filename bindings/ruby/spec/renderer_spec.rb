@@ -85,6 +85,90 @@ RSpec.describe Sghtmltopdf::Renderer do
     end
   end
 
+  describe "#rendering_view" do
+    let(:key) { described_class::RENDERING_ENV_KEY }
+
+    it "tells the view the HTML goes to a browser with show_as_html" do
+      env = {}
+
+      seen = renderer(show_as_html: true).rendering_view(env) { env[key] }
+
+      expect(seen[:show_as_html]).to be(true)
+    end
+
+    it "tells the view the HTML goes to the engine otherwise" do
+      env = {key => {show_as_html: true, options: {}}}
+
+      expect(renderer.rendering_view(env) { env[key][:show_as_html] }).to be(false)
+    end
+
+    it "tells the view the options the engine converts with" do
+      env = {}
+
+      seen = renderer(template: "invoices/show", page_size: "A5", allow_path: ["/srv"]).rendering_view(env) { env[key] }
+
+      expect(seen[:options]).to eq(page_size: "A5", allow_path: ["/srv"])
+    end
+
+    it "puts the previous value back, also when the block raises" do
+      env = {key => :outer}
+
+      expect { renderer(show_as_html: true).rendering_view(env) { raise "boom" } }.to raise_error("boom")
+      expect(env[key]).to eq(:outer)
+    end
+
+    it "only runs the block without a request" do
+      expect(renderer(show_as_html: true).rendering_view(nil) { :rendered }).to eq(:rendered)
+    end
+  end
+
+  describe ".fragment_cache_key" do
+    def request(env)
+      Struct.new(:env).new(env)
+    end
+
+    it "keeps fragments rendered for a browser apart" do
+      env = {}
+      key = renderer(show_as_html: true).rendering_view(env) { described_class.fragment_cache_key(request(env)) }
+
+      expect(key).to eq("sghtmltopdf-show-as-html")
+    end
+
+    # A `nil` part is dropped from the key, so fragments cached before keep their keys.
+    it "adds nothing to the key otherwise" do
+      env = {}
+      key = renderer.rendering_view(env) { described_class.fragment_cache_key(request(env)) }
+
+      expect(key).to be_nil
+      expect(described_class.fragment_cache_key(request({}))).to be_nil
+      expect(described_class.fragment_cache_key(nil)).to be_nil
+    end
+
+    it "keeps fragments rendered under different asset access options apart" do
+      key = lambda do |**options|
+        env = {}
+        renderer(**options).rendering_view(env) { described_class.fragment_cache_key(request(env)) }
+      end
+
+      locked = key.call(disable_local_file_access: true)
+      expect(locked).to match(/\Asghtmltopdf-assets-\h{16}\z/)
+      expect(key.call(allow_path: ["/srv/a"])).not_to eq(key.call(allow_path: ["/srv/b"]))
+      # `allow:` is the same option as `allow_path:`, so it shares the key.
+      expect(key.call(allow: ["/srv/a"])).to eq(key.call(allow_path: ["/srv/a"]))
+      expect(key.call(show_as_html: true, disable_local_file_access: true))
+        .to eq("sghtmltopdf-show-as-html-#{locked}")
+      # Options that leave the helpers' output alone leave the key alone too.
+      expect(key.call(margin_top: "10mm")).to be_nil
+    end
+
+    it "does not put the directories themselves in the key" do
+      env = {}
+      key = renderer(allow_path: ["/srv/secret-dir"]).rendering_view(env) { described_class.fragment_cache_key(request(env)) }
+
+      expect(key).not_to include("secret-dir")
+    end
+  end
+
   describe "#body_for" do
     let(:html) { "<h1>Invoice</h1>" }
 

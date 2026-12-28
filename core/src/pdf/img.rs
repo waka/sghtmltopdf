@@ -403,6 +403,7 @@ fn split_interleaved_alpha(buf: &[u8], stride: usize) -> (Vec<u8>, Vec<u8>) {
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
@@ -473,6 +474,16 @@ impl ImageAssetCache {
     pub fn with_svg_fonts(mut self, fonts: SvgFontDb) -> Self {
         self.svg_fonts = fonts;
         self
+    }
+
+    /// Draw SVG `<text>` with other fonts from now on. The vector images made with the
+    /// previous ones are made again when next asked for; raster images, which use no font,
+    /// are kept, so the PDF still holds one copy of each.
+    pub(crate) fn replace_svg_fonts(&mut self, fonts: SvgFontDb) {
+        self.svg_fonts = fonts;
+        self.decoded
+            .get_mut()
+            .retain(|_, result| !matches!(result, Ok(image) if image.raster().is_none()));
     }
 
     /// Whether at least one reference failed to fetch or decode
@@ -579,6 +590,53 @@ enum ImageIdsKind {
     Vector {
         graphic: Option<Box<super::svg::RenumberedVectorGraphic>>,
     },
+}
+
+impl ImageIds {
+    /// The ids of an image whose XObject is already in the PDF at `root`, written for a
+    /// copy of it ([`image_key`]). Nothing is left to write.
+    pub(super) fn written(root: Ref, image: &Rc<PreparedImage>) -> Self {
+        Self {
+            root,
+            kind: ImageIdsKind::Raster { alpha: None },
+            _source: Rc::downgrade(image),
+        }
+    }
+}
+
+/// What an image puts into the PDF, so that the copy a later document decodes is known for
+/// the same one (#173). Only a hash is kept, not the data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ImageKey {
+    hash: u64,
+    len: usize,
+}
+
+/// The [`ImageKey`] of `image`, hashed with `state`.
+pub(super) fn image_key(image: &PreparedImage, state: &RandomState) -> ImageKey {
+    let mut hasher = state.build_hasher();
+    let len = match &image.content {
+        PreparedContent::Raster { color, alpha } => {
+            pixels(image.width).hash(&mut hasher);
+            pixels(image.height).hash(&mut hasher);
+            alpha.is_some().hash(&mut hasher);
+            let mut len = 0;
+            for plane in [Some(color), alpha.as_ref()].into_iter().flatten() {
+                std::mem::discriminant(&plane.filter).hash(&mut hasher);
+                std::mem::discriminant(&plane.color_space).hash(&mut hasher);
+                plane.bits_per_component.hash(&mut hasher);
+                plane.data.hash(&mut hasher);
+                len += plane.data.len();
+            }
+            len
+        }
+        #[cfg(feature = "svg")]
+        PreparedContent::Vector(graphic) => graphic.hash_content(&mut hasher),
+    };
+    ImageKey {
+        hash: Hasher::finish(&hasher),
+        len,
+    }
 }
 
 /// Allocate a `Ref` for `image` if `image_ids` does not already have one

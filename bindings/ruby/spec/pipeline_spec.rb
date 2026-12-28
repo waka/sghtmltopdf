@@ -144,6 +144,68 @@ RSpec.describe "an app with an asset pipeline" do
     expect(lines).to eq(%w[true])
   end
 
+  # The `show_as_html` HTML is read by a browser, so a file on the load path
+  # has to be referenced by the URL the pipeline serves it from, which is
+  # requested here the way the browser would.
+  DEBUG_PAGE = <<~'RUBY'
+    require "rack/mock"
+
+    class DebugController < ActionController::Base
+      def show
+        render pdf: "debug", show_as_html: true, layout: false,
+          inline: %(<%= sghtmltopdf_image_tag "pipeline-logo.png" %><%= sghtmltopdf_stylesheet_link_tag "pipeline" %>)
+      end
+    end
+    Rails.application.routes.draw { get "/debug" => "debug#show" }
+    request = Rack::MockRequest.new(Rails.application)
+
+    html = request.get("/debug").body
+    img = html[/src="([^"]+)"/, 1]
+    puts img.match?(%r{\A/assets/pipeline-logo-\h+\.png\z})
+    puts html[/url\("([^"]+)"\)/, 1] == img
+    served = request.get(img)
+    puts served.status
+    puts served.content_type
+  RUBY
+
+  it "points the helpers at the URLs Propshaft serves under show_as_html" do
+    expect(in_pipeline_app(DEBUG_PAGE)).to eq(%w[true true 200 image/png])
+  end
+
+  it "points the helpers at the URLs Sprockets serves under show_as_html" do
+    expect(in_pipeline_app(DEBUG_PAGE, pipeline: "dartsass-sprockets")).to eq(%w[true true 200 image/png])
+  end
+
+  # Two load paths holding the same name (an application and an engine both
+  # providing it): the pipeline serves one of them under that name, so the URL
+  # would show the other file than the one the PDF gets.
+  it "embeds a file the pipeline serves another file in place of under show_as_html" do
+    lines = in_pipeline_app(<<~'RUBY')
+      require "fileutils"
+      require "rack/mock"
+      require "tmpdir"
+
+      shadowed = File.join(Dir.mktmpdir, "pipeline-logo.png")
+      FileUtils.cp(File.join(root, "public/logo.png"), shadowed)
+      Rails.application.config.assets.paths << File.dirname(shadowed)
+
+      class DebugController < ActionController::Base
+        def show
+          render pdf: "debug", show_as_html: true, layout: false,
+            inline: %(<%= sghtmltopdf_asset_src params[:file] %>)
+        end
+      end
+      Rails.application.routes.draw { get "/debug" => "debug#show" }
+      request = Rack::MockRequest.new(Rails.application)
+
+      served = File.join(root, "app/assets/images/pipeline-logo.png")
+      puts request.get("/debug", params: {file: served}).body.match?(%r{\A/assets/pipeline-logo-\h+\.png\z})
+      puts request.get("/debug", params: {file: shadowed}).body.start_with?("data:image/png;base64,")
+    RUBY
+
+    expect(lines).to eq(%w[true true])
+  end
+
   it "falls back to embedding for url() in CSS when allow_path is narrowed" do
     lines = in_pipeline_app(<<~RUBY)
       Sghtmltopdf.configure { |c| c.allow_path = [File.join(root, "public")] }

@@ -29,6 +29,16 @@ required-features = ["cli"]
 # file. Documenting the bin adds nothing here, so it is turned off.
 doc = false
 
+# These start the compiled binary, which is only built with `cli`. Without this they fail on
+# a missing binary, or silently run a stale one left in target/ by an earlier build.
+[[test]]
+name = "cli"
+required-features = ["cli"]
+
+[[test]]
+name = "font_names"
+required-features = ["cli"]
+
 # The HTTP server mode E2E tests need the `server` feature
 # (so they are excluded from a `--no-default-features --features cli` test run).
 [[test]]

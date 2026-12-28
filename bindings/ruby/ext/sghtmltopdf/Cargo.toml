@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The `rb-sys` feature is what makes `AsRawValue`/`FromRawValue` available.
-magnus = { version = "0.8", features = ["rb-sys"] }
+magnus = { version = "0.9", features = ["rb-sys"] }
 # magnus has no way to release the GVL (`rb_thread_call_without_gvl`), so we call it directly.
 rb-sys = "0.9"
 # The HTTP server (tiny_http) is not needed here, so the `server` feature is left out.

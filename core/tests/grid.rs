@@ -9,7 +9,7 @@ use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
 use sghtmltopdf::layout::{
     build_box_tree, layout_document, paginate_document, LaidOutBox, LaidOutContent, PageSettings,
-    Rect,
+    PageSize, Rect,
 };
 use sghtmltopdf::pdf::encode_pdf;
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
@@ -527,6 +527,11 @@ fn text_lines_on_page(page: &sghtmltopdf::layout::Page) -> Vec<(String, f32, f32
                     walk(item, out);
                 }
             }
+            LaidOutContent::Table(table) => {
+                for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                    walk(cell, out);
+                }
+            }
             LaidOutContent::Inline(lines) => {
                 for line in lines {
                     let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
@@ -663,4 +668,83 @@ fn a_grid_row_that_does_not_fit_the_rest_of_the_page_starts_on_the_next_page() {
         "the second page starts at the top of the page: {:?}",
         second[0]
     );
+}
+
+/// `count` lines of text, `x1` onwards.
+fn numbered_lines(count: usize) -> String {
+    (1..=count).map(|i| format!("x{i}<br>")).collect()
+}
+
+/// Lay `grid` out on 400x300 pages below a block `above`px tall, and check that it starts at
+/// the top of the second page with its `count` lines, and that no line is outside its page.
+/// Returns the text of the pages after that one.
+fn assert_moves_to_the_second_page(above: u32, grid: &str, count: usize) -> Vec<Vec<String>> {
+    let html = format!(r#"<div style="height: {above}px">above</div>{grid}"#);
+    let css = "html, body { margin: 0; font-size: 14px; line-height: 20px } \
+               table { border-spacing: 2px } td { padding: 0 } \
+               .g { display: grid; grid-template-columns: 1fr 1fr }";
+    let dom = html::parse(html.as_bytes());
+    let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(css));
+    let mut settings = PageSettings::default();
+    settings.size = PageSize {
+        width: 400.0,
+        height: 300.0,
+    };
+    settings.margin = Default::default();
+    let pages: Vec<_> = paginate_document(&dom, &styles, &test_fonts(), &settings)
+        .iter()
+        .map(text_lines_on_page)
+        .collect();
+    for (text, y, height) in pages.iter().flatten() {
+        assert!(
+            *y >= -0.01 && y + height <= 300.01,
+            "{text:?} is outside its page: y={y}\n{html}"
+        );
+    }
+    assert_eq!(pages[0].len(), 1, "only the block above: {pages:?}\n{html}");
+    assert_eq!(pages[1].len(), count, "{pages:?}\n{html}");
+    assert!(pages[1][0].1.abs() < 0.01, "{pages:?}\n{html}");
+    pages[2..]
+        .iter()
+        .map(|page| page.iter().map(|(text, ..)| text.clone()).collect())
+        .collect()
+}
+
+#[test]
+fn a_row_below_a_row_of_empty_items_moves_to_the_next_page() {
+    // A band of height 0 took the items of the band below it as its own, which left no place
+    // to break between the two.
+    let tall = numbered_lines(13);
+    let empty = "<div></div><div></div>";
+    for (above, items, count) in [
+        (200, format!("{empty}<div>{tall}</div>"), 13),
+        (200, format!("{empty}{empty}<div>{tall}</div>"), 13),
+        (290, format!("{empty}one line"), 1),
+    ] {
+        let grid = format!(r#"<div class="g">{items}</div>"#);
+        let rest = assert_moves_to_the_second_page(above, &grid, count);
+        assert!(rest.is_empty(), "{rest:?}");
+    }
+}
+
+#[test]
+fn rows_a_spanning_item_joins_move_to_the_next_page_together() {
+    // The first of the two rows fits below the block, but both together do not.
+    let tall = numbered_lines(14);
+    let grid = format!(
+        r#"<div class="g"><div style="grid-row: span 2">{tall}</div><div>r1</div><div>r2</div></div>"#
+    );
+    let rest = assert_moves_to_the_second_page(100, &grid, 16);
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn a_grid_in_a_table_row_taller_than_a_page_moves_to_the_next_page() {
+    // The cell is paginated on its own, where the page looked empty above the grid.
+    let tall = numbered_lines(15);
+    let table = format!(
+        r#"<table><tr><td><div class="g"><div style="grid-row: span 2">{tall}</div></div>after 1<br>after 2</td></tr></table>"#
+    );
+    let rest = assert_moves_to_the_second_page(290, &table, 15);
+    assert_eq!(rest, [["after 1", "after 2"]]);
 }

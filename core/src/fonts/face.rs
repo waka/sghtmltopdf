@@ -53,27 +53,51 @@ pub fn load_font_faces(
 ///
 /// Only the faces added by earlier calls are looked at, not those of this call: a document
 /// that declares the same face twice still gets both, as it always did.
+///
+/// Every rule's face ends up in the current document's view of `fonts`, in the order of the
+/// rules, whether this call loaded it or an earlier one did.
+///
+/// Returns the first rule with no usable `src`, for `abort_on_media_error`.
 #[doc(hidden)]
 pub fn load_new_font_faces(
     font_faces: &[FontFaceRule],
     fetcher: &ImageFetcher,
     system: &SystemFonts,
     fonts: &mut FontCollection,
-) {
-    let loaded: Vec<_> = font_faces
+) -> Option<String> {
+    let mut error = None;
+    let found: Vec<_> = font_faces
         .iter()
         .filter_map(|rule| {
             let sources = resolve_sources(rule, fetcher);
             let key = FontFaceKey::new(rule, &sources, fetcher.base_dir());
-            if fonts.has_loaded_face(&key) {
-                return None;
+            if let Some(index) = fonts.loaded_face(&key) {
+                return Some(Found::Earlier(index));
             }
-            Some((key, load_one(rule, sources, fetcher, system)?))
+            let Some(face) = load_one(rule, sources, fetcher, system) else {
+                error.get_or_insert_with(|| {
+                    format!("@font-face \"{}\": no usable src found", rule.family)
+                });
+                return None;
+            };
+            Some(Found::New(key, Box::new(face)))
         })
         .collect();
-    for (key, face) in loaded {
-        fonts.push_loaded_face(key, face);
+    for face in found {
+        match face {
+            Found::Earlier(index) => fonts.show(index),
+            Found::New(key, face) => fonts.push_loaded_face(key, *face),
+        }
     }
+    error
+}
+
+/// The face of one `@font-face` rule, for [`load_new_font_faces`].
+enum Found {
+    /// Added to the collection by an earlier call, at this index.
+    Earlier(usize),
+    /// Loaded now.
+    New(FontFaceKey, Box<LoadedFontFace>),
 }
 
 /// What makes one `@font-face` the same as another, for [`load_new_font_faces`].

@@ -59,6 +59,7 @@ pub mod sink;
 pub mod style;
 
 // Compile the Rust examples in the crates.io README along with the other doctests.
-#[cfg(doctest)]
+// They use `Converter`, which needs `cli`.
+#[cfg(all(doctest, feature = "cli"))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;

@@ -23,7 +23,7 @@ use std::rc::Rc;
 
 use crate::fonts::{
     load_fonts_for_uncovered_chars, load_missing_system_fonts, load_new_font_faces,
-    warn_font_cannot_render, warn_uncovered_chars, Font, FontCollection, SystemFonts,
+    warn_font_cannot_render, warn_uncovered_chars, Font, FontCollection, FontView, SystemFonts,
 };
 use crate::html::{
     collect_anchor_targets, find_base_href, find_document_language, find_document_title, Dom,
@@ -50,6 +50,72 @@ use crate::style::{FontStyle, FontWeight};
 mod streaming;
 
 use streaming::StreamingState;
+
+/// What one document of a PDF of several brings besides its HTML (#173), for
+/// [`Engine::begin_document`].
+#[doc(hidden)]
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct DocumentOptions {
+    /// The directory its relative references resolve against, and, with no
+    /// [`LocalAccess::allowed_dirs`], the only one it may read local files from. `None` uses
+    /// [`EngineOptions::base_dir`].
+    pub base_dir: Option<PathBuf>,
+}
+
+/// The fonts of a PDF, and the system fonts they are looked up in.
+struct Fonts {
+    system: SystemFonts,
+    collection: FontCollection,
+}
+
+/// What runs across the documents of a PDF, from the first one laid out on.
+struct Pdf<S: Sink> {
+    writer: StreamingPdfWriter<S>,
+    /// The first document's setup, which the table of contents is drawn with under
+    /// `Mode::Streaming`.
+    first: Rc<DocumentSetup>,
+    /// The number of bookmarked elements so far, so each continues the document order.
+    bookmark_count: usize,
+    /// Under `Mode::Streaming`, the TOC headings whose page is known, in document order.
+    headings: Vec<TocHeading>,
+    /// The number of headings collected so far, so automatic anchors stay unique.
+    heading_serial: usize,
+}
+
+impl<S: Sink> Pdf<S> {
+    fn new(writer: StreamingPdfWriter<S>, first: Rc<DocumentSetup>) -> Self {
+        Self {
+            writer,
+            first,
+            bookmark_count: 0,
+            headings: Vec::new(),
+            heading_serial: 0,
+        }
+    }
+}
+
+/// The fonts, with the view of a new document: `--font` and the generic fonts, which every
+/// document has. They are made when the first one needs them.
+fn fonts_for_document<'a, E>(
+    fonts: &'a mut Option<Fonts>,
+    options: &EngineOptions,
+) -> Result<&'a mut Fonts, EngineError<E>> {
+    if fonts.is_none() {
+        let system = if options.disable_system_fonts {
+            SystemFonts::none()
+        } else {
+            SystemFonts::scan()
+        };
+        let mut collection = FontCollection::new(load_explicit_fonts(&options.fonts)?);
+        register_generic_fonts(&mut collection, &options.generic_fonts)?;
+        collection.share_fonts();
+        *fonts = Some(Fonts { system, collection });
+    }
+    let fonts = fonts.as_mut().expect("made above");
+    fonts.collection.begin_document();
+    Ok(fonts)
+}
 
 /// Selects batch or streaming processing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -234,8 +300,9 @@ pub struct EngineOptions {
     /// Lay the document out on a wider page and draw it smaller, as wkhtmltopdf's smart
     /// shrinking does (`--enable-smart-shrinking`): at least 1.25 times wider, and as wide as
     /// the content when that is wider, at most twice as wide. The cover, the table of contents
-    /// and the header and footer are drawn at the same scale. Not available in streaming mode,
-    /// which writes pages before the whole document is known.
+    /// and the header and footer HTML are each shrunk on their own. Margin boxes and the header
+    /// and footer lines are not shrunk. Not available in streaming mode, which writes pages
+    /// before the whole document is known.
     pub smart_shrinking: bool,
 }
 
@@ -375,8 +442,10 @@ fn overlay_area(settings: &PageSettings, top: bool) -> (PageSettings, Rect) {
 /// Lay one header/footer HTML out against the margin area and turn it into a [`PageOverlay`].
 ///
 /// Embedded images use the same layout pipeline as body images. Remote resources follow
-/// `overlay_fetcher`; local files are never read.
-fn layout_overlay(
+/// `overlay_fetcher`; local files are never read. It is zoomed as the body is, and with
+/// `smart_shrinking` it is shrunk on its own.
+#[allow(clippy::too_many_arguments)]
+fn layout_overlay<E>(
     html: &str,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -384,45 +453,81 @@ fn layout_overlay(
     fetcher: &ImageFetcher,
     cache: &DocumentImageCache,
     image_cache: Option<&ImageAssetCache>,
-) -> Option<PageOverlay> {
-    let (area_settings, clip) = overlay_area(settings, top);
+    zoom: f32,
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<Option<PageOverlay>, EngineError<E>> {
+    let (area_settings, _) = overlay_area(settings, top);
     if area_settings.content_height() <= 0.0 || area_settings.content_width() <= 0.0 {
-        return None;
+        return Ok(None);
     }
 
     let mut dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
     let author = extract_author_stylesheet(&dom, fetcher, cache);
     let styles = compute_styles(&dom, &ua, &author);
-    let (pages, background_images) = if let Some(images) = image_cache {
-        (
-            paginate_document_with_absolutes(&mut dom, &styles, fonts, &area_settings, images),
-            resolve_background_images(&styles, images),
-        )
+    let (pages, factor) = paginate_shrunk(
+        &mut dom,
+        &styles,
+        &area_settings,
+        zoom,
+        smart_shrinking,
+        deadline,
+        |dom, settings| match image_cache {
+            Some(images) => paginate_document_with_absolutes(dom, &styles, fonts, settings, images),
+            None => paginate_document(dom, &styles, fonts, settings),
+        },
+    )?;
+    let background_images = if let Some(images) = image_cache {
+        resolve_background_images(&styles, images)
     } else {
-        (
-            paginate_document(&dom, &styles, fonts, &area_settings),
-            HashMap::new(),
-        )
+        HashMap::new()
     };
-    let boxes = pages.into_iter().next().map(|page| page.boxes)?;
+    let (area_settings, clip) = overlay_area(&scaled_page_settings(settings, factor), top);
+    let Some(boxes) = pages.into_iter().next().map(|page| page.boxes) else {
+        return Ok(None);
+    };
     if boxes.is_empty() {
-        return None;
+        return Ok(None);
     }
 
-    Some(PageOverlay {
+    Ok(Some(PageOverlay {
         boxes,
         styles,
         background_images,
         settings: area_settings,
         clip,
-    })
+    }))
 }
 
 /// The fetcher for the header/footer HTML. `data:` URIs are always allowed, remote URLs
 /// only with `allow_remote_assets`, and local files never.
 pub(crate) fn overlay_fetcher(allow_remote_assets: bool) -> ImageFetcher {
     ImageFetcher::new(PathBuf::from("."), allow_remote_assets).with_local_access(false, Vec::new())
+}
+
+/// Register the `@font-face` rules declared by the header/footer HTML (inline `<style>` or
+/// `<link>` stylesheets) in the document's fonts. The PDF writer fixes its font set before
+/// the first page, so this has to run once up front rather than while an overlay is laid
+/// out. The families are visible to the whole document, as the body's own are.
+///
+/// Returns the first rule with no usable `src`, as [`load_new_font_faces`] does.
+pub(crate) fn load_overlay_font_faces(
+    html: &HeaderFooterHtml,
+    allow_remote_assets: bool,
+    system_fonts: &SystemFonts,
+    cache: &DocumentImageCache,
+    fonts: &mut FontCollection,
+) -> Option<String> {
+    let fetcher = overlay_fetcher(allow_remote_assets);
+    let mut error = None;
+    for template in [&html.header, &html.footer].into_iter().flatten() {
+        let dom = crate::html::parse(template.as_bytes());
+        let author = extract_author_stylesheet(&dom, &fetcher, cache);
+        let failed = load_new_font_faces(&author.font_faces, &fetcher, system_fonts, fonts);
+        error = error.or(failed);
+    }
+    error
 }
 
 /// Keep decoded images alive across page-dependent overlay layouts so PDF
@@ -438,11 +543,24 @@ struct OverlayCache {
     stylesheets: DocumentImageCache,
     /// The stylesheet fetcher, built once so its connection pool is reused across pages.
     fetcher: Option<ImageFetcher>,
+    /// The fonts of the document both were made with.
+    view: Option<FontView>,
 }
 
-/// Build the header/footer overlays to composite onto this page.
+impl OverlayCache {
+    /// The first image or stylesheet that failed to load, for `abort_on_media_error`.
+    fn had_errors(&self) -> Option<String> {
+        self.images
+            .as_ref()
+            .and_then(ImageAssetCache::had_errors)
+            .or_else(|| self.stylesheets.had_errors())
+    }
+}
+
+/// Build the header/footer overlays to composite onto this page, whose `settings` are those
+/// before the zoom and smart shrinking.
 #[allow(clippy::too_many_arguments)]
-fn build_page_overlays(
+fn build_page_overlays<E>(
     html: &HeaderFooterHtml,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -451,13 +569,26 @@ fn build_page_overlays(
     allow_remote_assets: bool,
     cached: &mut OverlayCache,
     load_images: bool,
-) -> Vec<PageOverlay> {
+    zoom: f32,
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<Vec<PageOverlay>, EngineError<E>> {
+    // The header and footer draw with the fonts of the page's document, so what was made
+    // with those of another is not used again.
+    let view = fonts.view();
+    if cached.view.as_ref() != Some(&view) {
+        cached.pages = None;
+        if let Some(images) = cached.images.as_mut() {
+            images.replace_svg_fonts(SvgFontDb::from_collection(fonts));
+        }
+        cached.view = Some(view);
+    }
     // Where no page number is involved, the layout is reused for pages like the one it
     // was made for.
     if !html.depends_on_page() {
         if let Some((laid_out_for, overlays)) = cached.pages.as_ref() {
             if laid_out_for == settings {
-                return overlays.clone();
+                return Ok(overlays.clone());
             }
         }
     }
@@ -485,14 +616,17 @@ fn build_page_overlays(
             fetcher,
             &cached.stylesheets,
             images.as_deref(),
-        ) {
+            zoom,
+            smart_shrinking,
+            deadline,
+        )? {
             overlays.push(overlay);
         }
     }
     if !html.depends_on_page() {
         cached.pages = Some((*settings, overlays.clone()));
     }
-    overlays
+    Ok(overlays)
 }
 
 /// The function building the table-of-contents HTML from the list of headings.
@@ -853,37 +987,58 @@ fn collect_bookmarks(
     bookmarks
 }
 
-/// Lay out an independent HTML document (a cover or TOC) into a list of pages.
+/// The laid-out pages of a cover or TOC, their style map and the factor of [`paginate_shrunk`].
+/// Each is an independent document, so drawing it needs its own style map.
+type StandalonePages = (
+    Vec<crate::layout::Page>,
+    HashMap<NodeId, Rc<ComputedStyle>>,
+    f32,
+);
+
+/// Lay out an independent HTML document (a cover or TOC) into a list of pages, with the style
+/// map that drawing them needs.
 /// It fetches no remote resources and reads no local files.
-fn render_standalone_document(
+fn render_standalone_document<E>(
     html: &str,
     fonts: &FontCollection,
     settings: &PageSettings,
-) -> Vec<crate::layout::Page> {
-    let dom = crate::html::parse(html.as_bytes());
+    zoom: f32,
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<StandalonePages, EngineError<E>> {
+    let mut dom = crate::html::parse(html.as_bytes());
     let ua = user_agent_stylesheet();
     let author =
         extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
     let styles = compute_styles(&dom, &ua, &author);
-    paginate_document(&dom, &styles, fonts, settings)
+    let (pages, factor) = paginate_shrunk(
+        &mut dom,
+        &styles,
+        settings,
+        zoom,
+        smart_shrinking,
+        deadline,
+        |dom, settings| paginate_document(dom, &styles, fonts, settings),
+    )?;
+    Ok((pages, styles, factor))
 }
 
-/// The table of contents' own laid-out pages and style map. The TOC is an independent
-/// document, so drawing it needs its own style map.
-type TocPages = (Vec<crate::layout::Page>, HashMap<NodeId, Rc<ComputedStyle>>);
-
 /// Rebuild the table of contents' pages until the page count converges.
+#[allow(clippy::too_many_arguments)]
 fn build_toc_pages<E>(
     headings: &[TocHeading],
     toc: &TocSettings,
     page_offset: usize,
     fonts: &FontCollection,
     settings: &PageSettings,
-) -> Result<TocPages, EngineError<E>> {
+    zoom: f32,
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+) -> Result<StandalonePages, EngineError<E>> {
     const MAX_ROUNDS: usize = 3;
 
     let mut toc_page_count = 1;
-    let mut result: TocPages = (Vec::new(), HashMap::new());
+    let mut result: StandalonePages = (Vec::new(), HashMap::new(), 1.0);
 
     for round in 0..MAX_ROUNDS {
         let numbering = PageNumberPlan::new(0, toc_page_count, 0, page_offset)?;
@@ -898,16 +1053,24 @@ fn build_toc_pages<E>(
             .collect::<Result<_, EngineError<E>>>()?;
         let html = (toc.build_html)(&numbered);
 
-        let dom = crate::html::parse(html.as_bytes());
+        let mut dom = crate::html::parse(html.as_bytes());
         let ua = user_agent_stylesheet();
         let author =
             extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
         let styles = compute_styles(&dom, &ua, &author);
-        let pages = paginate_document(&dom, &styles, fonts, settings);
+        let (pages, factor) = paginate_shrunk(
+            &mut dom,
+            &styles,
+            settings,
+            zoom,
+            smart_shrinking,
+            deadline,
+            |dom, settings| paginate_document(dom, &styles, fonts, settings),
+        )?;
 
         let converged = pages.len() == toc_page_count;
         toc_page_count = pages.len().max(1);
-        result = (pages, styles);
+        result = (pages, styles, factor);
         if converged {
             return Ok(result);
         }
@@ -1000,12 +1163,12 @@ fn ensure_default_font<E>(
     fonts: &mut FontCollection,
     system: &SystemFonts,
 ) -> Result<(), EngineError<E>> {
-    if !fonts.is_empty() {
+    if !fonts.view_is_empty() {
         return Ok(());
     }
     match system.load_generic("sans-serif", FontWeight::NORMAL, FontStyle::Normal) {
         Some(font) => {
-            fonts.push_font_face("sans-serif".to_string(), None, None, Vec::new(), font);
+            fonts.push_system_face("sans-serif".to_string(), font, false);
             Ok(())
         }
         None => Err(EngineError::Font(
@@ -1105,6 +1268,9 @@ pub enum EngineError<E> {
     /// The document uses something [`Mode::Streaming`] cannot handle. The message names it
     /// and suggests an alternative.
     UnsupportedInStreamingMode(&'static str),
+    /// The options use something that a PDF of several documents cannot have. The message
+    /// names it.
+    UnsupportedWithSeveralDocuments(&'static str),
     /// A font given in [`EngineOptions`] could not be loaded, or no usable font was found
     /// at all (no explicit font and no system font).
     Font(String),
@@ -1147,7 +1313,9 @@ impl<E: std::fmt::Display> std::fmt::Display for EngineError<E> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io(e) => write!(f, "{e}"),
-            Self::UnsupportedInStreamingMode(msg) => write!(f, "{msg}"),
+            Self::UnsupportedInStreamingMode(msg) | Self::UnsupportedWithSeveralDocuments(msg) => {
+                write!(f, "{msg}")
+            }
             Self::Font(msg) => write!(f, "{msg}"),
             Self::DepthLimitExceeded { depth, limit } => write!(
                 f,
@@ -1243,12 +1411,21 @@ fn register_generic_fonts<E>(
 /// stack, for example through [`with_render_stack`](crate::with_render_stack).
 pub struct Engine<S: Sink> {
     options: EngineOptions,
+    /// The parser of the current document.
     parser: StreamingParser,
-    /// Under `Mode::Batch` it is kept until `finish`. Under `Mode::Streaming` it becomes
-    /// `None`, having been moved into `StreamingState::writer` just before the first
-    /// top-level element is processed.
+    /// Kept until the writer is made with it, when the first document is laid out.
     sink: Option<S>,
-    streaming: Option<StreamingState<S>>,
+    /// Under `Mode::Streaming`, the state of the current document.
+    streaming: Option<StreamingState>,
+    fonts: Option<Fonts>,
+    pdf: Option<Pdf<S>>,
+    /// What the header and footer HTML loads, shared by the documents of the PDF.
+    overlay_cache: OverlayCache,
+    /// The 0-based place of the current document among those of the PDF.
+    document_index: u32,
+    document: DocumentOptions,
+    /// Whether the current document has been begun or fed.
+    document_open: bool,
 }
 
 impl<S: Sink> Engine<S> {
@@ -1260,7 +1437,51 @@ impl<S: Sink> Engine<S> {
             parser: StreamingParser::new(),
             sink: Some(sink),
             streaming: None,
+            fonts: None,
+            pdf: None,
+            overlay_cache: OverlayCache::default(),
+            document_index: 0,
+            document: DocumentOptions::default(),
+            document_open: false,
         }
+    }
+
+    /// Start a document of a PDF of several (#173): what is fed from now on is its HTML.
+    ///
+    /// The document before, if one was begun or fed, is finished first: its pages are
+    /// written and its memory freed, so only one is held at a time. The documents each start
+    /// on a new page, and their page numbers and `counter(pages)` run across the PDF. CSS
+    /// and `@page` are each document's own, as are `id`s and the `#id` links to them. The
+    /// header and footer, the user style sheets and the cover are shared, and the PDF's
+    /// title and language are those of the first document.
+    ///
+    /// `@page :first` matches the first page of each document after the first. The first
+    /// document's is matched by its page number, as in a PDF of one document, so with
+    /// `page_offset` set it has no `:first` page.
+    ///
+    /// A second document is refused with a table of contents.
+    ///
+    /// Call it before feeding the first document too, to give that one its options. An error
+    /// leaves the engine unusable, and fails the whole PDF.
+    #[doc(hidden)]
+    pub fn begin_document(
+        &mut self,
+        document: DocumentOptions,
+    ) -> Result<(), EngineError<S::Error>> {
+        if self.document_open {
+            if self.options.toc.enabled {
+                return Err(EngineError::UnsupportedWithSeveralDocuments(
+                    "a table of contents over several documents is not implemented yet (#173).\n  \
+                     To use it, give one document",
+                ));
+            }
+            self.finish_document(false)?;
+            self.parser = StreamingParser::new();
+            self.document_index += 1;
+        }
+        self.document = document;
+        self.document_open = true;
+        Ok(())
     }
 
     /// Check that the nesting of what has been parsed stays within the limit.
@@ -1288,6 +1509,7 @@ impl<S: Sink> Engine<S> {
     /// the top-level elements directly under `<body>` that have become final are processed
     /// here.
     pub fn feed(&mut self, chunk: &[u8]) -> Result<(), EngineError<S::Error>> {
+        self.document_open = true;
         self.parser.feed(chunk);
         // Check the accumulated depth before anything walks the DOM (including the
         // `find_base_href` below, which recurses). Parsing itself is arena-based and safe at any depth.
@@ -1321,42 +1543,54 @@ impl<S: Sink> Engine<S> {
     /// `Mode::Streaming`, every top-level element not yet processed (including the last one,
     /// which was being held back) is processed, and then `StreamingPdfWriter::finish` writes
     /// the font embedding, xref and trailer.
-    pub fn finish(self) -> Result<S::Output, EngineError<S::Error>> {
-        if self.options.mode != Mode::Streaming {
-            return self.finish_batch();
-        }
-        self.finish_streaming()
+    pub fn finish(mut self) -> Result<S::Output, EngineError<S::Error>> {
+        self.finish_document(true)?;
+        self.finish_pdf()
     }
 
-    fn finish_batch(self) -> Result<S::Output, EngineError<S::Error>> {
-        let Self {
-            options,
-            parser,
-            sink,
-            ..
-        } = self;
-        let mut dom = parser.finish();
+    /// Do what is left of the current document, writing its pages. `last` is whether no
+    /// other follows it.
+    fn finish_document(&mut self, last: bool) -> Result<(), EngineError<S::Error>> {
+        // The documents of a PDF with several have no table of contents yet.
+        assert!(
+            !self.options.toc.enabled || (last && self.document_index == 0),
+            "a table of contents over several documents is not implemented yet (#173)"
+        );
+        if self.options.mode != Mode::Streaming {
+            return self.render_batch_document(last);
+        }
+        self.finish_streaming_document(last)
+    }
+
+    /// The base directory of the current document.
+    fn base_dir(&self) -> PathBuf {
+        self.document
+            .base_dir
+            .as_deref()
+            .or(self.options.base_dir.as_deref())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf()
+    }
+
+    /// Lay the current document out and write its pages, with the cover and the table of
+    /// contents before those of the first.
+    fn render_batch_document(&mut self, last: bool) -> Result<(), EngineError<S::Error>> {
+        let base_dir = self.base_dir();
+        let mut dom = std::mem::take(&mut self.parser).finish();
+        let options = &self.options;
         // `parser.finish()` can add nodes while closing unclosed tags, so it is checked here
         // as well as on `feed` (the recursive DOM walk starts right after this).
         check_deadline(options.deadline)?;
         check_document_limits(dom.max_depth(), dom.node_count())?;
-        let sink = sink.expect("under Mode::Batch the sink is held unchanged until finish");
-
-        let system_fonts = if options.disable_system_fonts {
-            SystemFonts::none()
-        } else {
-            SystemFonts::scan()
-        };
-        let mut fonts = FontCollection::new(load_explicit_fonts(&options.fonts)?);
+        // With other documents the total is not known yet, and what needs it is drawn at
+        // the end.
+        let several = !last || self.document_index > 0;
+        let scope = DestinationScope::new(self.document_index);
 
         let mut ua = user_agent_stylesheet();
         append_user_stylesheets(&mut ua, &options.content.user_stylesheets);
-        let base_dir = options
-            .base_dir
-            .as_deref()
-            .unwrap_or_else(|| Path::new("."));
         let base_href = find_base_href(&dom).or_else(|| options.base_href.clone());
-        let css_fetcher = ImageFetcher::new(base_dir.to_path_buf(), options.allow_remote_assets)
+        let css_fetcher = ImageFetcher::new(base_dir.clone(), options.allow_remote_assets)
             .with_base_href(base_href.clone())
             .with_local_access(
                 options.local_access.allow,
@@ -1375,36 +1609,42 @@ impl<S: Sink> Engine<S> {
             &author.page_rules,
             &root_properties,
         );
-        let mut page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
+        let page_settings = apply_page_rule_settings_override(options.settings, &page_rules);
 
-        register_generic_fonts(&mut fonts, &options.generic_fonts)?;
-        load_new_font_faces(&author.font_faces, &css_fetcher, &system_fonts, &mut fonts);
-        load_missing_system_fonts(&mut fonts, &styles, &system_fonts);
+        let Fonts {
+            system: system_fonts,
+            collection: fonts,
+        } = fonts_for_document(&mut self.fonts, options)?;
+        let body_font_error =
+            load_new_font_faces(&author.font_faces, &css_fetcher, system_fonts, fonts);
+        load_missing_system_fonts(fonts, &styles, system_fonts);
         // Top up from character coverage the characters a family name gives no clue about
         // (Japanese with no `font-family`, say). It need not come before `ensure_default_font`,
         // but getting the document's own fonts in place before adding the default keeps the
         // order of the faces easier to read.
-        load_fonts_for_uncovered_chars(&mut fonts, &dom, &styles, &system_fonts);
-        ensure_default_font(&mut fonts, &system_fonts)?;
+        load_fonts_for_uncovered_chars(fonts, &dom, &styles, system_fonts);
+        ensure_default_font(fonts, system_fonts)?;
+        // After the document's own faces, so those win over the header's and footer's of
+        // the same family, and for each document, so they are in its view.
+        let overlay_font_error = load_overlay_font_faces(
+            &options.header_footer_html,
+            options.allow_remote_assets,
+            system_fonts,
+            &self.overlay_cache.stylesheets,
+            fonts,
+        );
         // Warn if any character remains undrawable even after topping up.
-        warn_uncovered_chars(&fonts, &dom, &styles, &mut HashSet::new());
+        warn_uncovered_chars(fonts, &dom, &styles, &mut HashSet::new());
+        let fonts = &*fonts;
 
-        let mut output = options.output.clone();
-        page_settings = zoomed_page_settings(&page_settings, &mut output);
-        output
-            .metadata
-            .fill_title_from_document(find_document_title(&dom));
-        output
-            .metadata
-            .fill_language_from_document(find_document_language(&dom));
-        let tag_roles = if output.tagged {
+        let tag_roles = if options.output.tagged {
             collect_tag_roles(&dom)
         } else {
             HashMap::new()
         };
 
         let image_cache = ImageAssetCache::with_fetcher(
-            ImageFetcher::new(base_dir.to_path_buf(), options.allow_remote_assets)
+            ImageFetcher::new(base_dir, options.allow_remote_assets)
                 .with_base_href(base_href.clone())
                 .with_local_access(
                     options.local_access.allow,
@@ -1413,7 +1653,7 @@ impl<S: Sink> Engine<S> {
         )
         // `<text>` inside an SVG is drawn with the document's fonts. Topping the fonts up
         // (`load_missing_system_fonts` and friends) is already done before this point.
-        .with_svg_fonts(SvgFontDb::from_collection(&fonts));
+        .with_svg_fonts(SvgFontDb::from_collection(fonts));
         // A `background-image` is draw-time-only information that does not affect layout
         // sizing, so it can be built once from the whole document's `styles`, independently
         // of `resolve_images` (box tree construction).
@@ -1427,46 +1667,20 @@ impl<S: Sink> Engine<S> {
         // them in order. Duplicating `fixed` onto every page and resolving an `absolute`'s
         // ancestor page both require every page to be settled, so this is used rather than
         // `paginate_document_streaming` (which frees incrementally).
-        check_deadline(options.deadline)?;
-
-        // Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always
-        // on a page at least 1.25 times wider, drawn smaller to keep the paper size, then once
-        // more on a page as wide as its content when that is wider, at most twice as wide in
-        // all, whatever `--zoom`. Content that is still wider, such as a box wider
-        // than the page area, is cut: measuring again would shrink it on every pass.
-        if options.smart_shrinking {
-            page_settings = scaled_page_settings(&page_settings, SMART_SHRINKING_MIN_FACTOR);
-            output.scale /= SMART_SHRINKING_MIN_FACTOR;
-        }
+        //
         // For the cover and TOC, the body's pages are settled before the writer is created,
         // because the `id`s assigned automatically to headings have to be given to the writer.
-        let mut pages = paginate_document_with_absolutes(
+        let (pages, factor) = paginate_shrunk(
             &mut dom,
             &styles,
-            &fonts,
             &page_settings,
-            &image_cache,
-        );
-        if options.smart_shrinking {
-            let overflow = (content_right_edge(&dom, &pages, &styles)
-                / page_settings.content_width())
-            .min(SMART_SHRINKING_MAX_FACTOR / SMART_SHRINKING_MIN_FACTOR);
-            if overflow > 1.0 {
-                check_deadline(options.deadline)?;
-                page_settings = scaled_page_settings(&page_settings, overflow);
-                output.scale /= overflow;
-                // The first layout's pages are let go of before the second one is made, so the
-                // two are never held at once.
-                drop(pages);
-                pages = paginate_document_with_absolutes(
-                    &mut dom,
-                    &styles,
-                    &fonts,
-                    &page_settings,
-                    &image_cache,
-                );
-            }
-        }
+            options.output.zoom,
+            options.smart_shrinking,
+            options.deadline,
+            |dom, settings| {
+                paginate_document_with_absolutes(dom, &styles, fonts, settings, &image_cache)
+            },
+        )?;
 
         // Collecting the headings for the table of contents. A heading with no `id` is given
         // an automatic `id`, which is added to `anchor_ids`.
@@ -1484,145 +1698,299 @@ impl<S: Sink> Engine<S> {
             Vec::new()
         };
 
+        // What this document's own `@page` rules, `<base href>` and fonts say, for pages made
+        // `factor` times larger. The cover and the TOC are written with the first document's,
+        // each with a factor of its own.
+        let setup = |factor: f32| {
+            Rc::new(DocumentSetup {
+                settings: scaled_page_settings(&page_settings, factor),
+                unshrunk: page_settings,
+                scale: options.output.scale / factor,
+                page_rules: page_rules.clone(),
+                base_href: base_href.clone(),
+                fonts: fonts.view(),
+            })
+        };
+        let document = setup(factor);
+
         // The cover page is assembled first, as an independent document.
-        let cover_pages = match &options.cover_html {
-            Some(html) => render_standalone_document(html, &fonts, &page_settings),
-            None => Vec::new(),
+        let first_document = self.pdf.is_none();
+        let (cover_pages, cover_styles, cover_factor) = match &options.cover_html {
+            Some(html) if first_document => render_standalone_document(
+                html,
+                fonts,
+                &page_settings,
+                options.output.zoom,
+                options.smart_shrinking,
+                options.deadline,
+            )?,
+            _ => (Vec::new(), HashMap::new(), 1.0),
         };
 
         // The table of contents shifts the body's page numbers by its own page count, so it
         // is rebuilt up to three times until the page count converges.
-        let (toc_pages, toc_styles) = if options.toc.enabled {
+        let (toc_pages, toc_styles, toc_factor) = if options.toc.enabled {
             build_toc_pages(
                 &headings,
                 &options.toc,
                 options.page_offset,
-                &fonts,
+                fonts,
                 &page_settings,
+                options.output.zoom,
+                options.smart_shrinking,
+                options.deadline,
             )?
         } else {
-            (Vec::new(), HashMap::new())
+            (Vec::new(), HashMap::new(), 1.0)
         };
 
+        let pages_before = self
+            .pdf
+            .as_ref()
+            .map_or(0, |pdf| pdf.writer.body_page_count());
         let numbering = PageNumberPlan::new(
             cover_pages.len(),
             toc_pages.len(),
-            pages.len(),
+            checked_page_count_add(pages_before, pages.len(), "the total page count overflowed")?,
             options.page_offset,
         )?;
 
         // `counter(pages)` and HTML header/footer totals exclude the cover
         // and include the TOC and body pages.
-        let total_pages =
-            if rules_use_page_count(&page_rules) || options.header_footer_html.uses_total_pages() {
-                Some(numbering.total_pages()?)
-            } else {
-                None
-            };
+        let total_pages = if !several
+            && (rules_use_page_count(&page_rules) || options.header_footer_html.uses_total_pages())
+        {
+            Some(numbering.total_pages()?)
+        } else {
+            None
+        };
 
-        let mut writer = StreamingPdfWriter::with_options(
-            &fonts,
-            page_settings,
-            sink,
-            page_rules.clone(),
-            LinkSettings {
-                // Each document brings its own anchors (`begin_document`, below).
-                anchor_names: HashMap::new(),
-                base_href: base_href.clone(),
-                external: options.content.external_links,
-                internal: options.content.internal_links,
-                keep_relative: options.content.keep_relative_links,
-                bookmarks: HashMap::new(),
-            },
-            output,
-            tag_roles,
-        )
-        .map_err(EngineError::Io)?;
-        // What the body's own `@page` rules and `<base href>` say. The cover and the TOC are
-        // written with it too.
-        let document = Rc::new(DocumentSetup {
-            settings: page_settings,
-            page_rules,
-            base_href,
-        });
+        // The tag roles of the first document are given to the writer as it is made.
+        let tag_roles = if first_document {
+            let mut output = options.output.clone();
+            output
+                .metadata
+                .fill_title_from_document(find_document_title(&dom));
+            output
+                .metadata
+                .fill_language_from_document(find_document_language(&dom));
+            let sink = self
+                .sink
+                .take()
+                .expect("the sink is held until the writer is made");
+            let mut writer = StreamingPdfWriter::with_options(
+                fonts,
+                page_settings,
+                sink,
+                page_rules.clone(),
+                LinkSettings {
+                    // Each document brings its own anchors (`begin_document`, below).
+                    anchor_names: HashMap::new(),
+                    base_href: base_href.clone(),
+                    external: options.content.external_links,
+                    internal: options.content.internal_links,
+                    keep_relative: options.content.keep_relative_links,
+                    bookmarks: HashMap::new(),
+                },
+                output,
+                tag_roles,
+            )
+            .map_err(EngineError::Io)?;
+            writer.defer_page_overlays(several && options.header_footer_html.uses_total_pages());
 
-        // The write order is cover, then TOC, then body. Page numbers do not count the cover
-        // and start from `1 + --page-offset` at the TOC.
-        let empty_styles: HashMap<NodeId, Rc<ComputedStyle>> = HashMap::new();
-        let empty_images: HashMap<NodeId, Rc<PreparedImage>> = HashMap::new();
+            // The write order is cover, then TOC, then body. Page numbers do not count the
+            // cover and start from `1 + --page-offset` at the TOC.
+            let empty_images: HashMap<NodeId, Rc<PreparedImage>> = HashMap::new();
 
-        // The cover and the TOC are separate documents with no anchors of their own that
-        // anything links to, and whose `NodeId`s would collide with the body's. They are in
-        // the first scope, as they always were: their `#id` links go to the body's
-        // destinations.
-        writer.begin_document(
-            DestinationScope::FIRST,
-            Rc::clone(&document),
-            HashMap::new(),
-            None,
-        );
-        for page in &cover_pages {
-            // A page with no number: no margin boxes and no header/footer.
-            writer.set_next_page_role(PageRole::Cover);
-            writer.set_next_page_number(None);
-            writer
-                .write_page(page, &empty_styles, &empty_images, &fonts, total_pages)
-                .map_err(EngineError::Io)?;
-        }
+            // The cover and the TOC are separate documents with no anchors of their own that
+            // anything links to, and whose `NodeId`s would collide with the body's. They are
+            // in the first scope, as they always were: their `#id` links go to the first
+            // document's destinations.
+            writer.begin_document(
+                DestinationScope::FIRST,
+                setup(cover_factor),
+                HashMap::new(),
+                None,
+            );
+            for page in &cover_pages {
+                // A page with no number: no margin boxes and no header/footer.
+                writer.set_next_page_role(PageRole::Cover);
+                writer.set_next_page_number(None);
+                writer
+                    .write_page(page, &cover_styles, &empty_images, fonts, total_pages)
+                    .map_err(EngineError::Io)?;
+            }
 
-        for (index, page) in toc_pages.iter().enumerate() {
-            writer.set_next_page_role(PageRole::Toc);
-            writer.set_next_page_number(Some(numbering.displayed_toc_page(index)?));
-            writer
-                .write_page(page, &toc_styles, &empty_images, &fonts, total_pages)
-                .map_err(EngineError::Io)?;
-        }
+            writer.begin_document(
+                DestinationScope::FIRST,
+                setup(toc_factor),
+                HashMap::new(),
+                None,
+            );
+            for (index, page) in toc_pages.iter().enumerate() {
+                writer.set_next_page_role(PageRole::Toc);
+                writer.set_next_page_number(Some(numbering.displayed_toc_page(index)?));
+                writer
+                    .write_page(page, &toc_styles, &empty_images, fonts, total_pages)
+                    .map_err(EngineError::Io)?;
+            }
+            self.pdf = Some(Pdf::new(writer, Rc::clone(&document)));
+            None
+        } else {
+            Some(tag_roles)
+        };
 
-        writer.begin_document(DestinationScope::FIRST, document, anchor_ids, None);
+        let pdf = self.pdf.as_mut().expect("made for the first document");
         // The cover and the TOC are separate documents whose `NodeId`s would collide with the
         // body's, so the body's bookmarks are registered only after them.
-        writer.add_bookmarks(collect_bookmarks(&dom, &styles, dom.document(), &mut 0));
+        pdf.writer
+            .begin_document(scope, document, anchor_ids, tag_roles);
+        pdf.writer.add_bookmarks(collect_bookmarks(
+            &dom,
+            &styles,
+            dom.document(),
+            &mut pdf.bookmark_count,
+        ));
 
-        let mut overlay_cache = OverlayCache::default();
         for (index, page) in pages.iter().enumerate() {
             check_deadline(options.deadline)?;
-            let page_number = numbering.displayed_body_page(index)?;
-            if !options.header_footer_html.is_empty() {
+            let page_number = numbering.displayed_body_page(pages_before + index)?;
+            if !options.header_footer_html.is_empty() && !pdf.writer.defers_page_overlays() {
                 let overlays = build_page_overlays(
                     &options.header_footer_html,
-                    &fonts,
+                    fonts,
                     &page_settings,
                     page_number,
                     total_pages,
                     options.allow_remote_assets,
-                    &mut overlay_cache,
+                    &mut self.overlay_cache,
                     options.content.load_images,
-                );
+                    options.output.zoom,
+                    options.smart_shrinking,
+                    options.deadline,
+                )?;
                 if options.content.abort_on_media_error {
-                    if let Some(err) = overlay_cache
-                        .images
-                        .as_ref()
-                        .and_then(ImageAssetCache::had_errors)
-                    {
+                    if let Some(err) = self.overlay_cache.had_errors() {
                         return Err(EngineError::MediaLoad(err));
                     }
                 }
-                writer.set_page_overlays(overlays);
+                pdf.writer.set_page_overlays(overlays);
             }
-            writer.set_next_page_role(PageRole::Body);
-            writer.set_next_page_number(Some(page_number));
-            writer
-                .write_page(page, &styles, &background_images, &fonts, total_pages)
+            pdf.writer.set_next_page_role(PageRole::Body);
+            pdf.writer.set_next_page_number(Some(page_number));
+            pdf.writer
+                .write_page(page, &styles, &background_images, fonts, total_pages)
                 .map_err(EngineError::Io)?;
         }
 
         if options.content.abort_on_media_error {
-            if let Some(err) = image_cache.had_errors().or_else(|| css_cache.had_errors()) {
+            if let Some(err) = image_cache
+                .had_errors()
+                .or_else(|| css_cache.had_errors())
+                .or(body_font_error)
+                .or(overlay_font_error)
+            {
                 return Err(EngineError::MediaLoad(err));
             }
         }
+        Ok(())
+    }
 
-        writer.finish(&fonts).map_err(EngineError::Io)
+    /// Write what comes after the documents' pages: under `Mode::Streaming` the table of
+    /// contents, then what waited for the total, and the fonts, xref and trailer.
+    fn finish_pdf(mut self) -> Result<S::Output, EngineError<S::Error>> {
+        let (Some(mut pdf), Some(fonts)) = (self.pdf.take(), self.fonts.as_mut()) else {
+            // Under `Mode::Streaming`, `<body>` never appeared (an empty document, invalid
+            // input and so on). It is treated as an empty sink (not a zero-page PDF, but
+            // finished with nothing written).
+            let sink = self
+                .sink
+                .take()
+                .expect("with no writer made, the sink should still be held");
+            return sink.finish().map_err(EngineError::Io);
+        };
+        let fonts = &mut fonts.collection;
+
+        // The TOC pages are written after the body, but the page tree lists them before it.
+        if self.options.mode == Mode::Streaming && self.options.toc.enabled {
+            check_deadline(self.options.deadline)?;
+            fonts.use_view(&pdf.first.fonts);
+            let (toc_pages, toc_styles, _) = build_toc_pages(
+                &pdf.headings,
+                &self.options.toc,
+                self.options.page_offset,
+                fonts,
+                &pdf.first.unshrunk,
+                self.options.output.zoom,
+                false,
+                self.options.deadline,
+            )?;
+            let numbering = PageNumberPlan::new(
+                0,
+                toc_pages.len(),
+                pdf.writer.body_page_count(),
+                self.options.page_offset,
+            )?;
+            if pdf.writer.body_page_count() > 0 {
+                numbering.displayed_body_page::<S::Error>(pdf.writer.body_page_count() - 1)?;
+            }
+            pdf.writer
+                .shift_deferred_page_numbers(toc_pages.len())
+                .ok_or(EngineError::PageNumberOverflow(
+                    "the body page number overflowed",
+                ))?;
+            pdf.writer.defer_page_overlays(false);
+            // The TOC is a separate document whose `NodeId`s must not alias the body's anchors
+            // or bookmarks. Like the cover, it is in the first scope.
+            pdf.writer.begin_document(
+                DestinationScope::FIRST,
+                Rc::clone(&pdf.first),
+                HashMap::new(),
+                None,
+            );
+            let total = numbering.total_pages()?;
+            for (index, page) in toc_pages.iter().enumerate() {
+                check_deadline(self.options.deadline)?;
+                pdf.writer.set_next_page_role(PageRole::Toc);
+                pdf.writer
+                    .set_next_page_number(Some(numbering.displayed_toc_page(index)?));
+                pdf.writer
+                    .write_page(page, &toc_styles, &HashMap::new(), fonts, Some(total))
+                    .map_err(EngineError::Io)?;
+            }
+        }
+
+        let options = &self.options;
+        let overlay_cache = &mut self.overlay_cache;
+        let deferred_overlays =
+            options.toc.enabled || options.header_footer_html.uses_total_pages();
+        pdf.writer
+            .write_deferred_decorations(fonts, |fonts, page, total, settings| {
+                check_deadline(options.deadline)?;
+                if !deferred_overlays {
+                    return Ok(Vec::new());
+                }
+                let overlays = build_page_overlays(
+                    &options.header_footer_html,
+                    fonts,
+                    settings,
+                    page,
+                    Some(total),
+                    options.allow_remote_assets,
+                    overlay_cache,
+                    options.content.load_images,
+                    options.output.zoom,
+                    options.smart_shrinking,
+                    options.deadline,
+                )?;
+                if options.content.abort_on_media_error {
+                    if let Some(err) = overlay_cache.had_errors() {
+                        return Err(EngineError::MediaLoad(err));
+                    }
+                }
+                Ok(overlays)
+            })?;
+        pdf.writer.finish(fonts).map_err(EngineError::Io)
     }
 }
 
@@ -1632,6 +2000,53 @@ const SMART_SHRINKING_MIN_FACTOR: f32 = 1.25;
 /// The greatest factor by which smart shrinking widens the page: WebKit's maximum shrink factor
 /// for printing.
 const SMART_SHRINKING_MAX_FACTOR: f32 = 2.0;
+/// The tolerance (px) used when deciding whether the content is wider than the page area, so that
+/// a rounding error does not cost a second layout.
+const SMART_SHRINKING_EPSILON: f32 = 0.01;
+
+/// Lay `dom` out on pages with `paginate`, and return them with the factor the page and its
+/// margins were made larger by: `1 / zoom` without `smart_shrinking`. `deadline` is checked
+/// before each layout.
+///
+/// As in wkhtmltopdf, `--zoom` changes the size of the content and keeps the paper and the
+/// margins: a page made `1 / zoom` times larger is drawn at `zoom` times the scale.
+///
+/// Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always on a
+/// page at least 1.25 times wider, drawn smaller to keep the paper size, then once more on a
+/// page as wide as its content when that is wider, at most twice as wide in all, whatever
+/// `--zoom`. Content that is still wider, such as a box wider than the page area, is cut:
+/// measuring again would shrink it on every pass.
+fn paginate_shrunk<E>(
+    dom: &mut Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    settings: &PageSettings,
+    zoom: f32,
+    smart_shrinking: bool,
+    deadline: Option<std::time::Instant>,
+    paginate: impl Fn(&mut Dom, &PageSettings) -> Vec<Page>,
+) -> Result<(Vec<Page>, f32), EngineError<E>> {
+    check_deadline(deadline)?;
+    if !smart_shrinking {
+        let factor = 1.0 / zoom;
+        let pages = paginate(dom, &scaled_page_settings(settings, factor));
+        return Ok((pages, factor));
+    }
+    let factor = SMART_SHRINKING_MIN_FACTOR / zoom;
+    let larger = scaled_page_settings(settings, factor);
+    let pages = paginate(dom, &larger);
+    let right_edge = content_right_edge(dom, &pages, styles);
+    let overflow = right_edge / larger.content_width();
+    if overflow <= 1.0 || right_edge <= larger.content_width() + SMART_SHRINKING_EPSILON {
+        return Ok((pages, factor));
+    }
+    // The first layout's pages are let go of before the second one is made, so the two are
+    // never held at once.
+    drop(pages);
+    check_deadline(deadline)?;
+    let factor = (SMART_SHRINKING_MIN_FACTOR * overflow).min(SMART_SHRINKING_MAX_FACTOR) / zoom;
+    let pages = paginate(dom, &scaled_page_settings(settings, factor));
+    Ok((pages, factor))
+}
 
 /// The right edge of the laid-out content furthest to the right on any page, relative to the
 /// left edge of the page area: boxes, table cells, grid and flex items, the inline-blocks and
@@ -1717,15 +2132,6 @@ fn content_right_edge(
         }
     }
     edge
-}
-
-/// `settings` laid out for `output.zoom`, with `output.scale` multiplied by it: the page and its
-/// margins `1 / zoom` times larger, drawn `zoom` times larger, so that the content is zoomed and
-/// the paper and the margins keep their size, as with wkhtmltopdf's `--zoom`.
-fn zoomed_page_settings(settings: &PageSettings, output: &mut PdfOutputOptions) -> PageSettings {
-    let zoom = output.zoom;
-    output.scale *= zoom;
-    scaled_page_settings(settings, 1.0 / zoom)
 }
 
 /// `settings` with the page and its margins `factor` times larger, so that drawn at `1 / factor`
@@ -2202,8 +2608,20 @@ mod tests {
 
         let mut cached = OverlayCache::default();
         let mut header_for = |settings: &PageSettings| {
-            let overlays =
-                build_page_overlays(&html, &fonts, settings, 1, None, false, &mut cached, false);
+            let overlays = build_page_overlays::<std::io::Error>(
+                &html,
+                &fonts,
+                settings,
+                1,
+                None,
+                false,
+                &mut cached,
+                false,
+                1.0,
+                false,
+                None,
+            )
+            .unwrap();
             let clip = overlays[0].clip;
             (clip.x, clip.width, clip.height)
         };
@@ -2487,13 +2905,118 @@ mod tests {
         }
     }
 
-    fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {
+    const DEJAVU_MONO_PATH: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/DejaVuSansMono.ttf"
+    );
+
+    fn font_face_html(family: &str, path: &str) -> String {
+        use base64::Engine as _;
+        let bytes = std::fs::read(path).unwrap();
+        let uri = base64::engine::general_purpose::STANDARD.encode(bytes);
+        format!(
+            "<style>@font-face {{ font-family: {family}; src: url(data:font/ttf;base64,{uri}); }}</style>"
+        )
+    }
+
+    fn register_body_faces(html: &str, fonts: &mut FontCollection) {
+        let fetcher = ImageFetcher::new(PathBuf::from("."), false);
+        let dom = crate::html::parse(html.as_bytes());
+        let author = extract_author_stylesheet(&dom, &fetcher, &DocumentImageCache::new());
+        load_new_font_faces(&author.font_faces, &fetcher, &SystemFonts::none(), fonts);
+    }
+
+    fn register_overlay_faces(header: Option<&str>, footer: Option<&str>) -> FontCollection {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_overlay_faces_into(header, footer, &mut fonts);
+        fonts
+    }
+
+    fn register_overlay_faces_into(
+        header: Option<&str>,
+        footer: Option<&str>,
+        fonts: &mut FontCollection,
+    ) {
+        let html = HeaderFooterHtml {
+            header: header.map(str::to_string),
+            footer: footer.map(str::to_string),
+            ..HeaderFooterHtml::default()
+        };
+        load_overlay_font_faces(
+            &html,
+            false,
+            &SystemFonts::none(),
+            &DocumentImageCache::new(),
+            fonts,
+        );
+    }
+
+    #[test]
+    fn a_face_declared_by_the_body_and_the_footer_is_loaded_once() {
+        let face = font_face_html("Brand", DEJAVU_PATH);
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&face, &mut fonts);
+        assert_eq!(fonts.len(), 1);
+
+        register_overlay_faces_into(None, Some(&face), &mut fonts);
+
+        assert_eq!(fonts.len(), 1);
+    }
+
+    #[test]
+    fn a_face_declared_by_the_header_and_the_footer_is_loaded_once() {
+        let face = font_face_html("Brand", DEJAVU_PATH);
+
+        let fonts = register_overlay_faces(Some(&face), Some(&face));
+
+        assert_eq!(fonts.len(), 1);
+        assert!(fonts.has_family("Brand"));
+    }
+
+    #[test]
+    fn a_footer_face_the_body_does_not_declare_is_added_after_the_body_faces() {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&font_face_html("Brand", DEJAVU_PATH), &mut fonts);
+
+        register_overlay_faces_into(
+            None,
+            Some(&font_face_html("FooterMono", DEJAVU_MONO_PATH)),
+            &mut fonts,
+        );
+
+        assert_eq!(fonts.len(), 2);
+        assert_eq!(fonts.declared_family(0), Some("Brand"));
+        assert_eq!(fonts.declared_family(1), Some("FooterMono"));
+    }
+
+    #[test]
+    fn a_footer_face_of_the_bodys_family_from_another_file_is_added_after_the_bodys() {
+        let mut fonts = FontCollection::new(Vec::new());
+        register_body_faces(&font_face_html("Brand", DEJAVU_PATH), &mut fonts);
+
+        register_overlay_faces_into(
+            None,
+            Some(&font_face_html("Brand", DEJAVU_MONO_PATH)),
+            &mut fonts,
+        );
+
+        assert_eq!(fonts.len(), 2);
+        let index = fonts.select_for_char(
+            &["Brand".to_string()],
+            FontWeight::NORMAL,
+            FontStyle::Normal,
+            'A',
+        );
+        assert_eq!(index, Some(0), "the body's face still wins");
+    }
+
+    fn footer_media_error(footer: &str, allow_remote_assets: bool, mode: Mode) -> String {
         let mut options = EngineOptions {
             mode,
             fonts: vec![font_spec()],
             allow_remote_assets,
             header_footer_html: HeaderFooterHtml {
-                footer: Some("<p><img src=\"http://127.0.0.1:9/logo.png\"></p>".into()),
+                footer: Some(footer.into()),
                 placeholders: HeaderFooterPlaceholders {
                     page_token: "[page]".into(),
                     total_pages_token: "[topage]".into(),
@@ -2510,6 +3033,11 @@ mod tests {
             Err(EngineError::MediaLoad(message)) => message,
             other => panic!("expected a media error, got {:?}", other.map(|_| ())),
         }
+    }
+
+    fn footer_image_error(allow_remote_assets: bool, mode: Mode) -> String {
+        let footer = "<p><img src=\"http://127.0.0.1:9/logo.png\"></p>";
+        footer_media_error(footer, allow_remote_assets, mode)
     }
 
     #[test]
@@ -2556,6 +3084,87 @@ mod tests {
                 !message.contains("disabled by default"),
                 "{mode:?}: {message}"
             );
+        }
+    }
+
+    const FOOTER_STYLESHEET: &str = "<link rel=\"stylesheet\" href=\"http://127.0.0.1:9/a.css\">";
+
+    #[test]
+    fn header_footer_stylesheet_errors_abort_in_batch_mode() {
+        let footer = format!("{FOOTER_STYLESHEET}<p>footer</p>");
+        let message = footer_media_error(&footer, true, Mode::Batch);
+        assert!(message.contains("a.css"), "{message}");
+    }
+
+    #[test]
+    fn header_footer_stylesheet_errors_abort_in_streaming_mode() {
+        // `[topage]` defers the footer to the end of the document, which has its own check.
+        for text in ["footer", "[topage]"] {
+            let footer = format!("{FOOTER_STYLESHEET}<p>{text}</p>");
+            let message = footer_media_error(&footer, true, Mode::Streaming);
+            assert!(message.contains("a.css"), "{text}: {message}");
+        }
+    }
+
+    /// The media error that converting `html` stops with, if any.
+    fn media_error(html: &str, footer: Option<&str>, abort: bool, mode: Mode) -> Option<String> {
+        let mut options = EngineOptions {
+            mode,
+            fonts: vec![font_spec()],
+            header_footer_html: HeaderFooterHtml {
+                footer: footer.map(str::to_string),
+                ..HeaderFooterHtml::default()
+            },
+            ..EngineOptions::default()
+        };
+        options.content.abort_on_media_error = abort;
+        let mut engine = Engine::new(options, MemorySink::new());
+        let result = engine
+            .feed(html.as_bytes())
+            .and_then(|_| engine.finish().map(|_| ()));
+        match result {
+            Ok(()) => None,
+            Err(EngineError::MediaLoad(message)) => Some(message),
+            Err(other) => panic!("expected a media error or none, got {other:?}"),
+        }
+    }
+
+    const MISSING_FONT_FACE: &str =
+        "<style>@font-face { font-family: Brand; src: url(missing.ttf); }</style>";
+
+    #[test]
+    fn body_stylesheet_errors_abort_in_both_modes() {
+        let html = "<link rel=\"stylesheet\" href=\"missing.css\"><p>body</p>";
+        for mode in [Mode::Batch, Mode::Streaming] {
+            let message = media_error(html, None, true, mode).expect("should abort");
+            assert!(message.contains("missing.css"), "{mode:?}: {message}");
+            assert_eq!(media_error(html, None, false, mode), None, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_font_face_without_a_usable_src_aborts_in_both_modes() {
+        let body = format!("{MISSING_FONT_FACE}<p>body</p>");
+        let footer = format!("{MISSING_FONT_FACE}<p>footer</p>");
+        for mode in [Mode::Batch, Mode::Streaming] {
+            for (html, footer) in [
+                (body.as_str(), None),
+                ("<p>body</p>", Some(footer.as_str())),
+            ] {
+                let message = media_error(html, footer, true, mode).expect("should abort");
+                assert!(message.contains("Brand"), "{mode:?}: {message}");
+                assert_eq!(media_error(html, footer, false, mode), None, "{mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_font_face_that_falls_back_to_a_later_src_does_not_abort() {
+        let face = font_face_html("Brand", DEJAVU_PATH)
+            .replace("src: url(", "src: url(missing.ttf), url(");
+        let html = format!("{face}<p>body</p>");
+        for mode in [Mode::Batch, Mode::Streaming] {
+            assert_eq!(media_error(&html, None, true, mode), None, "{mode:?}");
         }
     }
 
@@ -2845,6 +3454,50 @@ mod tests {
         assert!(
             matches!(result, Err(EngineError::TimedOut)),
             "an expired deadline returns TimedOut in streaming too: {result:?}"
+        );
+    }
+
+    /// The cover and the header must be abandoned the same way.
+    #[test]
+    fn a_passed_deadline_stops_the_layout_of_the_cover_and_of_the_header() {
+        let fonts = FontCollection::new(vec![
+            Font::load(DEJAVU_PATH).expect("should load bundled test font")
+        ]);
+        let settings = PageSettings::default();
+        let deadline = Some(std::time::Instant::now());
+        let cover = render_standalone_document::<std::io::Error>(
+            "<p>cover</p>",
+            &fonts,
+            &settings,
+            1.0,
+            true,
+            deadline,
+        );
+        assert!(
+            matches!(cover, Err(EngineError::TimedOut)),
+            "an expired deadline returns TimedOut for the cover too"
+        );
+
+        let html = HeaderFooterHtml {
+            header: Some("<p>head</p>".to_string()),
+            ..HeaderFooterHtml::default()
+        };
+        let header = build_page_overlays::<std::io::Error>(
+            &html,
+            &fonts,
+            &settings,
+            1,
+            None,
+            false,
+            &mut OverlayCache::default(),
+            false,
+            1.0,
+            true,
+            deadline,
+        );
+        assert!(
+            matches!(header, Err(EngineError::TimedOut)),
+            "an expired deadline returns TimedOut for the header too"
         );
     }
 

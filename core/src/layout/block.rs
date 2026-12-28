@@ -60,23 +60,120 @@ pub struct FragmentationHints {
     pub break_before: BreakBetween,
     pub break_after: BreakBetween,
     pub break_inside: BreakInside,
-    pub orphans: u32,
-    pub widows: u32,
+    /// `orphans` and `widows` are capped at `u16::MAX` lines. Every box and table row carries
+    /// these hints, so their size shows in the peak memory of a long document.
+    pub orphans: u16,
+    pub widows: u16,
     /// Whether the element has a `bookmark-level`. Pagination then keeps a fragment of the
     /// box on the page it starts on, even when the box has nothing to paint, so the outline
     /// can find where it is.
     pub bookmarked: bool,
+    /// Whether the box clips its content (`overflow` other than `visible`). What overflows it
+    /// is never seen, so pagination does not count it.
+    pub clips: bool,
+    /// What pagination has to know and to tell about a split box, packed in one byte.
+    split: SplitFlags,
+}
+
+// Every box carries the hints, and with two bytes more a [`LaidOutBox`] grows by eight.
+const _: () = assert!(size_of::<FragmentationHints>() <= 10);
+
+/// The flags behind the accessors of [`FragmentationHints`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SplitFlags(u8);
+
+impl SplitFlags {
+    const CONTENT_OVERFLOWS: u8 = 1;
+    const DRAWN_AS_UNIT: u8 = 1 << 1;
+    const UNIT_BOX: u8 = 1 << 2;
+    const UNIT_CONTENT_ONLY: u8 = 1 << 3;
+
+    fn has(self, flag: u8) -> bool {
+        self.0 & flag != 0
+    }
+
+    fn set(&mut self, flag: u8, on: bool) {
+        if on {
+            self.0 |= flag;
+        } else {
+            self.0 &= !flag;
+        }
+    }
+}
+
+impl FragmentationHints {
+    /// Set by pagination on a decoration fragment of a box whose content overflows it: the
+    /// content may go on after the last fragment, so that fragment does not mean that nothing
+    /// under the box's node is needed any more.
+    pub fn content_overflows(&self) -> bool {
+        self.split.has(SplitFlags::CONTENT_OVERFLOWS)
+    }
+
+    pub(super) fn set_content_overflows(&mut self, on: bool) {
+        self.split.set(SplitFlags::CONTENT_OVERFLOWS, on);
+    }
+
+    /// Whether the element's `opacity` or `transform` applies to its content too. A box split
+    /// across pages then keeps what it holds on each page inside its fragment there.
+    pub(super) fn drawn_as_unit(&self) -> bool {
+        self.split.has(SplitFlags::DRAWN_AS_UNIT)
+    }
+
+    pub(super) fn set_drawn_as_unit(&mut self, on: bool) {
+        self.split.set(SplitFlags::DRAWN_AS_UNIT, on);
+    }
+
+    /// Set by pagination on a fragment that holds its content because of
+    /// [`Self::drawn_as_unit`].
+    pub fn unit_fragment(&self) -> Option<UnitFragment> {
+        if self.split.has(SplitFlags::UNIT_BOX) {
+            Some(UnitFragment::Box)
+        } else if self.split.has(SplitFlags::UNIT_CONTENT_ONLY) {
+            Some(UnitFragment::ContentOnly)
+        } else {
+            None
+        }
+    }
+
+    /// The hints of a fragment that is `unit`. A fragment is not split again, so the others are
+    /// left at their default.
+    pub(super) fn for_unit_fragment(unit: UnitFragment) -> Self {
+        let mut hints = Self::default();
+        let flag = match unit {
+            UnitFragment::Box => SplitFlags::UNIT_BOX,
+            UnitFragment::ContentOnly => SplitFlags::UNIT_CONTENT_ONLY,
+        };
+        hints.split.set(flag, true);
+        hints
+    }
+}
+
+/// What a fragment of a split box with `opacity` or `transform` stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitFragment {
+    /// The part of the box on the page, with its content there.
+    Box,
+    /// Content on a page the box itself does not reach (what overflows it, or its float). The
+    /// box paints no background, border or outline there.
+    ContentOnly,
 }
 
 impl From<&ComputedStyle> for FragmentationHints {
     fn from(style: &ComputedStyle) -> Self {
+        let mut split = SplitFlags(0);
+        split.set(
+            SplitFlags::DRAWN_AS_UNIT,
+            style.opacity < 1.0 || !style.transform.is_empty(),
+        );
         Self {
             break_before: style.break_before,
             break_after: style.break_after,
             break_inside: style.break_inside,
-            orphans: style.orphans,
-            widows: style.widows,
+            orphans: style.orphans.try_into().unwrap_or(u16::MAX),
+            widows: style.widows.try_into().unwrap_or(u16::MAX),
             bookmarked: style.bookmark_level.is_some(),
+            clips: style.overflow.clips(),
+            split,
         }
     }
 }
@@ -177,6 +274,11 @@ pub struct LaidOutTableRow {
     /// by the CSS anonymous box generation rules).
     pub node: Option<NodeId>,
     pub cells: Vec<LaidOutBox>,
+    /// The absolute Y of the row's own top and bottom. Only a row without cells of its own (an
+    /// empty `<tr height>` used as a spacer, or one whose columns a `rowspan` from above takes)
+    /// needs them: any other row's extent comes from its cells, which may span rows below.
+    pub top: f32,
+    pub bottom: f32,
     /// The section this row belongs to. `paginate` uses it to repeat the `<thead>` rows at
     /// the top of every page.
     pub section: TableSection,
@@ -1450,7 +1552,8 @@ pub(crate) fn resolve_border(style: &ComputedStyle) -> EdgeSizes {
 
 /// The used height: the value chosen in the order "explicit `height`, then derived from
 /// `aspect-ratio`, then `auto_height` (the height derived from the content)", clamped by
-/// `min-height`/`max-height`.
+/// `min-height`/`max-height`. A table cell is never shorter than `auto_height`: its `height`
+/// is a minimum (CSS 2.1 section 17.5.3).
 pub(crate) fn resolve_used_height(
     style: &ComputedStyle,
     padding: &EdgeSizes,
@@ -1463,7 +1566,12 @@ pub(crate) fn resolve_used_height(
     let height = resolve_height(style, padding_tb, border_tb)
         .or_else(|| aspect_ratio_height(style, padding, border, content_width))
         .unwrap_or(auto_height);
-    clamp_used_height(style, padding_tb, border_tb, height)
+    let used = clamp_used_height(style, padding_tb, border_tb, height);
+    if style.display == Display::TableCell {
+        used.max(auto_height)
+    } else {
+        used
+    }
 }
 
 /// The content height derived from `aspect-ratio`. `None` if there is no ratio. The box the
@@ -2055,6 +2163,8 @@ pub(crate) fn shift_box_y_in_place(b: &mut LaidOutBox, delta: f32) {
                 shift_box_y_in_place(caption, delta);
             }
             for row in table.rows.iter_mut() {
+                row.top -= delta;
+                row.bottom -= delta;
                 for cell in row.cells.iter_mut() {
                     shift_box_y_in_place(cell, delta);
                 }
@@ -2107,6 +2217,8 @@ pub(super) fn shift_content_vertical(b: &LaidOutBox, delta: f32) -> LaidOutBox {
                 **caption = shift_box_y(caption, delta);
             }
             for row in table.rows.iter_mut() {
+                row.top -= delta;
+                row.bottom -= delta;
                 for cell in row.cells.iter_mut() {
                     *cell = shift_box_y(cell, delta);
                 }

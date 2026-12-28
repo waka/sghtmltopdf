@@ -29,15 +29,22 @@ pub fn parse(html: &[u8]) -> Dom {
 /// decoding (the `tendril` crate's incremental decoding). Callers therefore do not need
 /// to align chunk boundaries to UTF-8 character boundaries.
 pub struct StreamingParser {
-    inner: Utf8LossyDecoder<Parser<Sink>>,
+    input: Input,
     /// The last child directly under `<body>` that
     /// [`Self::take_completed_top_level_children`] has already returned. The next call resumes from there.
     last_yielded_top_level_child: Option<NodeId>,
 }
 
-impl StreamingParser {
-    pub fn new() -> Self {
-        let sink = Sink {
+/// Whether a [`StreamingParser`] is still reading.
+enum Input {
+    Open(Box<Utf8LossyDecoder<Parser<Sink>>>),
+    /// The input has ended ([`StreamingParser::end_input`]), and only the tree is left.
+    Ended(Sink),
+}
+
+impl Sink {
+    fn new() -> Self {
+        Self {
             dom: RefCell::new(Dom {
                 nodes: vec![Node::new(NodeData::Document)],
                 document: NodeId(0),
@@ -49,16 +56,39 @@ impl StreamingParser {
             seen_body: Cell::new(false),
             late_css_source_detected: Cell::new(false),
             body_id: Cell::new(None),
-        };
+        }
+    }
+}
+
+impl StreamingParser {
+    pub fn new() -> Self {
+        let decoder = parse_document(Sink::new(), Default::default()).from_utf8();
         Self {
-            inner: parse_document(sink, Default::default()).from_utf8(),
+            input: Input::Open(Box::new(decoder)),
             last_yielded_top_level_child: None,
         }
     }
 
     /// Feed one chunk of HTML bytes. May be called any number of times.
+    ///
+    /// Nothing can be fed once [`Self::end_input`] has been called.
     pub fn feed(&mut self, chunk: &[u8]) {
-        self.inner.process(ByteTendril::from_slice(chunk));
+        match &mut self.input {
+            Input::Open(decoder) => decoder.process(ByteTendril::from_slice(chunk)),
+            Input::Ended(_) => unreachable!("fed after the end of the input"),
+        }
+    }
+
+    /// Signal that there are no more chunks, keeping the tree to be walked.
+    ///
+    /// The parser closes what is left open as at the end of a file, which makes the `<body>`
+    /// of an input that had none: one ending inside a `<style>` or a comment, say.
+    pub fn end_input(&mut self) {
+        let input = std::mem::replace(&mut self.input, Input::Ended(Sink::new()));
+        self.input = match input {
+            Input::Open(decoder) => Input::Ended(decoder.finish()),
+            ended => ended,
+        };
     }
 
     /// Whether a CSS source (a `<style>`, or a `<link>` with `rel="stylesheet"`) appeared
@@ -160,12 +190,19 @@ impl StreamingParser {
     }
 
     fn sink(&self) -> &Sink {
-        &self.inner.inner_sink.tokenizer.sink.sink
+        match &self.input {
+            Input::Open(decoder) => &decoder.inner_sink.tokenizer.sink.sink,
+            Input::Ended(sink) => sink,
+        }
     }
 
     /// Signal that there are no more chunks and take the parsed [`Dom`].
     pub fn finish(self) -> Dom {
-        self.inner.finish()
+        let sink = match self.input {
+            Input::Open(decoder) => decoder.finish(),
+            Input::Ended(sink) => sink,
+        };
+        sink.dom.into_inner()
     }
 }
 
@@ -256,11 +293,11 @@ impl Sink {
 
 impl TreeSink for Sink {
     type Handle = NodeId;
-    type Output = Dom;
+    type Output = Self;
     type ElemName<'a> = OwnedElemName;
 
-    fn finish(self) -> Dom {
-        self.dom.into_inner()
+    fn finish(self) -> Self {
+        self
     }
 
     fn parse_error(&self, _msg: std::borrow::Cow<'static, str>) {}

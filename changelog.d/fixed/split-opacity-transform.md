@@ -1,0 +1,2 @@
+`opacity` and `transform` now apply to the whole of an element that is split across pages. An element without a background or borders lost them once it crossed a page, and one with them faded or moved only its background and borders while its text stayed as it was. Each page's part is transformed around its own origin, as in Chrome.
+A table row taller than a page that starts where the page before it is full no longer leaves a blank page at the end, and a cell with `opacity` in such a row is no longer drawn twice.

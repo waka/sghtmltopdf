@@ -122,10 +122,20 @@ fn group_into_rows(
         let margin_box_bottom = margin_box_top + item.layout.margin_box_height();
 
         // The band the top falls in (the last band if none is found).
-        let index = bands
+        let mut index = bands
             .iter()
             .position(|(top, bottom)| margin_box_top < *bottom || margin_box_top <= *top)
             .unwrap_or(bands.len() - 1);
+        // An item that starts where the next band does as well belongs to that one, unless it
+        // ends in this one: a band of height 0 (a row of empty items) starts and ends where
+        // the items of the row below it start.
+        while margin_box_bottom > bands[index].1 + BAND_EPSILON
+            && bands
+                .get(index + 1)
+                .is_some_and(|next| next.0 <= margin_box_top + BAND_EPSILON)
+        {
+            index += 1;
+        }
         // If the bottom crosses out of its own band, no break is possible at that band's boundary.
         if margin_box_bottom > bands[index].1 + BAND_EPSILON {
             rows[index].spans_bottom = true;

@@ -1,0 +1,1 @@
+The Ruby extension builds on Ruby 4.1. magnus 0.8 did not compile against the 4.1 headers, so it is updated to 0.9. The gemspec also declares `rb_sys`, so the gem can be installed from git with Bundler. The precompiled gems do not bundle an extension for 4.1 yet.
