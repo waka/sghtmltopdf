@@ -6,14 +6,14 @@ use std::rc::Rc;
 use crate::fonts::{measure_text, shape_text, Font, FontCollection, ShapedGlyph};
 use crate::html::NodeId;
 use crate::style::{
-    BoxSizing, ComputedStyle, ComputedTextShadow, Display, EmphasisPosition, EmphasisStyle,
+    BoxSizing, ComputedStyle, ComputedTextShadow, Display, EmphasisPosition, EmphasisStyle, Float,
     FontStyle, FontWeight, Hyphens, LengthPercentage, LengthPercentageOrAuto, LineHeight,
     OverflowWrap, RgbaColor, TextAlign, TextOverflow, TextTransform, VerticalAlign, WhiteSpace,
     WordBreak,
 };
 
 use super::block::{resolve_relative_offset, LaidOutBox, LaidOutContent, PosCtx};
-use super::box_tree::{BoxContent, InlineSpan, LayoutBox};
+use super::box_tree::{BoxContent, InlineSpan, LayoutBox, RelativeInset};
 use super::float_ctx::FloatContext;
 use super::geometry::Rect;
 use super::white_space;
@@ -140,10 +140,11 @@ pub struct AtomicInline {
     /// The margin box's dimensions (used for line advance and wrapping decisions).
     pub margin_box_width: f32,
     pub margin_box_height: f32,
-    /// How far above the bottom of the margin box the box's own baseline is (px). 0 for
-    /// `inline-block` and `<img>`, whose margin-box bottom sits on the line's baseline. An
-    /// `inline-flex` box uses its first item's first text baseline (CSS Flexbox section 8.5),
-    /// so its text lines up with the text around it.
+    /// How far above the bottom of the margin box the box's own baseline is (px). 0 for an
+    /// `<img>`, whose margin-box bottom sits on the line's baseline. An `inline-block` uses
+    /// the baseline of its last line (CSS2.1 section 10.8.1), and an `inline-flex` box its
+    /// first item's first text baseline (CSS Flexbox section 8.5), so its text lines up with
+    /// the text around it.
     pub baseline_from_bottom: f32,
     /// The offset from the baseline from `vertical-align` (px, positive being up).
     pub baseline_shift: f32,
@@ -400,10 +401,13 @@ fn layout_inline_content_in_flow(
                 let laid = layout_atomic_inline(atomic, styles, fonts, line_available_width, pos);
                 let margin_box_width = margin_box_width_of(&laid);
                 let margin_box_height = laid.layout.margin_box_height();
-                let baseline_from_bottom = if style.display == Display::InlineFlex {
-                    first_baseline_from_bottom(&laid).unwrap_or(0.0)
-                } else {
-                    0.0
+                let baseline_from_bottom = match style.display {
+                    Display::InlineFlex => first_baseline_from_bottom(&laid).unwrap_or(0.0),
+                    Display::InlineBlock if !style.overflow.clips() => {
+                        last_baseline_y(&laid, &style, styles, fonts)
+                            .map_or(0.0, |y| margin_box_bottom(&laid) - y)
+                    }
+                    _ => 0.0,
                 };
 
                 let gap_width = if space_before {
@@ -1835,8 +1839,8 @@ pub(super) fn finish_line(
             .map(|f| f.x_height(first.font_size))
             .unwrap_or(first.font_size * 0.5)
     });
-    // An atomic box aligns the bottom of its margin box to the baseline. That is, it takes
-    // part in the line with ascent = the margin box height and descent = 0.
+    // An atomic box aligns its own baseline (`baseline_from_bottom`) to the line's. What is
+    // above it takes part in the line as ascent, and what is below it as descent.
     for atomic in atomics.iter_mut() {
         atomic.baseline_shift = match atomic.vertical_align {
             VerticalAlign::LengthPercentage(LengthPercentage::Length(px)) => px,
@@ -1955,25 +1959,84 @@ pub(super) fn finish_line(
 /// (the first line of the first item that has one), or `None` if it holds no text. `b` is
 /// freshly laid out, so its line coordinates are in the same space as its own box.
 fn first_baseline_from_bottom(b: &LaidOutBox) -> Option<f32> {
-    fn first_baseline_y(b: &LaidOutBox) -> Option<f32> {
-        match &b.content {
-            LaidOutContent::Inline(lines) => lines
-                .iter()
-                .find(|l| !l.runs.is_empty())
-                .map(|l| l.rect.y + l.baseline),
-            LaidOutContent::Blocks(items) | LaidOutContent::Flex(items) => {
-                items.iter().find_map(first_baseline_y)
-            }
-            _ => None,
+    first_baseline_y(b).map(|y| (margin_box_bottom(b) - y).max(0.0))
+}
+
+fn first_baseline_y(b: &LaidOutBox) -> Option<f32> {
+    match &b.content {
+        LaidOutContent::Inline(lines) => lines
+            .iter()
+            .find(|l| !l.runs.is_empty())
+            .map(|l| l.rect.y + l.baseline),
+        LaidOutContent::Blocks(items) | LaidOutContent::Flex(items) => {
+            items.iter().find_map(first_baseline_y)
         }
+        LaidOutContent::Grid(grid) => grid
+            .rows
+            .iter()
+            .flat_map(|row| &row.items)
+            .find_map(first_baseline_y),
+        _ => None,
     }
+}
+
+/// The y of the baseline of the last line box in the normal flow of `b`, whose style is
+/// `style` (CSS2.1 section 10.8.1), or `None` if it has none. Where CSS leaves it open, this
+/// follows Chrome: a flex or grid container counts as one line at its first baseline, a table
+/// does not count, and a block that clips has its baseline at its bottom margin edge.
+fn last_baseline_y(
+    b: &LaidOutBox,
+    style: &ComputedStyle,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+) -> Option<f32> {
+    match &b.content {
+        LaidOutContent::Inline(lines) => {
+            let line = lines.last()?;
+            let baseline = if line.runs.is_empty() && line.atomics.is_empty() {
+                // The empty line of a `<br>` has no baseline of its own.
+                first_available_font(style, fonts)?
+                    .baseline_offset(style.font_size.0, line.rect.height)
+            } else {
+                line.baseline
+            };
+            Some(line.rect.y + baseline)
+        }
+        LaidOutContent::Blocks(items) => items.iter().rev().find_map(|item| {
+            let Some(item_style) = item.node.and_then(|n| styles.get(&n)) else {
+                return last_baseline_y(item, style, styles, fonts);
+            };
+            if item_style.float != Float::None || item_style.position.is_out_of_flow() {
+                return None;
+            }
+            let y = last_baseline_y(item, item_style, styles, fonts)?;
+            let y = if item_style.overflow.clips() {
+                margin_box_bottom(item)
+            } else {
+                y
+            };
+            // `position: relative` moves the drawing, not the baseline.
+            let offset = RelativeInset::of(item_style).map_or(0.0, |i| {
+                resolve_relative_offset(&i, b.layout.content.width).1
+            });
+            Some(y - offset)
+        }),
+        LaidOutContent::Flex(items) if items.is_empty() => None,
+        LaidOutContent::Flex(_) | LaidOutContent::Grid(_) => {
+            Some(first_baseline_y(b).unwrap_or_else(|| margin_box_bottom(b)))
+        }
+        LaidOutContent::Table(_) | LaidOutContent::Image(_) => None,
+    }
+}
+
+/// The y of the bottom edge of `b`'s margin box.
+fn margin_box_bottom(b: &LaidOutBox) -> f32 {
     let layout = &b.layout;
-    let margin_bottom_y = layout.content.y
+    layout.content.y
         + layout.content.height
         + layout.padding.bottom
         + layout.border.bottom
-        + layout.margin.bottom;
-    first_baseline_y(b).map(|y| (margin_bottom_y - y).max(0.0))
+        + layout.margin.bottom
 }
 
 /// Lay out the contents of a `display: inline-block`. It establishes a new Block Formatting

@@ -4813,7 +4813,7 @@ msgstr ""
 
 #: src/supports/properties.md:108
 msgid ""
-"`baseline`/`sub`/`super`/`text-top`/`text-bottom`/`top`/`middle`/`bottom`/`<length>`/`<percentage>`。テーブルセル文脈では`top`/`middle`/`bottom`(と`baseline`)が意味を持つ"
+"`baseline`/`sub`/`super`/`text-top`/`text-bottom`/`top`/`middle`/`bottom`/`<length>`/`<percentage>`。テーブルセル文脈では`top`/`middle`/`bottom`(と`baseline`)が意味を持つ。`inline-block`のベースラインは最後の行のベースライン(行が無い場合と`overflow`が`visible`以外の場合はマージンボックスの下端)"
 msgstr ""
 
 #: src/supports/properties.md:109
