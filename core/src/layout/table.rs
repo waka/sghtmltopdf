@@ -42,7 +42,7 @@ use super::float_ctx::FloatContext;
 use super::inline::{clear_word_width_cache, layout_inline_content, plain_text_min_content_width};
 
 /// A width that can be treated as effectively infinite, used to disable wrapping.
-const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
+pub(super) const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
 
 /// Lay the table out and return the laid-out table (caption plus rows and columns) and its
 /// overall height. `table_layout` is the computed `table-layout` of the `display: table`

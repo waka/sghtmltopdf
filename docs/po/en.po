@@ -5613,10 +5613,16 @@ msgid "✅"
 msgstr "✅"
 
 #: src/supports/properties.md:37
-msgid "1〜4値ショートハンド。`auto`(中央寄せ)・負値に対応"
+msgid ""
+"1〜4値ショートハンド。`auto`(中央寄せ)・負値に対応。インライン要素では左右のみ効"
+"き(上下は仕様通り無視、`auto`は0)、折り返した場合は左マージンが最初の行、右マー"
+"ジンが最後の行に付く"
 msgstr ""
 "The one to four value shorthand. `auto`, for centring, and negative values "
-"are supported"
+"are supported. On an inline element only the left and right margins apply "
+"(the top and bottom ones are ignored, as the spec says, and `auto` is 0); if "
+"it wraps, the left margin is on its first line and the right margin on its "
+"last"
 
 #: src/supports/properties.md:38
 msgid "`margin-top` / `-right` / `-bottom` / `-left`"

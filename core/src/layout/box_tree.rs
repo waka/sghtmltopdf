@@ -262,6 +262,19 @@ pub struct InlineSpan {
     /// which applies to the box and must not shift the text within its line, so the run is
     /// laid out at `baseline` (`layout::inline`).
     pub outside_inline_element: bool,
+    /// When `Some`, `text` is empty and this span only marks where the inline element `node`,
+    /// which has a left or right margin, starts or ends
+    /// (`layout::inline::attach_inline_margins`).
+    pub edge: Option<InlineEdge>,
+}
+
+/// An end of an inline element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InlineEdge {
+    /// Where its `margin-left` goes.
+    Start,
+    /// Where its `margin-right` goes.
+    End,
 }
 
 /// The `top`/`right`/`bottom`/`left` specified on a `position: relative`
@@ -313,6 +326,7 @@ impl InlineSpan {
             background_color: context.background_color,
             relative_insets: context.relative_insets.clone(),
             outside_inline_element: !context.inside_inline_element,
+            edge: None,
         }
     }
 
@@ -329,6 +343,15 @@ impl InlineSpan {
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+            edge: None,
+        }
+    }
+
+    /// The start or end of the inline element `node`.
+    fn edge(node: NodeId, edge: InlineEdge) -> Self {
+        Self {
+            edge: Some(edge),
+            ..Self::text(node, String::new())
         }
     }
 
@@ -346,6 +369,7 @@ impl InlineSpan {
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+            edge: None,
         }
     }
 }
@@ -864,6 +888,7 @@ fn apply_first_letter(node: NodeId, style: &ComputedStyle, spans: &mut Vec<Inlin
             background_color: spans[span_index].background_color,
             relative_insets: spans[span_index].relative_insets.clone(),
             outside_inline_element: spans[span_index].outside_inline_element,
+            edge: None,
         },
     );
 }
@@ -1718,9 +1743,11 @@ fn collect_spans_in_context(
             if let Some(href) = link_href(dom, node) {
                 context.link = Some(href);
             }
-            for child in box_children(dom, styles, node) {
-                collect_spans_in_context(dom, styles, child, &context, out);
-            }
+            with_inline_edges(styles, node, out, |out| {
+                for child in box_children(dom, styles, node) {
+                    collect_spans_in_context(dom, styles, child, &context, out);
+                }
+            });
         }
         _ => {}
     }
@@ -1751,6 +1778,33 @@ fn inline_element_context(
         context.relative_insets.push(inset);
     }
     context
+}
+
+/// Push the spans of the inline element (or inline `::before`/`::after`) `node` with
+/// `push_content`, and mark where it starts and ends if it has a left or right margin.
+fn with_inline_edges(
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    node: NodeId,
+    out: &mut Vec<InlineSpan>,
+    push_content: impl FnOnce(&mut Vec<InlineSpan>),
+) {
+    let is_zero = |margin| {
+        matches!(
+            margin,
+            LengthPercentageOrAuto::Auto
+                | LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Length(0.0))
+        )
+    };
+    let has_margin = styles.get(&node).is_some_and(|s| {
+        s.display == Display::Inline && !(is_zero(s.margin_left) && is_zero(s.margin_right))
+    });
+    if has_margin {
+        out.push(InlineSpan::edge(node, InlineEdge::Start));
+    }
+    push_content(out);
+    if has_margin {
+        out.push(InlineSpan::edge(node, InlineEdge::End));
+    }
 }
 
 /// `node`'s children for box generation: its DOM children, after its `::before` and before
@@ -1808,11 +1862,13 @@ fn collect_pseudo_element_spans(
                 out.push(InlineSpan::atomic(node, atomic, context));
             }
         }
-        _ => out.push(InlineSpan::text_in_inline_context(
-            node,
-            text.to_string(),
-            &inline_element_context(styles, node, context),
-        )),
+        _ => with_inline_edges(styles, node, out, |out| {
+            out.push(InlineSpan::text_in_inline_context(
+                node,
+                text.to_string(),
+                &inline_element_context(styles, node, context),
+            ))
+        }),
     }
 }
 

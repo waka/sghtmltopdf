@@ -131,7 +131,7 @@
       "alloc_bytes": 45102111,
       "peak_live_bytes": 24849355,
       "pages": 5,
-      "pdf_bytes": 87745
+      "pdf_bytes": 87823
     },
     {
       "name": "engine/batch/real_receipt",
@@ -141,7 +141,7 @@
       "alloc_bytes": 36595889,
       "peak_live_bytes": 25549841,
       "pages": 1,
-      "pdf_bytes": 56125
+      "pdf_bytes": 56129
     },
     {
       "name": "engine/batch/real_invoice",
@@ -281,7 +281,7 @@
       "alloc_bytes": 44197336,
       "peak_live_bytes": 24429122,
       "pages": 5,
-      "pdf_bytes": 87745
+      "pdf_bytes": 87823
     },
     {
       "name": "engine/streaming/real_invoice",

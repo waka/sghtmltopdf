@@ -1,0 +1,1 @@
+`margin-left` and `margin-right` now apply to inline elements such as `<span>`, `<a>` and an inline `::before` (CSS 2.1 section 8.3). They were ignored, so the element touched its neighbours. An element that wraps has its left margin on its first line and its right margin on its last.

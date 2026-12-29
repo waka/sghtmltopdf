@@ -13,9 +13,10 @@ use crate::style::{
 };
 
 use super::block::{resolve_relative_offset, LaidOutBox, LaidOutContent, PosCtx};
-use super::box_tree::{BoxContent, InlineSpan, LayoutBox};
+use super::box_tree::{BoxContent, InlineEdge, InlineSpan, LayoutBox};
 use super::float_ctx::FloatContext;
 use super::geometry::Rect;
+use super::table::UNCONSTRAINED_WIDTH;
 use super::white_space;
 
 /// The placeholder character for `display: inline-block` (U+FFFC OBJECT REPLACEMENT
@@ -114,6 +115,10 @@ pub struct TextRun {
     /// Whether what precedes this run is a break opportunity at all (a soft hyphen, a ZWSP,
     /// or a `<wbr>`). Whether to show a hyphen is held separately by `hyphen_before`.
     pub(super) break_before: bool,
+    /// Whether an inline element's margin comes before or after this run. The width is in
+    /// [`InlineMargins`], by `style_index`.
+    pub(super) margin_before: bool,
+    pub(super) margin_after: bool,
     /// The computed `vertical-align` applied to this run (used only during layout, to resolve
     /// `top`/`bottom` after the line height is settled).
     pub(super) vertical_align: VerticalAlign,
@@ -178,6 +183,44 @@ struct StyledChar {
     /// would substitute the space glyph, which then collides with an ordinary space in
     /// `/ToUnicode` and breaks PDF text extraction (a space would come out as U+200B).
     break_before: bool,
+    /// Whether an inline element's margin comes before or after this character
+    /// ([`attach_inline_margins`]).
+    margin_before: bool,
+    margin_after: bool,
+}
+
+/// The margins of inline elements in one IFC, in px: for each span, the total before its
+/// first character and after its last one. Empty when no inline element has a margin.
+#[derive(Default)]
+struct InlineMargins(Vec<(f32, f32)>);
+
+impl InlineMargins {
+    /// The margins before and after the box or text at `span_index`.
+    fn of_span(&self, span_index: usize) -> (f32, f32) {
+        self.0.get(span_index).copied().unwrap_or_default()
+    }
+
+    /// The margins before and after `run`, which can be any part of its span.
+    fn of_run(&self, run: &TextRun) -> (f32, f32) {
+        let (before, after) = self.of_span(run.style_index);
+        (
+            if run.margin_before { before } else { 0.0 },
+            if run.margin_after { after } else { 0.0 },
+        )
+    }
+
+    /// The width `run` takes in the line.
+    fn outer_width(&self, run: &TextRun) -> f32 {
+        let (before, after) = self.of_run(run);
+        before + run.width + after
+    }
+
+    /// Put `run` at `x` and return the x where the next one goes.
+    fn place(&self, run: &mut TextRun, x: f32) -> f32 {
+        let (before, after) = self.of_run(run);
+        run.x_offset = x + before;
+        run.x_offset + run.width + after
+    }
 }
 
 /// The input unit of line layout in normal flow (`white-space: normal`/`nowrap`).
@@ -290,7 +333,7 @@ fn layout_inline_content_in_flow(
         return Vec::new();
     }
 
-    let (chars, span_styles, span_links) = flatten_spans(spans, styles);
+    let (mut chars, span_styles, span_links) = flatten_spans(spans, styles);
     // `text-align`/`text-indent`/`white-space` are represented by the computed values of the
     // first span in the IFC (a design that works around the missing box_style on an anonymous
     // box). `display: inline-block` spans are excluded, though: such a box has its own IFC
@@ -301,7 +344,7 @@ fn layout_inline_content_in_flow(
     // (`white-space: normal`/`text-indent: 0`) are used
     let representative = spans
         .iter()
-        .position(|span| span.atomic.is_none())
+        .position(|span| span.atomic.is_none() && span.edge.is_none())
         .and_then(|i| span_styles.get(i));
     let white_space = representative.map(|s| s.white_space).unwrap_or_default();
     // `text-align` is a property that applies to the block container, so the container's
@@ -322,6 +365,7 @@ fn layout_inline_content_in_flow(
     let text_indent = representative
         .map(|s| resolve_length_percentage(s.text_indent, available_width))
         .unwrap_or(0.0);
+    let margins = attach_inline_margins(&mut chars, spans, styles, white_space, available_width);
     if white_space == WhiteSpace::Pre {
         // The `white-space: pre` path cannot handle `display: inline-block` boxes (a known
         // limitation). The placeholder character is removed here so it is not drawn as a glyph.
@@ -334,6 +378,7 @@ fn layout_inline_content_in_flow(
             &chars,
             &span_styles,
             &span_links,
+            &margins,
             fonts,
             available_width,
             origin_x,
@@ -399,6 +444,8 @@ fn layout_inline_content_in_flow(
 
                 let laid = layout_atomic_inline(atomic, styles, fonts, line_available_width, pos);
                 let margin_box_width = margin_box_width_of(&laid);
+                let (margin_before, margin_after) = margins.of_span(span_index);
+                let outer_width = margin_before + margin_box_width + margin_after;
                 let margin_box_height = laid.layout.margin_box_height();
                 let baseline_from_bottom = if style.display == Display::InlineFlex {
                     first_baseline_from_bottom(&laid).unwrap_or(0.0)
@@ -422,7 +469,7 @@ fn layout_inline_content_in_flow(
                 // If it does not fit on the line, break first (the box itself is never split).
                 if !line_is_empty
                     && white_space != WhiteSpace::Nowrap
-                    && current_width + gap_width + margin_box_width > line_available_width
+                    && current_width + gap_width + outer_width > line_available_width
                 {
                     let line_height = line_height_for(&current_runs);
                     lines.push(finish_line(
@@ -461,7 +508,7 @@ fn layout_inline_content_in_flow(
 
                 current_atomics.push(AtomicInline {
                     content: laid,
-                    x_offset: current_width,
+                    x_offset: current_width + margin_before,
                     margin_box_width,
                     margin_box_height,
                     baseline_from_bottom,
@@ -469,7 +516,7 @@ fn layout_inline_content_in_flow(
                     vertical_align: style.vertical_align,
                     link: span.link.clone(),
                 });
-                current_width += margin_box_width;
+                current_width += outer_width;
                 continue;
             }
             InlineItem::ForcedBreak { style_index } => {
@@ -549,7 +596,7 @@ fn layout_inline_content_in_flow(
         while let Some((chunk, is_first_chunk_of_word, allow_break_fallback)) =
             chunk_queue.pop_front()
         {
-            let chunk_width: f32 = chunk.iter().map(|r| r.width).sum();
+            let chunk_width: f32 = chunk.iter().map(|r| margins.outer_width(r)).sum();
             let starting_new_line = current_runs.is_empty() && current_atomics.is_empty();
 
             if starting_new_line {
@@ -591,7 +638,7 @@ fn layout_inline_content_in_flow(
                 && white_space != WhiteSpace::Nowrap
                 && chunk_width > line_available_width + LINE_FIT_EPSILON
             {
-                let (head, rest) = split_chunk_to_fit(chunk, line_available_width);
+                let (head, rest) = split_chunk_to_fit(chunk, line_available_width, &margins);
                 if !head.is_empty() && !rest.is_empty() {
                     // The first half is processed as a chunk that "will not be split further",
                     // and the rest goes back through the splitting decision on the next line.
@@ -612,7 +659,13 @@ fn layout_inline_content_in_flow(
                 // When breaking at a soft hyphen, show a hyphen at the end of the line being settled.
                 //
                 if chunk.first().is_some_and(|run| run.hyphen_before) {
-                    push_hyphen(&mut current_runs, &mut current_width, &span_styles, fonts);
+                    push_hyphen(
+                        &mut current_runs,
+                        &mut current_width,
+                        &span_styles,
+                        &margins,
+                        fonts,
+                    );
                 }
                 let line_height = line_height_for(&current_runs);
                 lines.push(finish_line(
@@ -657,8 +710,7 @@ fn layout_inline_content_in_flow(
             }
 
             for mut run in chunk {
-                run.x_offset = current_width;
-                current_width += run.width;
+                current_width = margins.place(&mut run, current_width);
                 current_runs.push(run);
             }
         }
@@ -953,6 +1005,8 @@ fn flatten_spans(
                 is_forced_break: false,
                 hyphen_before: hyphen_pending,
                 break_before: break_pending,
+                margin_before: false,
+                margin_after: false,
             });
             hyphen_pending = false;
             break_pending = false;
@@ -984,6 +1038,8 @@ fn flatten_spans(
                 is_forced_break: span.is_forced_break,
                 hyphen_before: hyphen_pending,
                 break_before: break_pending,
+                margin_before: false,
+                margin_after: false,
             });
             hyphen_pending = false;
             break_pending = false;
@@ -992,6 +1048,89 @@ fn flatten_spans(
     }
 
     (chars, span_styles, span_links)
+}
+
+/// Attach the margins of the inline elements to the characters (or boxes) next to them, and
+/// return their widths.
+///
+/// A left margin goes with the character after it and a right margin with the one before it,
+/// so a wrapped element has its left margin on its first line and its right margin on its last
+/// (CSS2.1 8.3 and 9.4.2). Collapsible whitespace is passed over, since it is not placed. With
+/// nothing on that side in the line, the margin goes with the character on the other side.
+fn attach_inline_margins(
+    chars: &mut [StyledChar],
+    spans: &[InlineSpan],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    white_space: WhiteSpace,
+    available_width: f32,
+) -> InlineMargins {
+    if spans.iter().all(|span| span.edge.is_none()) {
+        return InlineMargins::default();
+    }
+    // A percentage counts as 0 while the max-content width is measured: it is a share of the
+    // width that measuring is for.
+    let basis = if available_width < UNCONSTRAINED_WIDTH {
+        available_width
+    } else {
+        0.0
+    };
+    let is_pre = white_space == WhiteSpace::Pre;
+    let is_break = |sc: &StyledChar| sc.is_forced_break || (is_pre && sc.ch == '\n');
+    let is_kept = |sc: &StyledChar| is_break(sc) || is_pre || !white_space::is_collapsible(sc.ch);
+    // The nearest break or placed character before and after a position.
+    let kept_before = |chars: &[StyledChar], end: usize| chars[..end].iter().rposition(is_kept);
+    let kept_after = |chars: &[StyledChar], start: usize| {
+        let offset = chars[start..].iter().position(is_kept)?;
+        Some(start + offset)
+    };
+
+    let mut margins = vec![(0.0f32, 0.0f32); spans.len()];
+    // The number of characters before the current span (they are in the order of the spans).
+    let mut position = 0;
+    // `position` at the last start of an element.
+    let mut started_at = None;
+    for (span_index, span) in spans.iter().enumerate() {
+        while position < chars.len() && chars[position].style_index < span_index {
+            position += 1;
+        }
+        let (Some(edge), Some(style)) = (span.edge, styles.get(&span.node)) else {
+            continue;
+        };
+        let in_line = |i: &usize| !is_break(&chars[*i]);
+        let mut previous = kept_before(chars, position);
+        let mut next = kept_after(chars, position).filter(in_line);
+        let margin = match edge {
+            InlineEdge::Start => {
+                started_at = Some(position);
+                previous = previous.filter(|i| next.is_none() && in_line(i));
+                style.margin_left
+            }
+            InlineEdge::End => {
+                // An element that ends right after a break ends on the line the break is on.
+                if let Some(at_break) = previous.filter(|i| !in_line(i)) {
+                    previous = None;
+                    if started_at != Some(position) {
+                        previous = kept_before(chars, at_break).filter(in_line);
+                        next = None;
+                    }
+                }
+                style.margin_right
+            }
+        };
+        // `auto` is 0 on an inline element (CSS2.1 10.3.1).
+        let px = match margin {
+            LengthPercentageOrAuto::LengthPercentage(lp) => resolve_length_percentage(lp, basis),
+            LengthPercentageOrAuto::Auto => 0.0,
+        };
+        if let Some(i) = previous {
+            chars[i].margin_after = true;
+            margins[chars[i].style_index].1 += px;
+        } else if let Some(i) = next {
+            chars[i].margin_before = true;
+            margins[chars[i].style_index].0 += px;
+        }
+    }
+    InlineMargins(margins)
 }
 
 /// Override only the corresponding properties from `style.first_letter_style`, if any.
@@ -1117,18 +1256,23 @@ fn split_word_into_runs(
     let mut current_hyphen_before = false;
     // Likewise, whether what precedes is a break opportunity at all (a soft hyphen or ZWSP).
     let mut current_break_before = false;
+    // The inline margins at the two ends of the run being built.
+    let mut current_margins = (false, false);
 
     let flush = |runs: &mut Vec<TextRun>,
                  current: Option<(usize, usize)>,
                  text: &str,
                  hyphen_before: bool,
-                 break_before: bool| {
+                 break_before: bool,
+                 (margin_before, margin_after): (bool, bool)| {
         if let Some((style_index, fi)) = current {
             let mut run = shape_run(text, fi, fonts, &span_styles[style_index]);
             run.link = span_links.get(style_index).cloned().flatten();
             run.style_index = style_index;
             run.hyphen_before = hyphen_before;
             run.break_before = break_before;
+            run.margin_before = margin_before;
+            run.margin_after = margin_after;
             runs.push(run);
         }
     };
@@ -1156,6 +1300,7 @@ fn split_word_into_runs(
 
         if continues_current {
             current_text.push(sc.ch);
+            current_margins.1 = sc.margin_after;
         } else {
             flush(
                 &mut runs,
@@ -1163,11 +1308,13 @@ fn split_word_into_runs(
                 &current_text,
                 current_hyphen_before,
                 current_break_before,
+                current_margins,
             );
             current_text = sc.ch.to_string();
             current = Some((sc.style_index, font_index));
             current_hyphen_before = sc.hyphen_before;
             current_break_before = sc.break_before;
+            current_margins = (sc.margin_before, sc.margin_after);
         }
         before_last_char = last_char;
         last_char = Some(sc.ch);
@@ -1178,6 +1325,7 @@ fn split_word_into_runs(
         &current_text,
         current_hyphen_before,
         current_break_before,
+        current_margins,
     );
 
     runs
@@ -1306,6 +1454,7 @@ fn push_hyphen(
     current_runs: &mut Vec<TextRun>,
     current_width: &mut f32,
     span_styles: &[ComputedStyle],
+    margins: &InlineMargins,
     fonts: &FontCollection,
 ) {
     let Some(last) = current_runs.last() else {
@@ -1320,7 +1469,12 @@ fn push_hyphen(
         return;
     }
     hyphen.style_index = style_index;
-    hyphen.x_offset = *current_width;
+    // The hyphen belongs to the text, so it goes before the right margin of its element. (A
+    // box after the last run is the end of the line instead.)
+    let last_end = last.x_offset + last.width;
+    let (_, margin) = margins.of_run(last);
+    let ends_line = (last_end + margin - *current_width).abs() < LINE_FIT_EPSILON;
+    hyphen.x_offset = if ends_line { last_end } else { *current_width };
     *current_width += hyphen.width;
     current_runs.push(hyphen);
 }
@@ -1331,7 +1485,11 @@ fn push_hyphen(
 /// Cutting by glyph means no reshaping is needed (`ShapedGlyph::cluster` carries the byte
 /// offset into the original text). It may cut in the middle of a ligature or a combining
 /// sequence, but this path is only reached when a single word exceeds the line width (a known simplification).
-fn split_chunk_to_fit(chunk: Vec<TextRun>, max_width: f32) -> (Vec<TextRun>, Vec<TextRun>) {
+fn split_chunk_to_fit(
+    chunk: Vec<TextRun>,
+    max_width: f32,
+    margins: &InlineMargins,
+) -> (Vec<TextRun>, Vec<TextRun>) {
     let mut head = Vec::new();
     let mut rest = Vec::new();
     let mut used = 0.0f32;
@@ -1341,19 +1499,24 @@ fn split_chunk_to_fit(chunk: Vec<TextRun>, max_width: f32) -> (Vec<TextRun>, Vec
             rest.push(run);
             continue;
         }
-        if used + run.width <= max_width {
-            used += run.width;
+        let outer_width = margins.outer_width(&run);
+        if used + outer_width <= max_width {
+            used += outer_width;
             head.push(run);
             continue;
         }
+        let (before, after) = margins.of_run(&run);
+        used += before;
         let (fitting, remainder) = split_run_at_width(&run, max_width - used);
         if let Some(fitting) = fitting {
             used += fitting.width;
             head.push(fitting);
         }
-        // `None` means every glyph fitted (a rounding difference against `run.width`). It should not normally happen.
-        if let Some(remainder) = remainder {
-            rest.push(remainder);
+        match remainder {
+            Some(remainder) => rest.push(remainder),
+            // Every glyph fitted: only the margin after the run does not (or `run.width` has a
+            // rounding difference).
+            None => used += after,
         }
     }
 
@@ -1384,6 +1547,7 @@ fn split_run_at_width(run: &TextRun, max_width: f32) -> (Option<TextRun>, Option
     // The string is cut at the byte position into the original text that the split point's first trailing glyph points at.
     let split_byte = (run.glyphs[glyph_count].cluster as usize).min(run.text.len());
     let mut head = run.clone();
+    head.margin_after = false;
     head.glyphs = run.glyphs[..glyph_count].to_vec();
     head.text = run.text[..split_byte].to_string();
     head.width = used;
@@ -1405,6 +1569,7 @@ fn split_run_at_width(run: &TextRun, max_width: f32) -> (Option<TextRun>, Option
     // The second half was merely cut mid-word, so no hyphen is shown.
     tail.hyphen_before = false;
     tail.break_before = false;
+    tail.margin_before = false;
 
     (Some(head), Some(tail))
 }
@@ -1573,6 +1738,7 @@ fn layout_pre_content(
     chars: &[StyledChar],
     span_styles: &[ComputedStyle],
     span_links: &[Option<Rc<str>>],
+    margins: &InlineMargins,
     fonts: &FontCollection,
     available_width: f32,
     origin_x: f32,
@@ -1629,8 +1795,7 @@ fn layout_pre_content(
         let mut current_width = 0.0;
         let mut placed_runs = Vec::with_capacity(runs.len());
         for mut run in runs {
-            run.x_offset = current_width;
-            current_width += run.width;
+            current_width = margins.place(&mut run, current_width);
             placed_runs.push(run);
         }
         let line_height = line_height_for(&placed_runs);
@@ -1729,6 +1894,8 @@ pub(super) fn shape_run(
         style_index: 0,
         hyphen_before: false,
         break_before: false,
+        margin_before: false,
+        margin_after: false,
     }
 }
 
