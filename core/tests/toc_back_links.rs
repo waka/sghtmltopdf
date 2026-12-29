@@ -95,7 +95,7 @@ fn a_link_inside_a_heading_still_works() {
 
 #[test]
 fn a_heading_split_across_pages_is_linked_on_each() {
-    let html = format!("<h1 style='border: 1px solid'>{}</h1>", "x<br>".repeat(60));
+    let html = format!("<h1>{}</h1>", "x<br>".repeat(60));
     for mode in MODES {
         let pdf = pdf(&html, &[mode, &["--enable-toc-back-links"]].concat());
         assert!(pdf.page_count() > 2);

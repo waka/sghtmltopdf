@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::fonts::FontCollection;
-use crate::html::{collect_anchor_targets, Dom, NodeData, NodeId};
+use crate::html::{collect_anchor_targets, heading_level, Dom, NodeData, NodeId};
 use crate::img::DocumentImageCache;
 use crate::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings};
 use crate::pdf::{Bookmark, DestinationScope, DocumentSetup, PageRole, StreamingPdfWriter};
@@ -180,21 +180,6 @@ pub(super) fn collect_headings<'a>(
     serial_start: usize,
     document_index: u32,
 ) -> Vec<(NodeId, TocHeading)> {
-    fn heading_level(dom: &Dom, node: NodeId) -> Option<u8> {
-        let NodeData::Element { name, .. } = &dom.node(node).data else {
-            return None;
-        };
-        match &*name.local {
-            "h1" => Some(1),
-            "h2" => Some(2),
-            "h3" => Some(3),
-            "h4" => Some(4),
-            "h5" => Some(5),
-            "h6" => Some(6),
-            _ => None,
-        }
-    }
-
     fn text_of(dom: &Dom, node: NodeId, out: &mut String) {
         match &dom.node(node).data {
             NodeData::Text { contents } => out.push_str(contents),

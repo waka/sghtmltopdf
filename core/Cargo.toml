@@ -40,6 +40,10 @@ name = "several_inputs"
 required-features = ["cli"]
 
 [[test]]
+name = "split_elements"
+required-features = ["cli"]
+
+[[test]]
 name = "toc_back_links"
 required-features = ["cli"]
 

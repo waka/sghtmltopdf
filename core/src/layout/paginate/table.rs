@@ -446,7 +446,7 @@ fn split_cell_overflow(cell: &mut LaidOutBox, page_height: f32, overflow: &mut O
     let (node, layout) = (cell.node, cell.layout);
     let drawn_as_unit = cell.fragmentation.drawn_as_unit();
     let mut fragmentation = cell.fragmentation;
-    fragmentation.bookmarked = false;
+    fragmentation.located = false;
     fragmentation.set_drawn_as_unit(false);
     let mut inner = LaidOutBox {
         node: None,

@@ -64,10 +64,10 @@ pub struct FragmentationHints {
     /// these hints, so their size shows in the peak memory of a long document.
     pub orphans: u16,
     pub widows: u16,
-    /// Whether the element has a `bookmark-level`. Pagination then keeps a fragment of the
-    /// box on the page it starts on, even when the box has nothing to paint, so the outline
-    /// can find where it is.
-    pub bookmarked: bool,
+    /// Whether something looks for the element on the pages: the outline (`bookmark-level`),
+    /// the table of contents (a heading) or a link (an `id`). Pagination then keeps a fragment
+    /// of the box on each page, even when the box has nothing to paint.
+    pub located: bool,
     /// Whether the box clips its content (`overflow` other than `visible`). What overflows it
     /// is never seen, so pagination does not count it.
     pub clips: bool,
@@ -171,7 +171,7 @@ impl From<&ComputedStyle> for FragmentationHints {
             break_inside: style.break_inside,
             orphans: style.orphans.try_into().unwrap_or(u16::MAX),
             widows: style.widows.try_into().unwrap_or(u16::MAX),
-            bookmarked: style.bookmark_level.is_some(),
+            located: style.bookmark_level.is_some(),
             clips: style.overflow.clips(),
             split,
         }
@@ -1199,6 +1199,8 @@ fn layout_box_impl(
         layout_list_marker(text, &style, fonts, content_x, content_y).map(Box::new)
     });
 
+    let mut fragmentation = FragmentationHints::from(&style);
+    fragmentation.located |= b.located;
     let mut laid = LaidOutBox {
         node: b.node,
         layout: Layout {
@@ -1213,7 +1215,7 @@ fn layout_box_impl(
             margin,
             fragment: FragmentPosition::Whole,
         },
-        fragmentation: FragmentationHints::from(&style),
+        fragmentation,
         has_visible_decoration: has_visible_decoration(&style, &border),
         is_float: style.float != Float::None,
         content,

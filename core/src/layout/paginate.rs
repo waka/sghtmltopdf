@@ -1027,8 +1027,8 @@ struct SplitContainer {
     marker: Option<Box<LineBox>>,
     /// An `<a href>` box is a link area on every page it reaches, so each one gets a fragment.
     link: Option<Rc<str>>,
-    /// The box has a `bookmark-level`, so its first fragment is kept to mark where it starts.
-    bookmarked: bool,
+    /// See [`FragmentationHints::located`].
+    located: bool,
     /// Whether content reaches below the box, whose decoration then ends before the content.
     content_overflows: bool,
     /// See [`FragmentationHints::clips`].
@@ -1046,7 +1046,7 @@ impl SplitContainer {
             has_visible_decoration: b.has_visible_decoration,
             marker: b.marker.take(),
             link: b.link.take(),
-            bookmarked: b.fragmentation.bookmarked,
+            located: b.fragmentation.located,
             content_overflows: visible_bottom(b) > border_box_bottom(b),
             clips: b.fragmentation.clips,
             drawn_as_unit: b.fragmentation.drawn_as_unit(),
@@ -1147,7 +1147,7 @@ fn place_split<T>(
     let needs_fragments = needs_decoration
         || container.marker.is_some()
         || container.link.is_some()
-        || container.bookmarked
+        || container.located
         // The fragments carry the box's `opacity` and `transform` to its content.
         || container.drawn_as_unit;
     if needs_fragments {
@@ -1395,10 +1395,12 @@ fn place_split<T>(
             let is_last = i == valid.len() - 1;
             // An undecorated container only needs the first fragment, the one
             // carrying the marker; the rest would be empty boxes painting
-            // nothing. A link needs them all, for its area on each page, and so does a box
-            // whose fragments hold its content.
+            // nothing. A link needs them all, for its area on each page, and so do a heading,
+            // which can link back to the table of contents, and a box whose fragments hold
+            // its content.
             if !needs_decoration
                 && container.link.is_none()
+                && !container.located
                 && !container.drawn_as_unit
                 && !is_first
             {
