@@ -91,7 +91,7 @@
       "alloc_bytes": 59299072,
       "peak_live_bytes": 25104600,
       "pages": 12,
-      "pdf_bytes": 44470
+      "pdf_bytes": 44467
     },
     {
       "name": "engine/batch/generated_content",
