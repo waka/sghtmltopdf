@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html;
 use sghtmltopdf::layout::{paginate_document, PageSettings};
-use sghtmltopdf::pdf::encode_pdf;
+use sghtmltopdf::pdf::{encode_pdf_with_options, LinkSettings, PdfOutputOptions};
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
 
 const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
@@ -35,7 +35,18 @@ fn build_pdf(html_src: &str, css: &str) -> Vec<u8> {
     let settings = PageSettings::default();
 
     let pages = paginate_document(&dom, &styles, &fonts, &settings);
-    let bytes = encode_pdf(&pages, &styles, &HashMap::new(), &fonts, &settings);
+    // A fixed creation date makes the bytes of two PDFs comparable.
+    let mut output = PdfOutputOptions::default();
+    output.metadata.creation_date = Some(0);
+    let bytes = encode_pdf_with_options(
+        &pages,
+        &styles,
+        &HashMap::new(),
+        &fonts,
+        &settings,
+        &LinkSettings::default(),
+        &output,
+    );
     assert!(bytes.starts_with(b"%PDF-"));
     assert!(count_occurrences(&bytes, b"%%EOF") > 0);
     bytes
@@ -68,4 +79,55 @@ fn border_collapse_and_rowspan_combined_render_a_valid_pdf_end_to_end() {
                td { border: 1px solid black; }";
 
     build_pdf(html_src, css);
+}
+
+/// The PDF of a table with `table_css`, as a child of `<main>` with `main_css`.
+fn table_pdf(main_css: &str, table_css: &str) -> Vec<u8> {
+    build_pdf(
+        "<main><table><caption>c</caption><tr><td>a</td><td>b</td></tr></table></main><p>after</p>",
+        &format!(
+            "body {{ margin: 0; }} main {{ {main_css} }} \
+             table {{ border: 2px solid black; background: #eee; {table_css} }}"
+        ),
+    )
+}
+
+#[test]
+fn a_table_with_collapsed_borders_has_no_padding() {
+    for main_css in ["", "display: flex", "display: grid"] {
+        for size in [
+            "",
+            "width: 100%;",
+            "width: 300px; box-sizing: border-box;",
+            "float: left;",
+        ] {
+            let collapse = format!("border-collapse: collapse; {size}");
+            for padding in ["padding: 50px", "padding-left: 10%"] {
+                assert!(
+                    table_pdf(main_css, &format!("{collapse} {padding}"))
+                        == table_pdf(main_css, &collapse),
+                    "{padding} changed the table with {main_css:?} and {size:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_table_with_separate_borders_keeps_its_padding() {
+    for main_css in ["", "display: flex", "display: grid"] {
+        assert!(
+            table_pdf(main_css, "padding: 50px") != table_pdf(main_css, ""),
+            "the padding is lost with {main_css:?}"
+        );
+    }
+}
+
+#[test]
+fn the_cells_of_a_table_with_collapsed_borders_keep_their_padding() {
+    let html_src = "<table><tr><td>a</td></tr></table>";
+    let css = "table { border-collapse: collapse; }";
+    assert!(
+        build_pdf(html_src, &format!("{css} td {{ padding: 50px; }}")) != build_pdf(html_src, css)
+    );
 }
