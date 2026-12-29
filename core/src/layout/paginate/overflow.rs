@@ -40,6 +40,11 @@ pub(super) struct Overflow {
 }
 
 impl Overflow {
+    /// The overflow of a row whose `pages`, after its own, are already worked out.
+    pub(super) fn from_pages(pages: Vec<Vec<LaidOutBox>>) -> Self {
+        Self { pages }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.pages.is_empty()
     }
@@ -54,15 +59,13 @@ impl Overflow {
         page_height: f32,
         enclose: impl Fn(Vec<LaidOutBox>) -> Vec<LaidOutBox>,
     ) -> Vec<LaidOutBox> {
-        let lift = first_leaf_lift(b, top, page_height);
         // The row has already moved to where it fits best, so its page counts as empty.
-        let mut pages = paginate_alone(b, top - lift, page_height, false).into_iter();
-        let mut first = pages.next().unwrap_or_default().boxes;
-        for b in &mut first {
-            shift_box_y_in_place(b, -lift);
-        }
-        for (i, page) in pages.enumerate() {
-            let placed = enclose(page.boxes);
+        let mut pages = paginate_in_row(b, top, page_height, false)
+            .pages
+            .into_iter();
+        let first = pages.next().unwrap_or_default();
+        for (i, boxes) in pages.enumerate() {
+            let placed = enclose(boxes);
             match self.pages.get_mut(i) {
                 Some(boxes) => boxes.extend(placed),
                 None => self.pages.push(placed),
@@ -101,6 +104,42 @@ impl Overflow {
                 state.active_mut().boxes.extend(boxes);
             }
         }
+    }
+}
+
+/// What a box paginated alone puts on each page, and where the flow in it ends.
+pub(super) struct PlacedAlone {
+    pub(super) pages: Vec<Vec<LaidOutBox>>,
+    pub(super) end_page: usize,
+    /// The in-page Y of the bottom of the box on `end_page`.
+    pub(super) end: f32,
+}
+
+/// Paginate `b`, one of the boxes of a row, whose margin box starts at `top` on the row's page,
+/// as if it stood there alone, keeping its first leaf on that page (see [`first_leaf_lift`]).
+/// `below_content` says whether what does not fit there may move on and leave the page to the
+/// content above.
+pub(super) fn paginate_in_row(
+    b: &mut LaidOutBox,
+    top: f32,
+    page_height: f32,
+    below_content: bool,
+) -> PlacedAlone {
+    let lift = first_leaf_lift(b, top, page_height);
+    let mut buffer = PaginationBuffer::new();
+    buffer.first_page_has_content = below_content;
+    let (pages, (end_page, mut end)) = paginate_into(buffer, b, top - lift, page_height);
+    let mut pages: Vec<Vec<LaidOutBox>> = pages.into_iter().map(|page| page.boxes).collect();
+    for b in pages.first_mut().into_iter().flatten() {
+        shift_box_y_in_place(b, -lift);
+    }
+    if end_page == 0 {
+        end += lift;
+    }
+    PlacedAlone {
+        pages,
+        end_page,
+        end,
     }
 }
 
@@ -148,6 +187,17 @@ pub(super) fn paginate_alone(
 ) -> Vec<Page> {
     let mut buffer = PaginationBuffer::new();
     buffer.starts_below_content = starts_below_content;
+    paginate_into(buffer, b, start, height).0
+}
+
+/// Paginate `b` from `start` with a new `buffer`. Returns the pages, and the one the flow in `b`
+/// ends on with its in-page Y there.
+fn paginate_into(
+    mut buffer: PaginationBuffer,
+    b: &mut LaidOutBox,
+    start: f32,
+    height: f32,
+) -> (Vec<Page>, (usize, f32)) {
     let mut pages: Vec<Page> = Vec::new();
     let mut cursor = start;
     {
@@ -155,6 +205,7 @@ pub(super) fn paginate_alone(
         let mut state = PaginationState::new(&mut buffer, &mut on_flush);
         place_box(b, height, &mut state, &mut cursor);
     }
+    let end_page = buffer.active;
     pages.extend(buffer.buffer);
-    pages
+    (pages, (end_page, cursor))
 }

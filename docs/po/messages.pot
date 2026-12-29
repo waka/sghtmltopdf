@@ -7127,7 +7127,7 @@ msgstr ""
 #: src/supports/pagination.md:99
 msgid ""
 "収まればアトミック(途中で分割せず、次ページへ送る)。1ページに収まらない高さのコンテナは、縦に重ならないアイテム群(列flexなら各アイテム、折り返す行flexなら各flex "
-"line)を単位に分割し、アイテムが1つだけの帯はブロックと同様に内部でも分割する"
+"line)を単位に分割し、アイテムが1つだけの帯と1ページより高い帯は内部でも分割する"
 msgstr ""
 
 #: src/supports/pagination.md:100
@@ -7135,7 +7135,7 @@ msgid "`display: grid`"
 msgstr ""
 
 #: src/supports/pagination.md:100
-msgid "行単位で分割する(複数行にまたがるアイテムがある境界では分割しない)"
+msgid "行単位で分割する(複数行にまたがるアイテムがある境界では分割しない)。1ページより高い行は内部でも分割する"
 msgstr ""
 
 #: src/supports/pagination.md:101
@@ -7153,7 +7153,7 @@ msgstr ""
 #: src/supports/pagination.md:106
 msgid ""
 "1ページに収まらないflexコンテナ(列flexで組んだ文書本文など)は、はみ出した部分を失わずに後続ページへ流れます。 "
-"折り返さない行flexで1ページより高いflex lineは分割できず、はみ出します(クリップされません)。"
+"1ページより高いflex lineやGridの行では、横に並ぶアイテムがそれぞれ並行して分割され、後続ページへ続きます。"
 msgstr ""
 
 #: src/supports/pagination.md:109
@@ -7169,7 +7169,7 @@ msgstr ""
 
 #: src/supports/pagination.md:115
 msgid ""
-"テーブルのセル、Gridのアイテム、横に並ぶflexアイテムの中の箱でも同じです。行(flex "
+"テーブルのセル、Gridのアイテム、横に並ぶflexアイテムの中の箱でも同じです。1ページに収まる行(flex "
 "line)自体は分割せず、はみ出した部分だけが後続ページへ流れます。"
 msgstr ""
 
