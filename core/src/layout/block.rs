@@ -66,7 +66,8 @@ pub struct FragmentationHints {
     pub widows: u16,
     /// Whether the element has a `bookmark-level`. Pagination then keeps a fragment of the
     /// box on the page it starts on, even when the box has nothing to paint, so the outline
-    /// can find where it is.
+    /// can find where it is. A flex or grid container with an out-of-flow child has it as well,
+    /// as the child is placed on the page where the container is found.
     pub bookmarked: bool,
     /// Whether the box clips its content (`overflow` other than `visible`). What overflows it
     /// is never seen, so pagination does not count it.
@@ -360,7 +361,56 @@ enum AbsCB {
         node: NodeId,
         rect: Rect,
         height: Option<f32>,
+        /// The `position: relative` offset of the ancestor. It is part of `rect`, but the
+        /// descendants are laid out without it, as the ancestor is moved with its content.
+        offset: (f32, f32),
     },
+}
+
+/// A flex or grid container, as its out-of-flow children see it.
+pub(super) struct StaticContainer<'a> {
+    node: Option<NodeId>,
+    /// The top left of its padding box, without its own `position: relative` offset.
+    padding_box_origin: (f32, f32),
+    /// The used height of its content box, given the height of its items.
+    pub(super) used_height: &'a dyn Fn(f32) -> f32,
+}
+
+/// Where a child of a flex or grid container goes on an axis whose offsets are both `auto`
+/// (CSS 2.1 section 10.3.7 calls it the static position).
+pub(super) struct StaticPosition<'a> {
+    pub(super) container: &'a StaticContainer<'a>,
+    pub(super) content_box: Rect,
+    pub(super) align_x: StaticAlign,
+    pub(super) align_y: StaticAlign,
+}
+
+/// The alignment of a box in the content box of its container ([`StaticPosition`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StaticAlign {
+    Start,
+    Center,
+    End,
+}
+
+impl StaticAlign {
+    /// The same alignment on an axis running the other way.
+    pub(super) fn reversed(self) -> Self {
+        match self {
+            Self::Start => Self::End,
+            Self::Center => Self::Center,
+            Self::End => Self::Start,
+        }
+    }
+
+    /// Where a box of `size` starts in a container of `container_size`.
+    fn offset(self, container_size: f32, size: f32) -> f32 {
+        match self {
+            Self::Start => 0.0,
+            Self::Center => (container_size - size) / 2.0,
+            Self::End => container_size - size,
+        }
+    }
 }
 
 impl<'a> PosCtx<'a> {
@@ -474,7 +524,7 @@ pub(crate) fn layout_out_of_flow_root(
     let mut absolutes = Vec::new();
     let mut pos = PosCtx::new(&mut absolutes, page_size);
     let style = box_style(root, styles);
-    layout_out_of_flow_child(root, &style, styles, fonts, &mut pos);
+    layout_out_of_flow_child(root, &style, styles, fonts, None, &mut pos);
     absolutes
 }
 
@@ -635,14 +685,15 @@ pub(super) fn measure_box_with_forced_width(
 /// Resolve `b`'s content width, margins, padding and borders (including auto-sizing for a
 /// replaced element). Shared logic called both from the body of `layout_box_impl` and from
 /// the advance width calculation for float placement (`layout_float_child`).
-fn layout_out_of_flow_child(
+pub(super) fn layout_out_of_flow_child(
     child: &LayoutBox,
     child_style: &ComputedStyle,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
+    static_position: Option<&StaticPosition>,
     pos: &mut PosCtx,
 ) {
-    let (cb_rect, kind) = if child_style.position == Position::Fixed {
+    let (cb_rect, mut kind) = if child_style.position == Position::Fixed {
         (
             Rect {
                 x: 0.0,
@@ -673,6 +724,21 @@ fn layout_out_of_flow_child(
         }
     };
 
+    // A `fixed` box is drawn on every page, at one place in the page area, so it has no static
+    // position here: with `auto` offsets it goes to the corner of the page area.
+    let static_position =
+        static_position.filter(|_| matches!(child_style.position, Position::Absolute));
+    // The content box of the container, in the coordinates of `cb_rect`.
+    let cb_offset = match pos.abs_cb {
+        AbsCB::InitialPage => (0.0, 0.0),
+        AbsCB::Ancestor { offset, .. } => offset,
+    };
+    let static_box = static_position.map(|s| Rect {
+        x: s.content_box.x + cb_offset.0,
+        y: s.content_box.y + cb_offset.1,
+        ..s.content_box
+    });
+
     let padding = resolve_padding(child_style, cb_rect.width);
     let border = resolve_border(child_style);
     let margin_left = resolve_lpa_or_zero(child_style.margin_left, cb_rect.width);
@@ -682,6 +748,10 @@ fn layout_out_of_flow_child(
 
     let has_left = !matches!(child_style.left, LengthPercentageOrAuto::Auto);
     let has_right = !matches!(child_style.right, LengthPercentageOrAuto::Auto);
+    let static_x = static_position
+        .zip(static_box)
+        .filter(|_| !has_left && !has_right)
+        .map(|(s, content_box)| (s.align_x, content_box));
     let left = resolve_lpa_or_zero(child_style.left, cb_rect.width);
     let right = resolve_lpa_or_zero(child_style.right, cb_rect.width);
 
@@ -700,7 +770,22 @@ fn layout_out_of_flow_child(
             (cb_rect.width - left - right - non_content_width).max(0.0)
         }
         LengthPercentageOrAuto::Auto => {
-            let avail = (cb_rect.width - non_content_width).max(0.0);
+            // From the static position the box may reach the far edge of its containing block, on
+            // both sides alike when it is centred (CSS Positioned Layout 3 section 4.1).
+            let avail = match static_x {
+                None => cb_rect.width,
+                Some((align, content_box)) => {
+                    let before = content_box.x - cb_rect.x;
+                    let after = cb_rect.width - before - content_box.width;
+                    let beside = match align {
+                        StaticAlign::Start => after,
+                        StaticAlign::Center => before.min(after) * 2.0,
+                        StaticAlign::End => before,
+                    };
+                    content_box.width + beside
+                }
+            };
+            let avail = (avail - non_content_width).max(0.0);
             // `width: auto` on an absolutely positioned box is shrink-to-fit too, so with a
             // settled height the width follows from `aspect-ratio`.
             aspect_ratio_width(child_style, &padding, &border).unwrap_or_else(|| {
@@ -722,6 +807,8 @@ fn layout_out_of_flow_child(
         cb_rect.x + left
     } else if has_right {
         cb_rect.x + cb_rect.width - margin_box_width - right
+    } else if let Some((align, content_box)) = static_x {
+        content_box.x + align.offset(content_box.width, margin_box_width)
     } else {
         cb_rect.x
     };
@@ -729,8 +816,14 @@ fn layout_out_of_flow_child(
     let has_bottom = !matches!(child_style.bottom, LengthPercentageOrAuto::Auto);
     let top = resolve_lpa_or_zero(child_style.top, cb_rect.height);
     let bottom = resolve_lpa_or_zero(child_style.bottom, cb_rect.height);
+    let static_y = static_position
+        .zip(static_box)
+        .filter(|_| !has_top && !has_bottom);
     // Lay out at `top` first (or the top of the cb if there is none).
-    let margin_box_y = cb_rect.y + if has_top { top } else { 0.0 };
+    let margin_box_y = match static_y {
+        Some((_, content_box)) => content_box.y,
+        None => cb_rect.y + if has_top { top } else { 0.0 },
+    };
 
     // A percentage height resolves against the padding box of the containing block
     // (CSS 2.1 section 10.5), when that height is definite. `fixed` uses the page area.
@@ -763,6 +856,19 @@ fn layout_out_of_flow_child(
         let mbh = laid.layout.margin_box_height();
         let target_y = cb_rect.y + cb_rect.height - mbh - bottom;
         shift_box_y_in_place(&mut laid, margin_box_y - target_y);
+    }
+    if let Some((s, content_box)) = static_y {
+        let mbh = laid.layout.margin_box_height();
+        shift_box_y_in_place(&mut laid, -s.align_y.offset(content_box.height, mbh));
+        // The box goes where the container is, which may be on a later page than the start of
+        // the containing block.
+        if let Some(node) = s.container.node {
+            let (x, y) = s.container.padding_box_origin;
+            kind = PositionedKind::AbsoluteAncestor {
+                node,
+                padding_box_origin: (x + cb_offset.0, y + cb_offset.1),
+            };
+        }
     }
     pos.out.push(PositionedBox { laid, kind });
 }
@@ -976,6 +1082,7 @@ fn layout_box_impl(
                     height: 0.0,
                 },
                 height: own_definite_height.map(|h| h + padding.top + padding.bottom),
+                offset: (offset_x, offset_y),
             };
         }
     }
@@ -986,6 +1093,16 @@ fn layout_box_impl(
         BoxContent::Blocks(_) | BoxContent::Inline(_) if b.node.is_none() => saved_cb_height,
         BoxContent::Blocks(_) | BoxContent::Inline(_) => own_definite_height,
         _ => None,
+    };
+    let used_height = |natural: f32| {
+        forced_content_height.unwrap_or_else(|| {
+            resolve_used_height(&style, &padding, &border, content_width, natural)
+        })
+    };
+    let static_container = StaticContainer {
+        node: b.node,
+        padding_box_origin: (content_x - padding.left, content_y - padding.top),
+        used_height: &used_height,
     };
     let (mut content, content_height) = match &b.content {
         BoxContent::Blocks(children) => {
@@ -998,7 +1115,7 @@ fn layout_box_impl(
                 // `position: absolute`/`fixed` is out of flow (occupying no space).
                 // It is placed against its containing block and collected into `pos.out`.
                 if child_style.position.is_out_of_flow() {
-                    layout_out_of_flow_child(child, &child_style, styles, fonts, pos);
+                    layout_out_of_flow_child(child, &child_style, styles, fonts, None, pos);
                     continue;
                 }
 
@@ -1128,6 +1245,7 @@ fn layout_box_impl(
                 styles,
                 fonts,
                 &style,
+                &static_container,
                 content_width,
                 content_x,
                 content_y,
@@ -1145,6 +1263,7 @@ fn layout_box_impl(
                 styles,
                 fonts,
                 &style,
+                &static_container,
                 content_width,
                 content_x,
                 content_y,
@@ -1199,6 +1318,12 @@ fn layout_box_impl(
         layout_list_marker(text, &style, fonts, content_x, content_y).map(Box::new)
     });
 
+    let mut fragmentation = FragmentationHints::from(&style);
+    fragmentation.bookmarked |= match &b.content {
+        BoxContent::Flex(flex) => !flex.out_of_flow.is_empty(),
+        BoxContent::Grid(grid) => !grid.out_of_flow.is_empty(),
+        _ => false,
+    };
     let mut laid = LaidOutBox {
         node: b.node,
         layout: Layout {
@@ -1213,7 +1338,7 @@ fn layout_box_impl(
             margin,
             fragment: FragmentPosition::Whole,
         },
-        fragmentation: FragmentationHints::from(&style),
+        fragmentation,
         has_visible_decoration: has_visible_decoration(&style, &border),
         is_float: style.float != Float::None,
         content,

@@ -8940,20 +8940,28 @@ msgid "`position: sticky`、`display: inline-grid`、subgrid"
 msgstr ""
 
 #: src/appendix/limitations.md:56
-msgid "`::first-line`、`::marker`(`:is()`/`:where()`/`:has()`は対応済み)"
+msgid "`position: fixed`の子をflex/gridコンテナの直下に置き、`top`/`bottom`(または`left`/`right`)が両方`auto`のときの静的位置(ページ領域の左上隅を基準に置きます。`absolute`は対応済み)"
+msgstr ""
+
+#: src/appendix/limitations.md:57
+msgid "gridコンテナの直下に置いた`absolute`の子の`grid-row`/`grid-column`(グリッド領域ではなく、positioned祖先のpadding boxを基準に置きます)"
 msgstr ""
 
 #: src/appendix/limitations.md:58
+msgid "`::first-line`、`::marker`(`:is()`/`:where()`/`:has()`は対応済み)"
+msgstr ""
+
+#: src/appendix/limitations.md:60
 msgid ""
 "値の文法では、`calc()`と括弧のネストが32段までです。 それより深い値は無効として宣言ごと無視します。 "
 "再帰的にパースするため、深さの上限を設けないと信頼できないCSSでスタックを使い切らせることができてしまうためです。"
 msgstr ""
 
-#: src/appendix/limitations.md:62
+#: src/appendix/limitations.md:64
 msgid "空白文字の扱い"
 msgstr ""
 
-#: src/appendix/limitations.md:64
+#: src/appendix/limitations.md:66
 msgid ""
 "畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 `&nbsp;`(U+00A0)やthin "
 "space(U+2009)などは畳み込まれない普通の文字として、 フォント本来の字幅で描かれます。改行してよい位置はUAX #14の行分割クラスに従い、 "
@@ -8961,43 +8969,43 @@ msgid ""
 "(`word-break: break-all`を指定した場合も同様です)。"
 msgstr ""
 
-#: src/appendix/limitations.md:70
+#: src/appendix/limitations.md:72
 msgid ""
 "`<wbr>`(と、それと同じ意味を持つU+200B ZERO WIDTH SPACE)は「ここで改行してよい」という "
 "指定として扱います。幅は増えず、PDFのテキスト層にも文字は残りません (`<wbr>`を挟んでも抽出結果は繋がったままです)。"
 msgstr ""
 
-#: src/appendix/limitations.md:74
+#: src/appendix/limitations.md:76
 msgid "この範囲での既知の制限は以下です。"
 msgstr ""
 
-#: src/appendix/limitations.md:76
+#: src/appendix/limitations.md:78
 msgid "`text-align: justify`が行を伸ばす際、`&nbsp;`は伸縮の対象になりません(通常の空白のみ)"
 msgstr ""
 
-#: src/appendix/limitations.md:77
+#: src/appendix/limitations.md:79
 msgid "U+2028/U+2029は本来の強制改行ではなく、通常の空白と同じ扱いになります"
 msgstr ""
 
-#: src/appendix/limitations.md:78
+#: src/appendix/limitations.md:80
 msgid "行末に来た空白の「ぶら下がり」(hanging)は行いません"
 msgstr ""
 
-#: src/appendix/limitations.md:80
+#: src/appendix/limitations.md:82
 msgid "ストリーミングモード固有の制限"
 msgstr ""
 
-#: src/appendix/limitations.md:82
+#: src/appendix/limitations.md:84
 msgid ""
 "`--streaming`では、本文開始後のスタイルシートなどに制約があります。目次(`--toc`)と総ページ数(`counter(pages)`・`[topage]`)には対応しています。 "
 "詳細は[ストリーミングモード](../usage/cli/streaming.md)を参照してください。"
 msgstr ""
 
-#: src/appendix/limitations.md:85
+#: src/appendix/limitations.md:87
 msgid "今後について"
 msgstr ""
 
-#: src/appendix/limitations.md:87
+#: src/appendix/limitations.md:89
 msgid ""
 "JavaScriptエンジンの組み込みは、必要性が出てきた段階での検討事項として残してあります。 "
 "上記のうちPDFのアウトラインなど、設計上の非目標ではないものは将来対応する可能性があります。"
