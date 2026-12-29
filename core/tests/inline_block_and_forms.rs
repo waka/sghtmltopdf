@@ -171,6 +171,73 @@ fn inline_blocks_wrap_to_the_next_line_when_they_do_not_fit() {
     assert!(lines.iter().all(|l| !l.atomics.is_empty()));
 }
 
+/// The width of the only line of `<p>{html}</p>`.
+fn line_width(html: &str, css: &str) -> f32 {
+    let (_, laid) = layout(
+        &format!("<p>{html}</p>"),
+        &format!("body, p {{ margin: 0; }} .ib {{ display: inline-block; }} {css}"),
+    );
+    let lines = all_lines(&laid);
+    assert_eq!(lines.len(), 1, "{html}");
+    lines[0].rect.width
+}
+
+/// How much wider the line gets with the whitespace of `{before} {after}`.
+fn space_between(before: &str, after: &str, css: &str) -> f32 {
+    line_width(&format!("{before} \n {after}"), css) - line_width(&format!("{before}{after}"), css)
+}
+
+#[test]
+fn whitespace_after_an_inline_block_that_starts_the_line_is_a_space() {
+    let space = space_between("x", "x", "");
+    assert!(space > 1.0);
+    let ib = r#"<span class="ib">x</span>"#;
+    let img = r#"<img width="20" height="20">"#;
+    for (before, after) in [
+        (ib, "x"),
+        (ib, "<b>x</b>"),
+        (ib, ib),
+        (ib, img),
+        (img, "x"),
+        (img, img),
+    ] {
+        let got = space_between(before, after, "");
+        assert!(
+            (got - space).abs() < 0.01,
+            "{before} {after}: {got}, expected {space}"
+        );
+    }
+}
+
+#[test]
+fn the_space_after_an_inline_block_has_the_style_of_the_whitespace() {
+    // The whitespace is in the paragraph, not in the box.
+    let ib = r#"<span class="ib">x</span>"#;
+    let css = "p { font-size: 40px; word-spacing: 6px; } .ib { font-size: 10px; word-spacing: 0; }";
+    let expected = space_between("x", "x", css);
+    assert!((space_between(ib, ib, css) - expected).abs() < 0.01);
+}
+
+#[test]
+fn the_space_after_an_inline_block_counts_when_the_line_is_full() {
+    // Two 100px boxes fit in 200px only without a space between them.
+    let boxes = |between: &str| {
+        let (_, laid) = layout(
+            &format!(r#"<p><span class="ib"></span>{between}<span class="ib"></span></p>"#),
+            "body, p { margin: 0; } p { width: 200px; } \
+             .ib { display: inline-block; width: 100px; height: 10px; }",
+        );
+        all_lines(&laid)
+    };
+    assert_eq!(boxes("").len(), 1);
+    let lines = boxes(" ");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        lines[1].atomics[0].x_offset, 0.0,
+        "no space at the start of a line"
+    );
+}
+
 /// Assert that no line starts above the bottom of the line before it.
 fn assert_lines_do_not_overlap(lines: &[LineBox]) {
     for pair in lines.windows(2) {

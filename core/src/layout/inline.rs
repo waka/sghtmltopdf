@@ -184,14 +184,15 @@ struct StyledChar {
 enum InlineItem<'a> {
     Word {
         chars: &'a [StyledChar],
-        /// Whether whitespace preceded it (deciding whether to insert an inter-word space).
-        space_before: bool,
+        /// The style (an index into the span styles) of the whitespace that preceded it, if
+        /// any (deciding whether to insert an inter-word space).
+        space_before: Option<usize>,
     },
     /// A `display: inline-block` box.
     /// `span_index` is an index into `InlineSpan`.
     Atomic {
         span_index: usize,
-        space_before: bool,
+        space_before: Option<usize>,
     },
     /// A forced break from a `<br>`. `style_index` is the `<br>` element's own style
     /// (used to compute the empty line's height).
@@ -406,18 +407,13 @@ fn layout_inline_content_in_flow(
                     0.0
                 };
 
-                let gap_width = if space_before {
-                    current_runs
-                        .last()
-                        .map(|last| {
-                            measure_space_width(fonts, last.font_index, last.font_size)
-                                + last.word_spacing
-                        })
-                        .unwrap_or(0.0)
-                } else {
-                    0.0
-                };
                 let line_is_empty = current_runs.is_empty() && current_atomics.is_empty();
+                let gap_width = match space_before {
+                    Some(space) if !line_is_empty => {
+                        inter_word_space(&current_runs, span_styles.get(space), fonts)
+                    }
+                    _ => 0.0,
+                };
 
                 // If it does not fit on the line, break first (the box itself is never split).
                 if !line_is_empty
@@ -453,7 +449,7 @@ fn layout_inline_content_in_flow(
                     );
                 } else if !line_is_empty {
                     // The space before the box also stretches under `justify` (like a text run).
-                    if space_before {
+                    if space_before.is_some() {
                         word_boundaries.push(current_width);
                     }
                     current_width += gap_width;
@@ -569,16 +565,11 @@ fn layout_inline_content_in_flow(
 
             // Only a word's first chunk gets an inter-word space before it. Later chunks
             // split at a CJK boundary within the word continue directly, with no gap.
-            let gap_width = if is_first_chunk_of_word && word_space_before {
-                current_runs
-                    .last()
-                    .map(|last| {
-                        measure_space_width(fonts, last.font_index, last.font_size)
-                            + last.word_spacing
-                    })
-                    .unwrap_or(0.0)
-            } else {
-                0.0
+            let gap_width = match word_space_before {
+                Some(space) if is_first_chunk_of_word && !starting_new_line => {
+                    inter_word_space(&current_runs, span_styles.get(space), fonts)
+                }
+                _ => 0.0,
             };
 
             // `overflow-wrap: break-word`: a chunk that still does not fit even at the
@@ -650,7 +641,7 @@ fn layout_inline_content_in_flow(
                 // Only positions where whitespace really is present stretch. Counting a word
                 // boundary with no whitespace (`gap_width == 0`), as in `aaa<input>bbb`, would
                 // open a gap only between the box and the word.
-                if is_first_chunk_of_word && word_space_before {
+                if is_first_chunk_of_word && word_space_before.is_some() {
                     word_boundaries.push(current_width);
                 }
                 current_width += gap_width;
@@ -1048,8 +1039,9 @@ fn apply_text_transform(ch: char, transform: TextTransform, is_word_start: bool)
 fn split_into_items(chars: &[StyledChar]) -> Vec<InlineItem<'_>> {
     let mut items = Vec::new();
     let mut word_start = 0usize;
-    // Whether whitespace preceded (deciding whether to insert an inter-word space).
-    let mut space_pending = false;
+    // The style of the whitespace that preceded, if any (deciding whether to insert an
+    // inter-word space). Of a collapsed run it is the first one's, which is the one kept.
+    let mut space_pending: Option<usize> = None;
 
     for (i, sc) in chars.iter().enumerate() {
         if let Some(span_index) = sc.atomic_span {
@@ -1058,13 +1050,13 @@ fn split_into_items(chars: &[StyledChar]) -> Vec<InlineItem<'_>> {
                     chars: &chars[word_start..i],
                     space_before: space_pending,
                 });
-                space_pending = false;
+                space_pending = None;
             }
             items.push(InlineItem::Atomic {
                 span_index,
                 space_before: space_pending,
             });
-            space_pending = false;
+            space_pending = None;
             word_start = i + 1;
             continue;
         }
@@ -1074,15 +1066,15 @@ fn split_into_items(chars: &[StyledChar]) -> Vec<InlineItem<'_>> {
         if word_start < i {
             items.push(InlineItem::Word {
                 chars: &chars[word_start..i],
-                space_before: space_pending,
+                space_before: space_pending.take(),
             });
         }
-        space_pending = true;
+        space_pending.get_or_insert(sc.style_index);
         if sc.is_forced_break {
             items.push(InlineItem::ForcedBreak {
                 style_index: sc.style_index,
             });
-            space_pending = false;
+            space_pending = None;
         }
         word_start = i + 1;
     }
@@ -1806,6 +1798,26 @@ fn measure_space_width(fonts: &FontCollection, font_index: usize, font_size: f32
     };
     font.map(|font| measure_text(font, " ", font_size))
         .unwrap_or(0.0)
+}
+
+/// The width of the inter-word space after what is already on the line: a space in the font of
+/// the last text run. With only boxes on the line so far (`<img> text`) there is no run, so
+/// the style of the whitespace itself, `space_style`, gives the font.
+fn inter_word_space(
+    runs: &[TextRun],
+    space_style: Option<&ComputedStyle>,
+    fonts: &FontCollection,
+) -> f32 {
+    if let Some(last) = runs.last() {
+        return measure_space_width(fonts, last.font_index, last.font_size) + last.word_spacing;
+    }
+    let Some(style) = space_style else {
+        return 0.0;
+    };
+    let font_index = fonts
+        .select_for_char(&style.font_family, style.font_weight, style.font_style, ' ')
+        .unwrap_or(0);
+    measure_space_width(fonts, font_index, style.font_size.0) + style.word_spacing
 }
 
 /// The line's height is based on the largest computed `line_height` among its runs.
