@@ -3,7 +3,7 @@
 `sghtmltopdf`コマンドの全オプション。
 
 ```sh
-sghtmltopdf [OPTIONS] <INPUT.HTML>
+sghtmltopdf [OPTIONS] <INPUT.HTML>...
 sghtmltopdf server [OPTIONS]
 ```
 
@@ -22,19 +22,42 @@ sghtmltopdf invoice.html
 
 # 標準入力から読み、標準出力へ書く
 cat invoice.html | sghtmltopdf - -o - > invoice.pdf
+
+# 複数のHTMLを順に1つのPDFへまとめる
+sghtmltopdf letter.html invoice.html -o all.pdf
 ```
 
 ## 入出力
 
 | オプション | 既定 | 説明 |
 |---|---|---|
-| `<INPUT.HTML>` | (必須) | 入力HTML。`-`で標準入力 |
-| `-o`, `--output <PATH>` | 入力の拡張子を`.pdf`に | 出力先。`-`で標準出力。標準入力から読む場合は省略できない |
+| `<INPUT.HTML>...` | (必須) | 入力HTML。`-`で標準入力。複数指定すると[1つのPDFにまとめる](#複数の入力) |
+| `-o`, `--output <PATH>` | 入力の拡張子を`.pdf`に | 出力先。`-`で標準出力。標準入力から読む場合と、入力が複数の場合は省略できない |
 | `--base-url <URL\|DIR>` | 入力HTMLのあるディレクトリ | 相対参照の解決基準。http(s)のURLを渡すと`<base href>`の既定値になる(HTML内の`<base href>`が優先) |
 | `--encoding <NAME>` | 自動判定 | 入力の文字エンコーディング。判定順は BOM > `--encoding` > `<meta charset>` > UTF-8 |
 | `--streaming` | オフ | [ストリーミングモード](streaming.md)で処理する |
 
 出力ファイルは一時ファイルへ書いてから`rename`されるため、失敗したときに壊れたPDFが残ることはありません。
+
+### 複数の入力
+
+入力を複数並べると、その順に1つのPDFへまとめます。
+
+```sh
+sghtmltopdf --cover cover.html --toc letter/index.html invoice/index.html -o all.pdf
+```
+
+* それぞれの入力は新しいページから始まります。ページ番号と総ページ数はPDF全体の通し番号です
+* CSSと`@page`、`id`とそこへのリンクは入力ごとに独立しています。用紙サイズやマージンのオプションは、各入力の初期値になります
+* 表紙(`--cover`)と目次(`--toc`)は先頭に1回だけ入り、目次にはすべての入力の見出しが載ります
+* ヘッダー・フッターと`--user-style-sheet`は全体で共通です
+* 相対参照は、それぞれの入力があるディレクトリを基準に解決します。`--base-url`を指定すると、すべての入力に適用します
+* 読めるローカルファイルも、入力ごとにそのディレクトリの中だけです。`--allow-path`を指定すると、どの入力も許可したディレクトリの中だけを読めます
+* PDFのタイトルと言語は最初の入力のものです。タイトルは`--title`があればそちらを使います
+* 標準入力(`-`)は入力の1つとして1回だけ指定できます
+* 1つでも変換に失敗すると、全体が失敗しPDFは出力されません
+
+wkhtmltopdfと違い、出力先は最後の引数ではなく`-o`で指定します。
 
 ## ページ設定
 
@@ -158,9 +181,22 @@ sghtmltopdf report.html \
 | `--default-header` | タイトルとページ番号の既定ヘッダー |
 | `--replace <NAME=VALUE>` | 任意の`[NAME]`を値へ置換(複数指定可) |
 
-プレースホルダは`[page]`(現在ページ)・`[topage]`(総ページ数)・`[frompage]`・`[title]`/`[doctitle]`・`[date]`・`[time]`、および`--replace`で定義した名前です。
+プレースホルダは次のものと、`--replace`で定義した名前です。
 
-`[section]`/`[subsection]`と`[webpage]`/`[sitepage]`/`[sitepages]`は非対応です。
+| プレースホルダ | 値 |
+|---|---|
+| `[page]` / `[topage]` | 現在ページ / 総ページ数 |
+| `[sitepage]` / `[sitepages]` | そのページの入力の中でのページ番号 / その入力のページ数 |
+| `[title]` | そのページの入力の`<title>` |
+| `[doctitle]` | PDFのタイトル(`--title`、なければ最初の入力の`<title>`) |
+| `[webpage]` | そのページの入力のパス(コマンドラインで指定したとおり) |
+| `[frompage]` | 常に`1` |
+| `[date]` / `[time]` | 変換した日付 / 時刻 |
+
+目次のページでは、`[title]`もPDFのタイトルになり、`[webpage]`は空です。
+表紙では`[title]`と`[doctitle]`は`--title`の値です。
+
+`[section]`/`[subsection]`は非対応です。
 
 ### 2. HTMLで指定する
 

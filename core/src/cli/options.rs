@@ -146,11 +146,12 @@ impl ServerArgs {
 /// Options for HTML-to-PDF conversion.
 #[derive(Debug, Clone, Args)]
 pub struct ConvertArgs {
-    /// Input HTML file (`-` for standard input)
+    /// Input HTML files, joined in order into one PDF (`-` for standard input)
     #[arg(value_name = "INPUT.HTML", required = true)]
-    pub input: Option<String>,
+    pub inputs: Vec<String>,
 
-    /// Output PDF (defaults to the input path with a .pdf extension; `-` for standard output)
+    /// Output PDF (defaults to the input path with a .pdf extension; `-` for standard output).
+    /// Required with several inputs and with standard input
     #[arg(short, long, value_name = "OUTPUT.PDF")]
     pub output: Option<String>,
 
@@ -525,7 +526,8 @@ impl PageSizeName {
     }
 }
 
-/// What to do when a fetch fails (wkhtmltopdf compatible; there is no `skip` because there is only one input).
+/// What to do when a fetch fails (wkhtmltopdf compatible; there is no `skip`, as a PDF
+/// missing one of its inputs is not written).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LoadErrorHandling {
     /// Ignore the failure and carry on (default)
@@ -859,27 +861,35 @@ impl ConvertArgs {
         .collect()
     }
 
-    /// Whether the input is standard input.
-    pub fn reads_stdin(&self) -> bool {
-        self.input.as_deref() == Some(STD_STREAM)
+    /// Standard input can only be read once, so only one input can be it.
+    pub fn validate_inputs(&self) -> Result<(), String> {
+        let from_stdin = self.inputs.iter().filter(|input| *input == STD_STREAM);
+        if from_stdin.count() > 1 {
+            return Err("standard input (`-`) can be given as an input only once".to_string());
+        }
+        Ok(())
     }
 
     /// The output target. With no `-o`, the input path's extension is replaced with `.pdf`.
     /// Returns `None` for standard output.
     pub fn output_path(&self) -> Result<Option<PathBuf>, String> {
-        match self.output.as_deref() {
-            Some(STD_STREAM) => Ok(None),
-            Some(path) => Ok(Some(PathBuf::from(path))),
-            None => {
-                if self.reads_stdin() {
-                    return Err(
-                        "when reading from standard input, name the output with -o/--output (`-o -` for standard output)"
-                            .to_string(),
-                    );
-                }
-                let input = PathBuf::from(self.input.as_deref().unwrap_or_default());
-                Ok(Some(input.with_extension("pdf")))
+        match (self.output.as_deref(), self.inputs.as_slice()) {
+            (Some(STD_STREAM), _) => Ok(None),
+            (Some(path), _) => Ok(Some(PathBuf::from(path))),
+            (None, [input]) if input != STD_STREAM => {
+                Ok(Some(PathBuf::from(input).with_extension("pdf")))
             }
+            (None, [_]) => Err(
+                "when reading from standard input, name the output with -o/--output (`-o -` for standard output)"
+                    .to_string(),
+            ),
+            // wkhtmltopdf takes the output as the last argument, which would be read as an
+            // input here.
+            (None, _) => Err(
+                "with several inputs, name the output with -o/--output (`-o -` for standard output).\n  \
+                 Every argument that is not an option is an input"
+                    .to_string(),
+            ),
         }
     }
 }
@@ -952,9 +962,8 @@ mod tests {
     }
 
     #[test]
-    fn dash_selects_std_streams() {
+    fn dash_selects_standard_output() {
         let (cli, _) = parse(&["sghtmltopdf", "-", "--font", "a.ttf", "-o", "-"]);
-        assert!(cli.convert.reads_stdin());
         assert_eq!(cli.convert.output_path().unwrap(), None);
     }
 

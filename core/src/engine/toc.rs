@@ -77,10 +77,9 @@ pub struct TocHeading {
     /// so escape it for the HTML.
     ///
     /// In a PDF of several documents the same `id` can be in more than one, so the anchor is
-    /// the name of the heading's destination in full, which a link names as it is (#173).
+    /// the name of the heading's destination in full, which a link names as it is.
     pub anchor: String,
-    /// The 0-based place of the heading's document among those of the PDF (#173).
-    #[doc(hidden)]
+    /// The 0-based place of the heading's document among those of the PDF.
     pub document_index: u32,
 }
 

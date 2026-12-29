@@ -1,6 +1,8 @@
 //! [`Converter`]: conversion driven by the CLI's option list, for language bindings.
 
+use std::fmt;
 use std::io::{self, Read};
+use std::path::PathBuf;
 
 use clap::{CommandFactory, FromArgMatches};
 
@@ -8,6 +10,50 @@ use crate::sink::{MemorySink, Sink};
 
 use super::options::{Cli, ConvertArgs, FontArg};
 use super::{convert, unsupported, ConvertError};
+
+/// One of the documents [`Converter::render_documents`] joins into a PDF.
+pub struct Document<'a> {
+    pub(super) html: Box<dyn Read + 'a>,
+    pub(super) base_dir: Option<PathBuf>,
+    pub(super) webpage: Option<String>,
+}
+
+impl<'a> Document<'a> {
+    /// A document whose HTML is read from `html`.
+    pub fn new(html: impl Read + 'a) -> Self {
+        Self {
+            html: Box::new(html),
+            base_dir: None,
+            webpage: None,
+        }
+    }
+
+    /// Set the directory its relative references resolve against, which without
+    /// `--allow-path` is also the only one it may read local files from. It is the current
+    /// directory if not set.
+    ///
+    /// A directory given with `--base-url` applies to every document instead.
+    pub fn with_base_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.base_dir = Some(dir.into());
+        self
+    }
+
+    /// Set where the document came from, the text `[webpage]` stands for in headers and
+    /// footers. The command gives the input path. It is empty if not set.
+    pub fn with_webpage(mut self, webpage: impl Into<String>) -> Self {
+        self.webpage = Some(webpage.into());
+        self
+    }
+}
+
+impl fmt::Debug for Document<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Document")
+            .field("base_dir", &self.base_dir)
+            .field("webpage", &self.webpage)
+            .finish_non_exhaustive()
+    }
+}
 
 /// A conversion configured by the same options as the `sghtmltopdf` command.
 ///
@@ -41,8 +87,9 @@ impl Converter {
     /// Validate the options, written as they would be on the command line without the
     /// program name (for example `["--page-size", "A4", "--grayscale"]`).
     ///
-    /// The HTML comes from the reader given to [`render`](Self::render) and the PDF goes to
-    /// its sink, so an input path, `--output` and the `server` subcommand are rejected as
+    /// The HTML comes from the reader given to [`render`](Self::render), or the documents
+    /// given to [`render_documents`](Self::render_documents), and the PDF goes to
+    /// the sink, so an input path, `--output` and the `server` subcommand are rejected as
     /// [`ConvertError::Usage`].
     pub fn from_args<I, S>(args: I) -> Result<Self, ConvertError>
     where
@@ -57,8 +104,8 @@ impl Converter {
         }
 
         // The command requires an input path. `-` (standard input) satisfies it and is never
-        // read, since `render` takes the HTML from its reader. A second positional argument,
-        // meaning an input path from the caller, is then rejected by clap.
+        // read, since `render` takes the HTML from its reader. Another one is an input path
+        // from the caller.
         let argv = [env!("CARGO_PKG_NAME").to_string(), "-".to_string()]
             .into_iter()
             .chain(args);
@@ -73,6 +120,12 @@ impl Converter {
             return Err(ConvertError::Usage(
                 "subcommands cannot be used here; pass only conversion options".to_string(),
             ));
+        }
+        if let [_, input, ..] = cli.convert.inputs.as_slice() {
+            return Err(ConvertError::Usage(format!(
+                "an input path cannot be used here: the HTML is read from what is passed to \
+                 render, not from {input}"
+            )));
         }
         if cli.convert.output.is_some() {
             return Err(ConvertError::Usage(
@@ -103,6 +156,41 @@ impl Converter {
         sink: S,
     ) -> Result<S::Output, ConvertError> {
         convert::render_with(&self.args, &self.fonts, html, sink)
+    }
+
+    /// Convert `documents` in order into one PDF, as the command does with several inputs, and
+    /// write it into `sink`, returning what the sink's [`Sink::finish`] returns.
+    ///
+    /// Each document starts on a new page. The page numbers, the table of contents and the
+    /// bookmarks cover all of them; the header and footer, the cover and the user style sheets
+    /// are shared. The CSS and `@page` rules of a document are its own, and so are its `id`s
+    /// and the links to them. The title and the language of the PDF are those of the first
+    /// document, unless `--title` was given.
+    ///
+    /// A document is taken from `documents` only once the one before has been converted, so
+    /// only one has to be open at a time. An error in place of a document, such as a file that
+    /// cannot be opened, ends the conversion and is returned, and so is an error in converting
+    /// any of them. No document at all is a [`ConvertError::Usage`].
+    ///
+    /// ```no_run
+    /// use std::fs::File;
+    /// use sghtmltopdf::{ConvertError, Converter, Document, FileSink};
+    ///
+    /// let converter = Converter::from_args(["--toc", "--footer-center", "[page] / [topage]"])?;
+    /// let documents = ["letter", "invoice"].into_iter().map(|dir| {
+    ///     let html = File::open(format!("{dir}/index.html"))
+    ///         .map_err(|e| ConvertError::Input(format!("{dir}: {e}")))?;
+    ///     Ok(Document::new(html).with_base_dir(dir))
+    /// });
+    /// converter.render_documents(documents, FileSink::create("all.pdf")?)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn render_documents<'a, S: Sink<Error = io::Error>>(
+        &self,
+        documents: impl IntoIterator<Item = Result<Document<'a>, ConvertError>>,
+        sink: S,
+    ) -> Result<S::Output, ConvertError> {
+        convert::render_documents_with(&self.args, &self.fonts, documents, sink)
     }
 
     /// [`render`](Self::render) into memory, returning the PDF bytes.

@@ -36,6 +36,10 @@ name = "cli"
 required-features = ["cli"]
 
 [[test]]
+name = "several_inputs"
+required-features = ["cli"]
+
+[[test]]
 name = "font_names"
 required-features = ["cli"]
 

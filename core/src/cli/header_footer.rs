@@ -7,10 +7,11 @@
 
 use std::fmt::Write as _;
 
-/// Document-level values needed to expand the placeholders.
+/// The values of the placeholders that are the same on every page. The page numbers, the
+/// titles and the source of each document are left to the engine.
 #[derive(Debug, Clone, Default)]
 pub struct PlaceholderValues {
-    /// `[title]`/`[doctitle]`.
+    /// `[title]`/`[doctitle]` on the cover, which is written before any document is read.
     pub title: Option<String>,
     /// `[date]` (`YYYY-MM-DD`).
     pub date: String,
@@ -32,35 +33,25 @@ impl PlaceholderValues {
         }
     }
 
-    /// Expand every placeholder in the string except the page numbers.
-    /// `[page]`/`[topage]` are handled differently depending on the caller's context
-    /// (a CSS counter() versus a literal page number), so they are left alone here.
-    fn expand_document_level(&self, text: &str) -> String {
-        let mut out = text.to_string();
-        if let Some(title) = &self.title {
-            out = out.replace("[title]", title).replace("[doctitle]", title);
-        } else {
-            out = out.replace("[title]", "").replace("[doctitle]", "");
-        }
-        out = out
+    /// For `--header-html` and the simple options: expand every placeholder that is the same
+    /// on every page, and leave the others in place. The engine fills those in, except for the
+    /// page numbers of the simple options, which become a CSS counter().
+    pub fn expand_shared(&self, text: &str) -> String {
+        let mut out = text
             .replace("[date]", &self.date)
-            .replace("[time]", &self.time);
-        out = out.replace("[frompage]", "1");
+            .replace("[time]", &self.time)
+            .replace("[frompage]", "1");
         for (name, value) in &self.replacements {
             out = out.replace(&format!("[{name}]"), value);
         }
         out
     }
 
-    /// For `--header-html`: expand everything but leave `[page]`/`[topage]` in place.
-    /// The engine fills those in per page.
-    pub fn expand_keeping_page_tokens(&self, text: &str) -> String {
-        self.expand_document_level(text)
-    }
-
-    /// For `--header-html`: expand everything, page numbers included.
+    /// For `--cover`: expand the titles and the page numbers too.
     pub fn expand_all(&self, text: &str, page: usize, total_pages: Option<usize>) -> String {
-        let mut out = self.expand_document_level(text);
+        let title = self.title.as_deref().unwrap_or_default();
+        let text = text.replace("[title]", title).replace("[doctitle]", title);
+        let mut out = self.expand_shared(&text);
         out = out.replace("[page]", &page.to_string());
         let total = total_pages.map(|t| t.to_string()).unwrap_or_default();
         out.replace("[topage]", &total)
@@ -92,8 +83,8 @@ impl SimpleHeaderFooter {
 
     /// Build the CSS text of the `@page` rule, or `None` if nothing was specified.
     ///
-    /// `[page]`/`[topage]` become `counter(page)`/`counter(pages)`; other placeholders
-    /// expand to strings.
+    /// The page numbers become counters, and the engine replaces the titles and the source;
+    /// other placeholders expand to strings.
     pub fn to_page_css(&self, values: &PlaceholderValues) -> Option<String> {
         if self.is_empty() {
             return None;
@@ -101,7 +92,7 @@ impl SimpleHeaderFooter {
 
         let mut css = String::from("@page {\n");
         for item in &self.boxes {
-            let expanded = values.expand_document_level(&item.text);
+            let expanded = values.expand_shared(&item.text);
             let content = content_value(&expanded);
             let is_header = item.area.starts_with("top");
             let (font_name, font_size) = if is_header {
@@ -124,8 +115,17 @@ impl SimpleHeaderFooter {
     }
 }
 
+/// The placeholders for page numbers and the CSS counters they become. `sitepage(s)` are the
+/// page's number within its document and the number of pages of that document.
+const PAGE_COUNTERS: [(&str, &str); 4] = [
+    ("[page]", "counter(page)"),
+    ("[topage]", "counter(pages)"),
+    ("[sitepage]", "counter(sitepage)"),
+    ("[sitepages]", "counter(sitepages)"),
+];
+
 /// Convert text containing placeholders into a CSS `content` value.
-/// `[page]`/`[topage]` become `counter()`, so text fragments and counters alternate.
+/// The page numbers become `counter()`, so text fragments and counters alternate.
 fn content_value(text: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut buffer = String::new();
@@ -135,22 +135,18 @@ fn content_value(text: &str) -> String {
         let (before, from_bracket) = rest.split_at(pos);
         buffer.push_str(before);
 
-        let counter = if from_bracket.starts_with("[page]") {
-            Some(("counter(page)", "[page]".len()))
-        } else if from_bracket.starts_with("[topage]") {
-            Some(("counter(pages)", "[topage]".len()))
-        } else {
-            None
-        };
+        let counter = PAGE_COUNTERS
+            .iter()
+            .find(|(placeholder, _)| from_bracket.starts_with(placeholder));
 
         match counter {
-            Some((expr, len)) => {
+            Some((placeholder, expr)) => {
                 if !buffer.is_empty() {
                     parts.push(format!("\"{}\"", escape_css_string(&buffer)));
                     buffer.clear();
                 }
                 parts.push(expr.to_string());
-                rest = &from_bracket[len..];
+                rest = &from_bracket[placeholder.len()..];
             }
             None => {
                 // An unknown `[...]` is kept as literal text.
@@ -212,22 +208,30 @@ mod tests {
 
     #[test]
     fn page_placeholders_become_counters() {
-        let css = simple("bottom-center", "Page [page] of [topage]")
-            .to_page_css(&values())
-            .unwrap();
-        assert!(
-            css.contains(r#"content: "Page " counter(page) " of " counter(pages);"#),
-            "got: {css}"
-        );
+        for (text, content) in [
+            (
+                "Page [page] of [topage]",
+                r#""Page " counter(page) " of " counter(pages)"#,
+            ),
+            (
+                "[sitepage]/[sitepages]",
+                r#"counter(sitepage) "/" counter(sitepages)"#,
+            ),
+        ] {
+            let css = simple("bottom-center", text)
+                .to_page_css(&values())
+                .unwrap();
+            assert!(css.contains(&format!("content: {content};")), "got: {css}");
+        }
     }
 
     #[test]
     fn document_level_placeholders_are_expanded_as_text() {
-        let css = simple("top-left", "[title] / [date] / [time] / [customer]")
+        let css = simple("top-left", "[date] / [time] / [customer]")
             .to_page_css(&values())
             .unwrap();
         assert!(
-            css.contains(r#"content: "Invoice / 2026-07-25 / 12:34:56 / Waka Store";"#),
+            css.contains(r#"content: "2026-07-25 / 12:34:56 / Waka Store";"#),
             "got: {css}"
         );
     }
@@ -284,7 +288,15 @@ mod tests {
     }
 
     #[test]
-    fn expand_all_fills_page_numbers_for_header_html() {
+    fn the_values_of_each_document_are_left_to_the_engine() {
+        let text = "[title] [doctitle] [webpage]";
+        let css = simple("top-left", text).to_page_css(&values()).unwrap();
+        assert!(css.contains(&format!("content: \"{text}\";")), "got: {css}");
+        assert_eq!(values().expand_shared(text), text);
+    }
+
+    #[test]
+    fn expand_all_fills_titles_and_page_numbers_for_the_cover() {
         let text = "[title] [page]/[topage] [date]";
         let out = values().expand_all(text, 3, Some(10));
         assert_eq!(out, "Invoice 3/10 2026-07-25");

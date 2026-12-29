@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: sghtmltopdf\n"
-"POT-Creation-Date: 2026-12-27T01:12:55+09:00\n"
+"POT-Creation-Date: 2026-12-29T22:30:06+02:00\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -73,8 +73,8 @@ msgstr ""
 msgid "セレクタ・値・at-rule"
 msgstr ""
 
-#: src/SUMMARY.md:23 src/usage/cli/reference.md:60 src/usage/ruby_rails.md:103
-#: src/supports/fonts.md:1 src/migration/wkhtmltopdf.md:19
+#: src/SUMMARY.md:23 src/usage/cli/reference.md:83 src/usage/ruby_rails.md:103
+#: src/supports/fonts.md:1 src/migration/wkhtmltopdf.md:20
 #: src/migration/wicked-pdf.md:149
 msgid "フォント"
 msgstr ""
@@ -594,7 +594,7 @@ msgid "リリース(`v*`のタグ)のたびに、gemと同じバージョンで�
 msgstr ""
 
 #: src/getting-started/docker.md:17 src/getting-started/docker.md:109
-#: src/usage/rust.md:133 src/migration/wkhtmltopdf-options.md:153
+#: src/usage/rust.md:162 src/migration/wkhtmltopdf-options.md:155
 msgid "内容"
 msgstr ""
 
@@ -614,7 +614,7 @@ msgstr ""
 msgid "そのリリース"
 msgstr ""
 
-#: src/getting-started/docker.md:21 src/usage/cli/reference.md:200
+#: src/getting-started/docker.md:21 src/usage/cli/reference.md:236
 msgid "`0.8`"
 msgstr ""
 
@@ -1017,267 +1017,320 @@ msgstr ""
 msgid "# 標準入力から読み、標準出力へ書く\n"
 msgstr ""
 
-#: src/usage/cli/reference.md:27
+#: src/usage/cli/reference.md:25
+msgid "# 複数のHTMLを順に1つのPDFへまとめる\n"
+msgstr ""
+
+#: src/usage/cli/reference.md:30
 msgid "入出力"
 msgstr ""
 
-#: src/usage/cli/reference.md:29 src/usage/cli/reference.md:41
-#: src/usage/cli/reference.md:62 src/usage/cli/reference.md:85
-#: src/usage/cli/reference.md:124 src/usage/cli/reference.md:151
-#: src/usage/cli/reference.md:194 src/usage/cli/reference.md:214
+#: src/usage/cli/reference.md:32 src/usage/cli/reference.md:64
+#: src/usage/cli/reference.md:85 src/usage/cli/reference.md:108
+#: src/usage/cli/reference.md:147 src/usage/cli/reference.md:174
+#: src/usage/cli/reference.md:230 src/usage/cli/reference.md:250
 #: src/usage/server.md:25 src/usage/ruby_rails.md:43
-#: src/migration/wkhtmltopdf-options.md:29
-#: src/migration/wkhtmltopdf-options.md:67
-#: src/migration/wkhtmltopdf-options.md:76
-#: src/migration/wkhtmltopdf-options.md:121
-#: src/migration/wkhtmltopdf-options.md:142
-#: src/migration/wkhtmltopdf-options.md:153
+#: src/migration/wkhtmltopdf-options.md:31
+#: src/migration/wkhtmltopdf-options.md:69
+#: src/migration/wkhtmltopdf-options.md:78
+#: src/migration/wkhtmltopdf-options.md:123
+#: src/migration/wkhtmltopdf-options.md:144
+#: src/migration/wkhtmltopdf-options.md:155
 msgid "オプション"
 msgstr ""
 
-#: src/usage/cli/reference.md:29 src/usage/cli/reference.md:41
-#: src/usage/cli/reference.md:85 src/usage/cli/reference.md:194
+#: src/usage/cli/reference.md:32 src/usage/cli/reference.md:64
+#: src/usage/cli/reference.md:108 src/usage/cli/reference.md:230
 #: src/usage/server.md:25 src/usage/ruby_rails.md:80
-#: src/usage/ruby_rails.md:173 src/usage/rust.md:133
+#: src/usage/ruby_rails.md:173 src/usage/rust.md:162
 msgid "既定"
 msgstr ""
 
-#: src/usage/cli/reference.md:29 src/usage/cli/reference.md:41
-#: src/usage/cli/reference.md:62 src/usage/cli/reference.md:85
-#: src/usage/cli/reference.md:124 src/usage/cli/reference.md:151
-#: src/usage/cli/reference.md:194 src/usage/server.md:25 src/usage/server.md:40
-#: src/usage/ruby_rails.md:80
+#: src/usage/cli/reference.md:32 src/usage/cli/reference.md:64
+#: src/usage/cli/reference.md:85 src/usage/cli/reference.md:108
+#: src/usage/cli/reference.md:147 src/usage/cli/reference.md:174
+#: src/usage/cli/reference.md:230 src/usage/server.md:25 src/usage/server.md:40
+#: src/usage/ruby_rails.md:80 src/usage/rust.md:58
 msgid "説明"
 msgstr ""
 
-#: src/usage/cli/reference.md:31
-msgid "`<INPUT.HTML>`"
+#: src/usage/cli/reference.md:34
+msgid "`<INPUT.HTML>...`"
 msgstr ""
 
-#: src/usage/cli/reference.md:31
+#: src/usage/cli/reference.md:34
 msgid "(必須)"
 msgstr ""
 
-#: src/usage/cli/reference.md:31
-msgid "入力HTML。`-`で標準入力"
-msgstr ""
-
-#: src/usage/cli/reference.md:32
-msgid "`-o`, `--output <PATH>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:32
-msgid "入力の拡張子を`.pdf`に"
-msgstr ""
-
-#: src/usage/cli/reference.md:32
-msgid "出力先。`-`で標準出力。標準入力から読む場合は省略できない"
-msgstr ""
-
-#: src/usage/cli/reference.md:33
-msgid "`--base-url <URL\\|DIR>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:33
-msgid "入力HTMLのあるディレクトリ"
-msgstr ""
-
-#: src/usage/cli/reference.md:33
-msgid "相対参照の解決基準。http(s)のURLを渡すと`<base href>`の既定値になる(HTML内の`<base href>`が優先)"
-msgstr ""
-
 #: src/usage/cli/reference.md:34
-msgid "`--encoding <NAME>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:34
-msgid "自動判定"
-msgstr ""
-
-#: src/usage/cli/reference.md:34
-msgid "入力の文字エンコーディング。判定順は BOM > `--encoding` > `<meta charset>` > UTF-8"
-msgstr ""
-
-#: src/usage/cli/reference.md:35 src/usage/cli/streaming.md:68
-#: src/migration/wkhtmltopdf-options.md:158
-msgid "`--streaming`"
-msgstr ""
-
-#: src/usage/cli/reference.md:35 src/usage/cli/reference.md:93
-#: src/usage/cli/reference.md:94 src/usage/cli/reference.md:95
-#: src/usage/cli/reference.md:96 src/usage/cli/reference.md:197
-msgid "オフ"
+msgid "入力HTML。`-`で標準入力。複数指定すると[1つのPDFにまとめる](#複数の入力)"
 msgstr ""
 
 #: src/usage/cli/reference.md:35
-msgid "[ストリーミングモード](streaming.md)で処理する"
+msgid "`-o`, `--output <PATH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:35
+msgid "入力の拡張子を`.pdf`に"
+msgstr ""
+
+#: src/usage/cli/reference.md:35
+msgid "出力先。`-`で標準出力。標準入力から読む場合と、入力が複数の場合は省略できない"
+msgstr ""
+
+#: src/usage/cli/reference.md:36
+msgid "`--base-url <URL\\|DIR>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:36
+msgid "入力HTMLのあるディレクトリ"
+msgstr ""
+
+#: src/usage/cli/reference.md:36
+msgid "相対参照の解決基準。http(s)のURLを渡すと`<base href>`の既定値になる(HTML内の`<base href>`が優先)"
 msgstr ""
 
 #: src/usage/cli/reference.md:37
+msgid "`--encoding <NAME>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:37
+msgid "自動判定"
+msgstr ""
+
+#: src/usage/cli/reference.md:37
+msgid "入力の文字エンコーディング。判定順は BOM > `--encoding` > `<meta charset>` > UTF-8"
+msgstr ""
+
+#: src/usage/cli/reference.md:38 src/usage/cli/streaming.md:68
+#: src/migration/wkhtmltopdf-options.md:160
+msgid "`--streaming`"
+msgstr ""
+
+#: src/usage/cli/reference.md:38 src/usage/cli/reference.md:116
+#: src/usage/cli/reference.md:117 src/usage/cli/reference.md:118
+#: src/usage/cli/reference.md:119 src/usage/cli/reference.md:233
+msgid "オフ"
+msgstr ""
+
+#: src/usage/cli/reference.md:38
+msgid "[ストリーミングモード](streaming.md)で処理する"
+msgstr ""
+
+#: src/usage/cli/reference.md:40
 msgid "出力ファイルは一時ファイルへ書いてから`rename`されるため、失敗したときに壊れたPDFが残ることはありません。"
 msgstr ""
 
-#: src/usage/cli/reference.md:39
-msgid "ページ設定"
-msgstr ""
-
-#: src/usage/cli/reference.md:43
-msgid "`-s`, `--page-size <SIZE>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:43
-msgid "A4"
-msgstr ""
-
-#: src/usage/cli/reference.md:43
-msgid "`A3`/`A4`/`A5`/`Letter`/`Legal`(大文字小文字を区別しない)"
+#: src/usage/cli/reference.md:42
+msgid "複数の入力"
 msgstr ""
 
 #: src/usage/cli/reference.md:44
-msgid "`--page-width <LENGTH>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:44
-msgid "用紙の幅。`--page-size`より優先"
-msgstr ""
-
-#: src/usage/cli/reference.md:45
-msgid "`--page-height <LENGTH>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:45
-msgid "用紙の高さ。`--page-size`より優先"
-msgstr ""
-
-#: src/usage/cli/reference.md:46
-msgid "`-O`, `--orientation <O>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:46
-msgid "Portrait"
-msgstr ""
-
-#: src/usage/cli/reference.md:46
-msgid "`Landscape`は最後に幅と高さを入れ替える"
-msgstr ""
-
-#: src/usage/cli/reference.md:47
-msgid "`-T`, `--margin-top <LENGTH>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:47
-msgid "1in (96px)"
-msgstr ""
-
-#: src/usage/cli/reference.md:47
-msgid "上マージン"
-msgstr ""
-
-#: src/usage/cli/reference.md:48
-msgid "`-B`, `--margin-bottom <LENGTH>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:48 src/usage/cli/reference.md:49
-#: src/usage/cli/reference.md:50
-msgid "1in"
-msgstr ""
-
-#: src/usage/cli/reference.md:48
-msgid "下マージン"
-msgstr ""
-
-#: src/usage/cli/reference.md:49
-msgid "`-L`, `--margin-left <LENGTH>`"
-msgstr ""
-
-#: src/usage/cli/reference.md:49
-msgid "左マージン"
+msgid "入力を複数並べると、その順に1つのPDFへまとめます。"
 msgstr ""
 
 #: src/usage/cli/reference.md:50
-msgid "`-R`, `--margin-right <LENGTH>`"
+msgid "それぞれの入力は新しいページから始まります。ページ番号と総ページ数はPDF全体の通し番号です"
 msgstr ""
 
-#: src/usage/cli/reference.md:50
-msgid "右マージン"
+#: src/usage/cli/reference.md:51
+msgid "CSSと`@page`、`id`とそこへのリンクは入力ごとに独立しています。用紙サイズやマージンのオプションは、各入力の初期値になります"
 msgstr ""
 
 #: src/usage/cli/reference.md:52
-msgid "長さの単位は`mm`/`cm`/`in`/`pt`/`px`。 単位を省略するとmmです(wkhtmltopdf互換)。"
+msgid "表紙(`--cover`)と目次(`--toc`)は先頭に1回だけ入り、目次にはすべての入力の見出しが載ります"
+msgstr ""
+
+#: src/usage/cli/reference.md:53
+msgid "ヘッダー・フッターと`--user-style-sheet`は全体で共通です"
+msgstr ""
+
+#: src/usage/cli/reference.md:54
+msgid "相対参照は、それぞれの入力があるディレクトリを基準に解決します。`--base-url`を指定すると、すべての入力に適用します"
 msgstr ""
 
 #: src/usage/cli/reference.md:55
-msgid "CSSの`@page`との関係"
+msgid ""
+"読めるローカルファイルも、入力ごとにそのディレクトリの中だけです。`--allow-path`を指定すると、どの入力も許可したディレクトリの中だけを読めます"
+msgstr ""
+
+#: src/usage/cli/reference.md:56
+msgid "PDFのタイトルと言語は最初の入力のものです。タイトルは`--title`があればそちらを使います"
 msgstr ""
 
 #: src/usage/cli/reference.md:57
+msgid "標準入力(`-`)は入力の1つとして1回だけ指定できます"
+msgstr ""
+
+#: src/usage/cli/reference.md:58
+msgid "1つでも変換に失敗すると、全体が失敗しPDFは出力されません"
+msgstr ""
+
+#: src/usage/cli/reference.md:60
+msgid "wkhtmltopdfと違い、出力先は最後の引数ではなく`-o`で指定します。"
+msgstr ""
+
+#: src/usage/cli/reference.md:62
+msgid "ページ設定"
+msgstr ""
+
+#: src/usage/cli/reference.md:66
+msgid "`-s`, `--page-size <SIZE>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:66
+msgid "A4"
+msgstr ""
+
+#: src/usage/cli/reference.md:66
+msgid "`A3`/`A4`/`A5`/`Letter`/`Legal`(大文字小文字を区別しない)"
+msgstr ""
+
+#: src/usage/cli/reference.md:67
+msgid "`--page-width <LENGTH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:67
+msgid "用紙の幅。`--page-size`より優先"
+msgstr ""
+
+#: src/usage/cli/reference.md:68
+msgid "`--page-height <LENGTH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:68
+msgid "用紙の高さ。`--page-size`より優先"
+msgstr ""
+
+#: src/usage/cli/reference.md:69
+msgid "`-O`, `--orientation <O>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:69
+msgid "Portrait"
+msgstr ""
+
+#: src/usage/cli/reference.md:69
+msgid "`Landscape`は最後に幅と高さを入れ替える"
+msgstr ""
+
+#: src/usage/cli/reference.md:70
+msgid "`-T`, `--margin-top <LENGTH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:70
+msgid "1in (96px)"
+msgstr ""
+
+#: src/usage/cli/reference.md:70
+msgid "上マージン"
+msgstr ""
+
+#: src/usage/cli/reference.md:71
+msgid "`-B`, `--margin-bottom <LENGTH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:71 src/usage/cli/reference.md:72
+#: src/usage/cli/reference.md:73
+msgid "1in"
+msgstr ""
+
+#: src/usage/cli/reference.md:71
+msgid "下マージン"
+msgstr ""
+
+#: src/usage/cli/reference.md:72
+msgid "`-L`, `--margin-left <LENGTH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:72
+msgid "左マージン"
+msgstr ""
+
+#: src/usage/cli/reference.md:73
+msgid "`-R`, `--margin-right <LENGTH>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:73
+msgid "右マージン"
+msgstr ""
+
+#: src/usage/cli/reference.md:75
+msgid "長さの単位は`mm`/`cm`/`in`/`pt`/`px`。 単位を省略するとmmです(wkhtmltopdf互換)。"
+msgstr ""
+
+#: src/usage/cli/reference.md:78
+msgid "CSSの`@page`との関係"
+msgstr ""
+
+#: src/usage/cli/reference.md:80
 msgid ""
 "これらのオプションは初期値であり、HTMLのCSSに`@page { size: … }`や`@page { margin: … "
 "}`が書かれていればそちらが勝ちます(プロパティ単位)。 wkhtmltopdfとは逆なので注意してください。"
 msgstr ""
 
-#: src/usage/cli/reference.md:64
+#: src/usage/cli/reference.md:87
 msgid "`--font <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:64
+#: src/usage/cli/reference.md:87
 msgid "使うフォント(複数指定可)。省略するとシステムフォントを使う"
 msgstr ""
 
-#: src/usage/cli/reference.md:65
+#: src/usage/cli/reference.md:88
 msgid "`--font-index <N>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:65
+#: src/usage/cli/reference.md:88
 msgid "直前の`--font`に対する、TrueType Collection(`.ttc`)内のフェイス番号"
 msgstr ""
 
-#: src/usage/cli/reference.md:66
+#: src/usage/cli/reference.md:89
 msgid "`--gothic-font <PATH>` (+`--gothic-font-index`)"
 msgstr ""
 
-#: src/usage/cli/reference.md:66
+#: src/usage/cli/reference.md:89
 msgid "`font-family: sans-serif`の実体"
 msgstr ""
 
-#: src/usage/cli/reference.md:67
+#: src/usage/cli/reference.md:90
 msgid "`--serif-font <PATH>` (+`--serif-font-index`)"
 msgstr ""
 
-#: src/usage/cli/reference.md:67
+#: src/usage/cli/reference.md:90
 msgid "`font-family: serif`の実体"
 msgstr ""
 
-#: src/usage/cli/reference.md:68
+#: src/usage/cli/reference.md:91
 msgid "`--mono-font <PATH>` (+`--mono-font-index`)"
 msgstr ""
 
-#: src/usage/cli/reference.md:68
+#: src/usage/cli/reference.md:91
 msgid "`font-family: monospace`の実体"
 msgstr ""
 
-#: src/usage/cli/reference.md:69
+#: src/usage/cli/reference.md:92
 msgid "`--disable-system-fonts`"
 msgstr ""
 
-#: src/usage/cli/reference.md:69
+#: src/usage/cli/reference.md:92
 msgid "システムフォントを探さない(渡したフォントだけで組む)"
 msgstr ""
 
-#: src/usage/cli/reference.md:71
+#: src/usage/cli/reference.md:94
 msgid ""
 "フォントの解決順は「`--font` → `@font-face` → `font-family`名でのシステム探索」。 "
 "それでも1つも見つからない場合だけ、システムの`sans-serif`候補が既定フォントになります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:74
+#: src/usage/cli/reference.md:97
 msgid ""
 "`--font`を指定しないと出力が実行環境のフォントに依存します。 "
 "サーバ運用やCIで出力を安定させたい場合は`--font`(または`@font-face`)を明示してください。 "
 "詳しくは[フォント](../../supports/fonts.md)を参照。"
 msgstr ""
 
-#: src/usage/cli/reference.md:78
+#: src/usage/cli/reference.md:101
 msgid ""
 "`--font`等を明示しても、そこに無いフェース(例えば`font-family: serif`の "
 "イタリック)はシステムから補われるため、出力は実行環境のフォント次第で変わります。 "
@@ -1285,116 +1338,118 @@ msgid ""
 "同じPDFが出ます(補えなかった文字は警告のうえ描かれません)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:83
+#: src/usage/cli/reference.md:106
 msgid "PDFの出力形式・メタデータ"
 msgstr ""
 
-#: src/usage/cli/reference.md:87
+#: src/usage/cli/reference.md:110
 msgid "`--title <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:87
+#: src/usage/cli/reference.md:110
 msgid "HTMLの`<title>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:87
+#: src/usage/cli/reference.md:110
 msgid "PDFの`/Title`"
 msgstr ""
 
-#: src/usage/cli/reference.md:88
+#: src/usage/cli/reference.md:111
 msgid "`--author` / `--subject` / `--keywords <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:88
+#: src/usage/cli/reference.md:111
 msgid "Info辞書の各項目(sghtmltopdf独自)"
 msgstr ""
 
-#: src/usage/cli/reference.md:89
+#: src/usage/cli/reference.md:112
 msgid "`--creator <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:89
+#: src/usage/cli/reference.md:112
 msgid "Info辞書の`/Creator`(XMPでは`xmp:CreatorTool`)。文書を作ったアプリケーション名"
 msgstr ""
 
-#: src/usage/cli/reference.md:90
+#: src/usage/cli/reference.md:113
 msgid "`--creation-date <DATE>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:90
+#: src/usage/cli/reference.md:113
 msgid "現在時刻"
 msgstr ""
 
-#: src/usage/cli/reference.md:90
+#: src/usage/cli/reference.md:113
 msgid "`/CreationDate`と`/ModDate`に書く作成日時。ISO 8601(下記)"
 msgstr ""
 
-#: src/usage/cli/reference.md:91
+#: src/usage/cli/reference.md:114
 msgid "`-d`, `--dpi <DPI>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:91
+#: src/usage/cli/reference.md:114
 msgid "96"
 msgstr ""
 
-#: src/usage/cli/reference.md:91
+#: src/usage/cli/reference.md:114
 msgid "受け付けるが、レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
 msgstr ""
 
-#: src/usage/cli/reference.md:92
+#: src/usage/cli/reference.md:115
 msgid "`--zoom <FACTOR>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:92
+#: src/usage/cli/reference.md:115
 msgid "1.0"
 msgstr ""
 
-#: src/usage/cli/reference.md:92
-msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
+#: src/usage/cli/reference.md:115
+msgid ""
+"内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin "
+"box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
 msgstr ""
 
-#: src/usage/cli/reference.md:93
+#: src/usage/cli/reference.md:116
 msgid "`--enable-smart-shrinking` / `--disable-smart-shrinking`"
 msgstr ""
 
-#: src/usage/cli/reference.md:93
+#: src/usage/cli/reference.md:116
 msgid ""
 "wkhtmltopdfと同じく、ページを広げて組み、縮小して描く。ページ幅は常に1.25倍以上、内容がそれより広ければ内容の幅まで(最大2倍)。表紙・目次・`--header-html`・`--footer-html`は、それぞれ別々に縮小する。`@page`のmargin "
 "box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は縮小しない。`--streaming`とは併用できない。両方指定すると、後に指定したほうが有効(wkhtmltopdfと同じ)"
 msgstr ""
 
-#: src/usage/cli/reference.md:94
+#: src/usage/cli/reference.md:117
 msgid "`-g`, `--grayscale`"
 msgstr ""
 
-#: src/usage/cli/reference.md:94
+#: src/usage/cli/reference.md:117
 msgid "塗り・線をグレースケール化(sRGB相対輝度)"
 msgstr ""
 
-#: src/usage/cli/reference.md:95 src/migration/wkhtmltopdf-options.md:51
+#: src/usage/cli/reference.md:118 src/migration/wkhtmltopdf-options.md:53
 msgid "`--no-pdf-compression`"
 msgstr ""
 
-#: src/usage/cli/reference.md:95
+#: src/usage/cli/reference.md:118
 msgid "PDFオブジェクトのFlate圧縮を止める(画像データは対象外)"
 msgstr ""
 
-#: src/usage/cli/reference.md:96
+#: src/usage/cli/reference.md:119
 msgid "`--tagged`"
 msgstr ""
 
-#: src/usage/cli/reference.md:96
+#: src/usage/cli/reference.md:119
 msgid ""
 "タグ付きPDFを出力する。見出し・段落・リスト・表・リンク・代替テキスト付き画像の構造ツリーを書き、ヘッダー・フッター・背景は`Artifact`にする。`--streaming`とは併用できない"
 msgstr ""
 
-#: src/usage/cli/reference.md:98
+#: src/usage/cli/reference.md:121
 msgid ""
 "`/Producer`と`/CreationDate`、`/ModDate`は常に書かれます。 "
 "`/ModDate`は`/CreationDate`と同じ値です(ファイルは1度しか書かれず、更新されないため)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:101
+#: src/usage/cli/reference.md:124
 msgid ""
 "`--creation-date`には`2026-10-22`、`2026-10-22T10:30:00+02:00`、`2026-10-22T08:30:00Z`のような "
 "ISO 8601の日付または日時を渡します。オフセットはUTCに直して書かれ、 オフセットの無い時刻はUTCとして読みます。小数秒は切り捨てます。 "
@@ -1402,7 +1457,7 @@ msgid ""
 "(通常出力でもストリーミングでも。トレーラの`/ID`もファイルの内容から作るため)。 指定しなければ、これまでどおり現在時刻が使われます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:108
+#: src/usage/cli/reference.md:131
 msgid ""
 "カタログの`/Metadata`には、Info辞書と同じ内容のXMPストリームも書かれます "
 "(`dc:title`、`dc:creator`、`dc:description`、`pdf:Keywords`、`xmp:CreatorTool`、`pdf:Producer`、 "
@@ -1410,106 +1465,106 @@ msgid ""
 "指定されなかった項目は書かれません。PDF/Aの識別情報(`pdfaid`)はまだ書きません。"
 msgstr ""
 
-#: src/usage/cli/reference.md:113
+#: src/usage/cli/reference.md:136
 msgid ""
 "HTMLの`<html lang>`は、PDFカタログの`/Lang`(文書の言語)になります。 "
 "`en-GB`のような地域つきのタグもそのまま書かれ、`lang`が空または無ければ`/Lang`は書かれません。 "
 "`p(l`のように言語タグの形をしていない値も書かれず、警告が出ます。 ヘッダー/フッターのHTMLは影響せず、本文のHTMLだけが決めます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:118
+#: src/usage/cli/reference.md:141
 msgid "グレースケールの限界"
 msgstr ""
 
-#: src/usage/cli/reference.md:120
+#: src/usage/cli/reference.md:143
 msgid "JPEG(`/DCTDecode`のパススルー)とCMYK画像はデコーダを持たないため、変換されずカラーのまま残ります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:122
+#: src/usage/cli/reference.md:145
 msgid "コンテンツの挙動"
 msgstr ""
 
-#: src/usage/cli/reference.md:126
+#: src/usage/cli/reference.md:149
 msgid "`--no-images`"
 msgstr ""
 
-#: src/usage/cli/reference.md:126
+#: src/usage/cli/reference.md:149
 msgid "`<img>`とCSS`background-image`を読み込まない"
 msgstr ""
 
-#: src/usage/cli/reference.md:127
+#: src/usage/cli/reference.md:150
 msgid "`--no-background`"
 msgstr ""
 
-#: src/usage/cli/reference.md:127
+#: src/usage/cli/reference.md:150
 msgid "要素の背景(色・画像)を描かない"
 msgstr ""
 
-#: src/usage/cli/reference.md:128
+#: src/usage/cli/reference.md:151
 msgid "`--user-style-sheet <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:128
+#: src/usage/cli/reference.md:151
 msgid "ユーザーオリジンのCSS(複数指定可)。UAスタイルより強く、著者CSSより弱い"
 msgstr ""
 
-#: src/usage/cli/reference.md:129
+#: src/usage/cli/reference.md:152
 msgid "`--minimum-font-size <PX>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:129
+#: src/usage/cli/reference.md:152
 msgid "算出`font-size`の下限"
 msgstr ""
 
-#: src/usage/cli/reference.md:130
+#: src/usage/cli/reference.md:153
 msgid "`--disable-external-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:130
+#: src/usage/cli/reference.md:153
 msgid "外部リンク(http(s))のPDF注釈を作らない"
 msgstr ""
 
-#: src/usage/cli/reference.md:131
+#: src/usage/cli/reference.md:154
 msgid "`--disable-internal-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:131
+#: src/usage/cli/reference.md:154
 msgid "内部リンク(`#id`)のPDF注釈を作らない"
 msgstr ""
 
-#: src/usage/cli/reference.md:132
+#: src/usage/cli/reference.md:155
 msgid "`--keep-relative-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:132
+#: src/usage/cli/reference.md:155
 msgid "相対URLの外部リンクを絶対化せずそのまま書く"
 msgstr ""
 
-#: src/usage/cli/reference.md:133
+#: src/usage/cli/reference.md:156
 msgid "`--load-media-error-handling <ignore\\|abort>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:133
+#: src/usage/cli/reference.md:156
 msgid "画像・CSS・フォントの取得失敗時の挙動(既定`ignore`)"
 msgstr ""
 
-#: src/usage/cli/reference.md:135
+#: src/usage/cli/reference.md:158
 msgid "ヘッダー/フッター"
 msgstr ""
 
-#: src/usage/cli/reference.md:137
+#: src/usage/cli/reference.md:160
 msgid "2つの方法があります。 同じ側に両方を指定した場合は`--header-html`が優先されます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:140
+#: src/usage/cli/reference.md:163
 msgid "1. テキストで指定する"
 msgstr ""
 
-#: src/usage/cli/reference.md:142
+#: src/usage/cli/reference.md:165
 msgid "`@page`のmargin boxへマップされます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:144
+#: src/usage/cli/reference.md:167
 msgid ""
 "```\n"
 "sghtmltopdf report.html \\\n"
@@ -1519,76 +1574,145 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/usage/cli/reference.md:153
+#: src/usage/cli/reference.md:176
 msgid "`--header-left` / `--header-center` / `--header-right <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:153
+#: src/usage/cli/reference.md:176
 msgid "ヘッダーの3分割位置"
 msgstr ""
 
-#: src/usage/cli/reference.md:154
+#: src/usage/cli/reference.md:177
 msgid "`--footer-left` / `--footer-center` / `--footer-right <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:154
+#: src/usage/cli/reference.md:177
 msgid "フッターの3分割位置"
 msgstr ""
 
-#: src/usage/cli/reference.md:155 src/migration/wkhtmltopdf-options.md:129
+#: src/usage/cli/reference.md:178 src/migration/wkhtmltopdf-options.md:131
 msgid "`--header-font-name` / `--header-font-size`"
 msgstr ""
 
-#: src/usage/cli/reference.md:155
+#: src/usage/cli/reference.md:178
 msgid "ヘッダーのフォント(footerも同様)"
 msgstr ""
 
-#: src/usage/cli/reference.md:156
+#: src/usage/cli/reference.md:179
 msgid "`--header-line` / `--footer-line`"
 msgstr ""
 
-#: src/usage/cli/reference.md:156
+#: src/usage/cli/reference.md:179
 msgid "罫線を引く"
 msgstr ""
 
-#: src/usage/cli/reference.md:157
+#: src/usage/cli/reference.md:180
 msgid "`--header-spacing` / `--footer-spacing <MM>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:157
+#: src/usage/cli/reference.md:180
 msgid "本文との間隔。その分だけマージンが増える"
 msgstr ""
 
-#: src/usage/cli/reference.md:158 src/migration/wkhtmltopdf-options.md:86
+#: src/usage/cli/reference.md:181 src/migration/wkhtmltopdf-options.md:88
 msgid "`--default-header`"
 msgstr ""
 
-#: src/usage/cli/reference.md:158
+#: src/usage/cli/reference.md:181
 msgid "タイトルとページ番号の既定ヘッダー"
 msgstr ""
 
-#: src/usage/cli/reference.md:159
+#: src/usage/cli/reference.md:182
 msgid "`--replace <NAME=VALUE>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:159
+#: src/usage/cli/reference.md:182
 msgid "任意の`[NAME]`を値へ置換(複数指定可)"
 msgstr ""
 
-#: src/usage/cli/reference.md:161
+#: src/usage/cli/reference.md:184
+msgid "プレースホルダは次のものと、`--replace`で定義した名前です。"
+msgstr ""
+
+#: src/usage/cli/reference.md:186
+msgid "プレースホルダ"
+msgstr ""
+
+#: src/usage/cli/reference.md:186
+msgid "値"
+msgstr ""
+
+#: src/usage/cli/reference.md:188
+msgid "`[page]` / `[topage]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:188
+msgid "現在ページ / 総ページ数"
+msgstr ""
+
+#: src/usage/cli/reference.md:189
+msgid "`[sitepage]` / `[sitepages]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:189
+msgid "そのページの入力の中でのページ番号 / その入力のページ数"
+msgstr ""
+
+#: src/usage/cli/reference.md:190
+msgid "`[title]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:190
+msgid "そのページの入力の`<title>`"
+msgstr ""
+
+#: src/usage/cli/reference.md:191
+msgid "`[doctitle]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:191
+msgid "PDFのタイトル(`--title`、なければ最初の入力の`<title>`)"
+msgstr ""
+
+#: src/usage/cli/reference.md:192
+msgid "`[webpage]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:192
+msgid "そのページの入力のパス(コマンドラインで指定したとおり)"
+msgstr ""
+
+#: src/usage/cli/reference.md:193
+msgid "`[frompage]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:193
+msgid "常に`1`"
+msgstr ""
+
+#: src/usage/cli/reference.md:194
+msgid "`[date]` / `[time]`"
+msgstr ""
+
+#: src/usage/cli/reference.md:194
+msgid "変換した日付 / 時刻"
+msgstr ""
+
+#: src/usage/cli/reference.md:196
 msgid ""
-"プレースホルダは`[page]`(現在ページ)・`[topage]`(総ページ数)・`[frompage]`・`[title]`/`[doctitle]`・`[date]`・`[time]`、および`--replace`で定義した名前です。"
+"目次のページでは、`[title]`もPDFのタイトルになり、`[webpage]`は空です。 "
+"表紙では`[title]`と`[doctitle]`は`--title`の値です。"
 msgstr ""
 
-#: src/usage/cli/reference.md:163
-msgid "`[section]`/`[subsection]`と`[webpage]`/`[sitepage]`/`[sitepages]`は非対応です。"
+#: src/usage/cli/reference.md:199
+msgid "`[section]`/`[subsection]`は非対応です。"
 msgstr ""
 
-#: src/usage/cli/reference.md:165
+#: src/usage/cli/reference.md:201
 msgid "2. HTMLで指定する"
 msgstr ""
 
-#: src/usage/cli/reference.md:167 src/usage/ruby_rails.md:69
+#: src/usage/cli/reference.md:203 src/usage/ruby_rails.md:69
 msgid ""
 "HTML文字列は`header_html_content:` / `footer_html_content:`で直接渡せます (CLI: "
 "`--header-html-content` / `--footer-html-content`)。一時ファイルは不要です。 "
@@ -1597,240 +1721,240 @@ msgid ""
 "HTTPサーバでも使用できますが、HTMLはクエリ文字列に含まれるためURLの長さ制限とアクセスログに注意してください。"
 msgstr ""
 
-#: src/usage/cli/reference.md:178
+#: src/usage/cli/reference.md:214
 msgid ""
 "各ページの余白領域へ、別のHTMLをレンダリングして合成します。 "
 "プレースホルダはHTMLのテキストとして置換されます(JavaScriptは実行しません)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:181
+#: src/usage/cli/reference.md:217
 msgid ""
 "余白に入りきらない分はクリップされます(マージンは自動で広がりません)。ただしフッターは上余白より下の全体でクリップされるため、負のマージンなどで下余白より上に引き上げた部分は本文領域の上に描かれます(ヘッダーの余白には描かれません)。`[page]`/`[topage]`と組み合わせると、最終ページだけ署名欄などを本文の下に表示できます。`--enable-smart-shrinking`では本文とフッターを別々に縮小するため、本文がページより広いと、本文の末尾に空けた場所が署名欄より小さくなることがあります。署名欄の高さが固定なら、その1.6倍を空けておけば必ず収まります"
 msgstr ""
 
-#: src/usage/cli/reference.md:182
+#: src/usage/cli/reference.md:218
 msgid ""
 "`data:` URLの埋め込み画像を`<img>`と`background-image`で使用できます(PNG / JPEG / WebP / "
 "SVG。SVGは`svg` featureが必要)。`--no-images`も適用されます"
 msgstr ""
 
-#: src/usage/cli/reference.md:183
+#: src/usage/cli/reference.md:219
 msgid ""
 "リモートURLの画像と外部CSS(`<link "
 "rel=\"stylesheet\">`)は、`--allow-remote-assets`を付けたときだけ取得します。付けなければ取得しません。ローカルファイルは常に読みません"
 msgstr ""
 
-#: src/usage/cli/reference.md:184
+#: src/usage/cli/reference.md:220
 msgid ""
 "ヘッダー/フッターHTML内の`@font-face`(`<style>`と`<link "
 "rel=\"stylesheet\">`)も読み込みます。最初のページを書く前に1度だけ登録され、本文が同じ`@font-face`を宣言している場合は読み込み直しません。本文と同じ名前のフォントは本文のものが優先されます。リモートのフォントは`--allow-remote-assets`を付けたときだけ取得します"
 msgstr ""
 
-#: src/usage/cli/reference.md:186 src/migration/wkhtmltopdf.md:45
+#: src/usage/cli/reference.md:222 src/migration/wkhtmltopdf.md:46
 msgid "表紙と目次"
 msgstr ""
 
-#: src/usage/cli/reference.md:189
+#: src/usage/cli/reference.md:225
 msgid "\"[page]\""
 msgstr ""
 
-#: src/usage/cli/reference.md:192
+#: src/usage/cli/reference.md:228
 msgid "書き出される順は 表紙 → 目次 → 本文 です。"
 msgstr ""
 
-#: src/usage/cli/reference.md:196
+#: src/usage/cli/reference.md:232
 msgid "`--cover <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:196
+#: src/usage/cli/reference.md:232
 msgid "表紙にするHTML。ページ番号に数えず、ヘッダー/フッターも出さない"
 msgstr ""
 
-#: src/usage/cli/reference.md:197
+#: src/usage/cli/reference.md:233
 msgid "`--toc`"
 msgstr ""
 
-#: src/usage/cli/reference.md:197
+#: src/usage/cli/reference.md:233
 msgid "目次を本文の前に挿入する(ストリーミングモードでも対応)"
 msgstr ""
 
-#: src/usage/cli/reference.md:198
+#: src/usage/cli/reference.md:234
 msgid "`--toc-header-text <TEXT>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:198
+#: src/usage/cli/reference.md:234
 msgid "`Table of Contents`"
 msgstr ""
 
-#: src/usage/cli/reference.md:198
+#: src/usage/cli/reference.md:234
 msgid "目次の`<h1>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:199
+#: src/usage/cli/reference.md:235
 msgid "`--toc-level-indentation <WIDTH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:199
+#: src/usage/cli/reference.md:235
 msgid "`1em`"
 msgstr ""
 
-#: src/usage/cli/reference.md:199
+#: src/usage/cli/reference.md:235
 msgid "階層1段ごとのインデント"
 msgstr ""
 
-#: src/usage/cli/reference.md:200
+#: src/usage/cli/reference.md:236
 msgid "`--toc-text-size-shrink <REAL>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:200
+#: src/usage/cli/reference.md:236
 msgid "階層1段ごとの文字サイズ比"
 msgstr ""
 
-#: src/usage/cli/reference.md:201 src/migration/wkhtmltopdf-options.md:147
+#: src/usage/cli/reference.md:237 src/migration/wkhtmltopdf-options.md:149
 msgid "`--disable-dotted-lines`"
 msgstr ""
 
-#: src/usage/cli/reference.md:201
+#: src/usage/cli/reference.md:237
 msgid "(引く)"
 msgstr ""
 
-#: src/usage/cli/reference.md:201
+#: src/usage/cli/reference.md:237
 msgid "項目の破線の下線を引かない"
 msgstr ""
 
-#: src/usage/cli/reference.md:202 src/migration/wkhtmltopdf-options.md:148
+#: src/usage/cli/reference.md:238 src/migration/wkhtmltopdf-options.md:150
 msgid "`--disable-toc-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:202
+#: src/usage/cli/reference.md:238
 msgid "(張る)"
 msgstr ""
 
-#: src/usage/cli/reference.md:202
+#: src/usage/cli/reference.md:238
 msgid "目次から見出しへのリンクを張らない"
 msgstr ""
 
-#: src/usage/cli/reference.md:203
+#: src/usage/cli/reference.md:239
 msgid "`--enable-toc-back-links`"
 msgstr ""
 
-#: src/usage/cli/reference.md:203
+#: src/usage/cli/reference.md:239
 msgid "(張らない)"
 msgstr ""
 
-#: src/usage/cli/reference.md:203
+#: src/usage/cli/reference.md:239
 msgid "見出しから目次へ戻るリンクを張る"
 msgstr ""
 
-#: src/usage/cli/reference.md:204
+#: src/usage/cli/reference.md:240
 msgid "`--page-offset <N>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:204 src/usage/cli/reference.md:279
+#: src/usage/cli/reference.md:240 src/usage/cli/reference.md:315
 msgid "0"
 msgstr ""
 
-#: src/usage/cli/reference.md:204
+#: src/usage/cli/reference.md:240
 msgid "ページ番号の起点をずらす"
 msgstr ""
 
-#: src/usage/cli/reference.md:206
+#: src/usage/cli/reference.md:242
 msgid ""
 "目次のHTML構造と既定スタイルはwkhtmltopdfの既定TOC "
 "XSLの出力に合わせてあります(階層は入れ子の`<ul>`、各項目は`<div><a>見出し</a><span>ページ番号</span></div>`)。 "
 "見た目を変えたい場合は`--user-style-sheet`でCSSを当ててください(XSLTは非対応)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:209
+#: src/usage/cli/reference.md:245
 msgid "見出しは`h1`〜`h6`から集めます。 `id`が無い見出しには自動で宛先名が振られます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:212
+#: src/usage/cli/reference.md:248
 msgid "アクセス制御"
 msgstr ""
 
-#: src/usage/cli/reference.md:214
+#: src/usage/cli/reference.md:250
 msgid "CLIの既定"
 msgstr ""
 
-#: src/usage/cli/reference.md:214
+#: src/usage/cli/reference.md:250
 msgid "サーバの既定"
 msgstr ""
 
-#: src/usage/cli/reference.md:216
+#: src/usage/cli/reference.md:252
 msgid "`--enable-local-file-access` / `--disable-local-file-access`"
 msgstr ""
 
-#: src/usage/cli/reference.md:216
+#: src/usage/cli/reference.md:252
 msgid "許可"
 msgstr ""
 
-#: src/usage/cli/reference.md:216 src/usage/cli/reference.md:218
+#: src/usage/cli/reference.md:252 src/usage/cli/reference.md:254
 msgid "禁止"
 msgstr ""
 
-#: src/usage/cli/reference.md:217
+#: src/usage/cli/reference.md:253
 msgid "`--allow-path <PATH>`"
 msgstr ""
 
-#: src/usage/cli/reference.md:217
+#: src/usage/cli/reference.md:253
 msgid "制限なし"
 msgstr ""
 
-#: src/usage/cli/reference.md:218 src/migration/wkhtmltopdf-options.md:157
+#: src/usage/cli/reference.md:254 src/migration/wkhtmltopdf-options.md:159
 msgid "`--allow-remote-assets`"
 msgstr ""
 
-#: src/usage/cli/reference.md:220
+#: src/usage/cli/reference.md:256
 msgid ""
 "`--allow-path`を1つ以上指定すると、ローカル参照はそのディレクトリ配下だけに限定されます。 `<img "
 "src>`・外部CSS・`@font-face`のすべてに効きます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:223
+#: src/usage/cli/reference.md:259
 msgid ""
 "判定は実パス(シンボリックリンクを辿った後のパス)で行います。 指定したディレクトリが存在しない場合は起動時にエラーになります。 "
 "黙って無視すると、許可した範囲と実際に効く範囲がずれるためです。"
 msgstr ""
 
-#: src/usage/cli/reference.md:227
+#: src/usage/cli/reference.md:263
 msgid "基準ディレクトリの外への参照"
 msgstr ""
 
-#: src/usage/cli/reference.md:229
+#: src/usage/cli/reference.md:265
 msgid ""
 "ローカル参照は既定で基準ディレクトリ(`--base-url`、既定は入力HTMLのあるディレクトリ)の中に閉じます。 "
 "`../`で外へ出ようとする参照はエラーになります。 信頼できないHTMLを変換したときに`<img "
 "src=\"../../../../etc/passwd\">`のような参照で任意のファイルを読み出されるのを防ぐためです。"
 msgstr ""
 
-#: src/usage/cli/reference.md:233
+#: src/usage/cli/reference.md:269
 msgid "`assets/../images/logo.png`のように基準ディレクトリの中で完結する`../`は従来どおり使えます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:235
+#: src/usage/cli/reference.md:271
 msgid ""
 "外のファイルを意図的に参照する場合は`--allow-path`で範囲を明示してください。 "
 "`--allow-path`を指定した場合は、基準ディレクトリではなく許可したディレクトリが境界になります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:246
+#: src/usage/cli/reference.md:282
 msgid ""
 "判定はパス文字列に対して行うため、基準ディレクトリ配下のシンボリックリンクは辿ります。 "
 "シンボリックリンクの先まで含めて閉じたい場合は`--allow-path`を使ってください(こちらは実パスで判定します)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:249
+#: src/usage/cli/reference.md:285
 msgid "`/`で始まる参照"
 msgstr ""
 
-#: src/usage/cli/reference.md:251
+#: src/usage/cli/reference.md:287
 msgid ""
 "`/assets/logo.png`のように`/`で始まる参照は、まず基準ディレクトリからのサイトルート相対(`<基準ディレクトリ>/assets/logo.png`)として解決します。 "
 "Railsのアセットパイプラインが出すパスがこの形なので、precompile済みの`public/`を基準ディレクトリにすればそのまま解決できます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:254
+#: src/usage/cli/reference.md:290
 msgid ""
 "そこにファイルが無い場合に限り、同じ文字列をファイルシステムの絶対パスとして解釈し直します。 `<img "
 "src=\"/var/www/app/public/logo.png\">`のような書き方のためのフォールバックです。 "
@@ -1838,86 +1962,86 @@ msgid ""
 "絶対パスが基準ディレクトリの中を指していればそのまま読め、外を指していれば`--allow-path`が要ります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:259
+#: src/usage/cli/reference.md:295
 msgid "どちらの解釈でもファイルが見つからない場合は、両方のパスを挙げたエラーになります。"
 msgstr ""
 
-#: src/usage/cli/reference.md:261
+#: src/usage/cli/reference.md:297
 msgid "入力の大きさの制限"
 msgstr ""
 
-#: src/usage/cli/reference.md:263
+#: src/usage/cli/reference.md:299
 msgid ""
 "要素数がおよそ50万ノードを超えるHTMLはエラーになります。 "
 "算出スタイル・ボックスツリー・レイアウト結果がノード数に比例して積み上がるためで、実測では1ノードあたり472B〜1210Bでした。"
 msgstr ""
 
-#: src/usage/cli/reference.md:266
+#: src/usage/cli/reference.md:302
 msgid ""
 "数千ページ規模の文書でも数十万ノードなので、実在の文書がここに当たることはまずありません。 "
 "当たった場合は文書を分割するか、[ストリーミングモード](streaming.md)を使ってください。 "
 "ストリーミングモードでは処理済みの部分が随時解放されるため、総量が上限を超えていても変換できます。"
 msgstr ""
 
-#: src/usage/cli/reference.md:270
+#: src/usage/cli/reference.md:306
 msgid ""
 "テキストの量に比例するメモリはこの上限では抑えられません(要素3個でも10MiBのテキストなら約1.7GiB使います)。 "
 "HTTPサーバモードでは`--max-body-size`がその役割を担います。"
 msgstr ""
 
-#: src/usage/cli/reference.md:273
+#: src/usage/cli/reference.md:309
 msgid "ログとexit code"
 msgstr ""
 
-#: src/usage/cli/reference.md:275
+#: src/usage/cli/reference.md:311
 msgid ""
 "`--log-level <none|error|warn|info>`(既定`info`)、`-q`/`--quiet`(=`--log-level "
 "none`)。"
 msgstr ""
 
-#: src/usage/cli/reference.md:277
+#: src/usage/cli/reference.md:313
 msgid "code"
 msgstr ""
 
-#: src/usage/cli/reference.md:277 src/usage/server.md:93
+#: src/usage/cli/reference.md:313 src/usage/server.md:93
 #: src/usage/ruby_rails.md:53 src/usage/ruby_rails.md:173
 #: src/migration/wkhtmltopdf-options.md:6
 msgid "意味"
 msgstr ""
 
-#: src/usage/cli/reference.md:279
+#: src/usage/cli/reference.md:315
 msgid "成功"
 msgstr ""
 
-#: src/usage/cli/reference.md:280 src/usage/rust.md:46
+#: src/usage/cli/reference.md:316 src/usage/rust.md:75
 msgid "1"
 msgstr ""
 
-#: src/usage/cli/reference.md:280
+#: src/usage/cli/reference.md:316
 msgid "使用法エラー(不明なオプション、値の形式不正、非対応オプションの指定)"
 msgstr ""
 
-#: src/usage/cli/reference.md:281 src/usage/rust.md:47
+#: src/usage/cli/reference.md:317 src/usage/rust.md:76
 msgid "2"
 msgstr ""
 
-#: src/usage/cli/reference.md:281
+#: src/usage/cli/reference.md:317
 msgid "入力/リソースエラー(ファイルが無い、フォントが読めない、`abort`指定での取得失敗)"
 msgstr ""
 
-#: src/usage/cli/reference.md:282 src/usage/rust.md:48
+#: src/usage/cli/reference.md:318 src/usage/rust.md:77
 msgid "3"
 msgstr ""
 
-#: src/usage/cli/reference.md:282
+#: src/usage/cli/reference.md:318
 msgid "レンダリングエラー(ストリーミングモードの制約違反など)"
 msgstr ""
 
-#: src/usage/cli/reference.md:283 src/usage/rust.md:49
+#: src/usage/cli/reference.md:319 src/usage/rust.md:78
 msgid "4"
 msgstr ""
 
-#: src/usage/cli/reference.md:283
+#: src/usage/cli/reference.md:319
 msgid "制限時間超過(HTTPサーバモードの`--timeout`のみ。CLIには時間制限がないため出ません)"
 msgstr ""
 
@@ -2230,7 +2354,7 @@ msgid ""
 "ページの区切りが確定した時点でPDFを書き出し、そのページ分のメモリを解放して先へ読み進めることで、大きな文書でも消費メモリを増やさず処理を可能にしています。"
 msgstr ""
 
-#: src/usage/server.md:1 src/migration/wkhtmltopdf-options.md:162
+#: src/usage/server.md:1 src/migration/wkhtmltopdf-options.md:164
 msgid "HTTPサーバモード"
 msgstr ""
 
@@ -2591,7 +2715,7 @@ msgstr ""
 msgid "コード"
 msgstr ""
 
-#: src/usage/server.md:133 src/appendix/limitations.md:26
+#: src/usage/server.md:133 src/appendix/limitations.md:27
 msgid "状況"
 msgstr ""
 
@@ -2891,7 +3015,7 @@ msgstr ""
 
 #: src/usage/ruby_rails.md:49 src/usage/ruby_rails.md:95
 #: src/usage/ruby_rails.md:150 src/usage/ruby_rails.md:281 src/usage/rust.md:19
-#: src/usage/rust.md:81 src/migration/wicked-pdf.md:34
+#: src/usage/rust.md:110 src/migration/wicked-pdf.md:34
 msgid "\"A4\""
 msgstr ""
 
@@ -3082,7 +3206,7 @@ msgstr ""
 msgid "`font`系で渡すフォントは、後述の`allow_path`(ローカル参照の制限)の対象外です。"
 msgstr ""
 
-#: src/usage/ruby_rails.md:118 src/usage/rust.md:40
+#: src/usage/ruby_rails.md:118 src/usage/rust.md:69
 msgid "エラー"
 msgstr ""
 
@@ -3171,8 +3295,9 @@ msgstr ""
 msgid "レンダラ"
 msgstr ""
 
-#: src/usage/ruby_rails.md:147 src/migration/wicked-pdf.md:22
-#: src/migration/wicked-pdf.md:90 src/migration/wicked-pdf.md:104
+#: src/usage/ruby_rails.md:147 src/usage/rust.md:46
+#: src/migration/wicked-pdf.md:22 src/migration/wicked-pdf.md:90
+#: src/migration/wicked-pdf.md:104
 msgid "\"invoice\""
 msgstr ""
 
@@ -3797,7 +3922,7 @@ msgid ""
 "[オプションリファレンス](cli/reference.md)にあるものは、同じ名前・同じ意味のまま使えます。"
 msgstr ""
 
-#: src/usage/rust.md:19 src/usage/rust.md:81
+#: src/usage/rust.md:19 src/usage/rust.md:110
 msgid "\"--page-size\""
 msgstr ""
 
@@ -3805,7 +3930,7 @@ msgstr ""
 msgid "\"--margin-top\""
 msgstr ""
 
-#: src/usage/rust.md:20 src/usage/rust.md:82
+#: src/usage/rust.md:20 src/usage/rust.md:111
 msgid "\"invoice.html\""
 msgstr ""
 
@@ -3827,231 +3952,296 @@ msgid ""
 msgstr ""
 
 #: src/usage/rust.md:34
-msgid "スタックサイズ"
+msgid "複数のHTMLを1つのPDFへ"
 msgstr ""
 
 #: src/usage/rust.md:36
+msgid ""
+"`render_documents`は、渡した`Document`を順に1つのPDFへまとめます。 "
+"動作はCLIで[入力を複数並べたとき](cli/reference.md#複数の入力)と同じです。"
+msgstr ""
+
+#: src/usage/rust.md:43
+msgid "\"--toc\""
+msgstr ""
+
+#: src/usage/rust.md:43
+msgid "\"--footer-center\""
+msgstr ""
+
+#: src/usage/rust.md:43 src/migration/wkhtmltopdf.md:62
+msgid "\"[page] / [topage]\""
+msgstr ""
+
+#: src/usage/rust.md:44
+msgid "\"all.pdf\""
+msgstr ""
+
+#: src/usage/rust.md:46
+msgid "\"letter\""
+msgstr ""
+
+#: src/usage/rust.md:47
+msgid "\"{dir}/index.html\""
+msgstr ""
+
+#: src/usage/rust.md:48
+msgid "\"{dir}: {e}\""
+msgstr ""
+
+#: src/usage/rust.md:55
+msgid ""
+"`Document`は前の文書を変換し終えてから1つずつ取り出すので、同時に開いておくのは1つだけです。 "
+"`Document`の代わりに`Err`を返すと、そこで変換を中止してそのエラーを返します。"
+msgstr ""
+
+#: src/usage/rust.md:58
+msgid "メソッド"
+msgstr ""
+
+#: src/usage/rust.md:60
+msgid "`with_base_dir`"
+msgstr ""
+
+#: src/usage/rust.md:60
+msgid ""
+"相対参照の基準で、`--allow-path`がなければ読める唯一のディレクトリ。既定はカレントディレクトリ。`--base-url`にディレクトリを指定した場合はそちらを使う"
+msgstr ""
+
+#: src/usage/rust.md:61
+msgid "`with_webpage`"
+msgstr ""
+
+#: src/usage/rust.md:61
+msgid "ヘッダー・フッターの`[webpage]`に入る文字列。既定は空"
+msgstr ""
+
+#: src/usage/rust.md:63
+msgid "スタックサイズ"
+msgstr ""
+
+#: src/usage/rust.md:65
 msgid ""
 "レンダリングは文書の入れ子の深さだけ再帰します。 "
 "スレッドの既定のスタックでは深い文書で落ちることがあるため、`with_render_stack`を通して十分なスタック(16MiB)を持つスレッドで実行してください。 "
 "クロージャの戻り値はそのまま返り、panicも呼び出し元へ伝わります。"
 msgstr ""
 
-#: src/usage/rust.md:42
+#: src/usage/rust.md:71
 msgid "`ConvertError`はCLIの終了コードと同じ4分類です。"
 msgstr ""
 
-#: src/usage/rust.md:44
+#: src/usage/rust.md:73
 msgid "バリアント"
 msgstr ""
 
-#: src/usage/rust.md:44
+#: src/usage/rust.md:73
 msgid "終了コード"
 msgstr ""
 
-#: src/usage/rust.md:44
+#: src/usage/rust.md:73
 msgid "例"
 msgstr ""
 
-#: src/usage/rust.md:46
+#: src/usage/rust.md:75
 msgid "`Usage`"
 msgstr ""
 
-#: src/usage/rust.md:46
+#: src/usage/rust.md:75
 msgid "知らないオプション、値の形式違い、実装しないオプション"
 msgstr ""
 
-#: src/usage/rust.md:47
+#: src/usage/rust.md:76
 msgid "`Input`"
 msgstr ""
 
-#: src/usage/rust.md:47
+#: src/usage/rust.md:76
 msgid "ファイルがない、フォントを読めない、書き込みに失敗した"
 msgstr ""
 
-#: src/usage/rust.md:48
+#: src/usage/rust.md:77
 msgid "`Render`"
 msgstr ""
 
-#: src/usage/rust.md:48
+#: src/usage/rust.md:77
 msgid "エンジンの上限(入れ子の深さなど)を超えた"
 msgstr ""
 
-#: src/usage/rust.md:49
+#: src/usage/rust.md:78
 msgid "`Timeout`"
 msgstr ""
 
-#: src/usage/rust.md:49
+#: src/usage/rust.md:78
 msgid "制限時間を超えた(HTTPサーバモードのみ)"
 msgstr ""
 
-#: src/usage/rust.md:51
+#: src/usage/rust.md:80
 msgid "`ConvertError`は`#[non_exhaustive]`なので、`match`には`_`の腕が必要です。"
 msgstr ""
 
-#: src/usage/rust.md:53
+#: src/usage/rust.md:82
 msgid "ページが確定したそばから書き出す"
 msgstr ""
 
-#: src/usage/rust.md:55
+#: src/usage/rust.md:84
 msgid ""
 "`render_to_vec`はPDF全体をメモリに集めてから返します。 "
 "`render`に自前の`Sink`を渡すと、ページのレイアウトが確定するたびにそのバイト列を受け取れます。"
 msgstr ""
 
-#: src/usage/rust.md:58
+#: src/usage/rust.md:87
 msgid ""
 "エンジンは`write`を先頭から順に(ページが確定するたびに1回以上)呼び、最後に`finish`を1回だけ呼びます。 "
 "`finish`の戻り値が`render`の戻り値になります。"
 msgstr ""
 
-#: src/usage/rust.md:83
+#: src/usage/rust.md:112
 msgid "\"127.0.0.1:9000\""
 msgstr ""
 
-#: src/usage/rust.md:87
+#: src/usage/rust.md:116
 msgid "`Converter::render`に渡すSinkは、`Error`が`io::Error`である必要があります。"
 msgstr ""
 
-#: src/usage/rust.md:89
+#: src/usage/rust.md:118
 msgid "次のSinkは最初から用意しています。"
 msgstr ""
 
-#: src/usage/rust.md:91
+#: src/usage/rust.md:120
 msgid "Sink"
 msgstr ""
 
-#: src/usage/rust.md:91
+#: src/usage/rust.md:120
 msgid "書き出し先"
 msgstr ""
 
-#: src/usage/rust.md:93
+#: src/usage/rust.md:122
 msgid "`MemorySink`"
 msgstr ""
 
-#: src/usage/rust.md:93
+#: src/usage/rust.md:122
 msgid "メモリ。`finish`でバイト列を返す"
 msgstr ""
 
-#: src/usage/rust.md:94
+#: src/usage/rust.md:123
 msgid "`FileSink`"
 msgstr ""
 
-#: src/usage/rust.md:94
+#: src/usage/rust.md:123
 msgid "ファイル。一時ファイルに書き、成功したときだけ出力パスへrenameする"
 msgstr ""
 
-#: src/usage/rust.md:95
+#: src/usage/rust.md:124
 msgid "`StdoutSink`"
 msgstr ""
 
-#: src/usage/rust.md:95
+#: src/usage/rust.md:124
 msgid "標準出力"
 msgstr ""
 
-#: src/usage/rust.md:96
+#: src/usage/rust.md:125
 msgid "`BufferedSink`"
 msgstr ""
 
-#: src/usage/rust.md:96
+#: src/usage/rust.md:125
 msgid "指定したバイト数ごとにコールバックへ渡す。S3のマルチパートアップロード(最後以外は5MB以上)向け"
 msgstr ""
 
-#: src/usage/rust.md:98
+#: src/usage/rust.md:127
 msgid ""
 "ストリーミングモード(`--streaming`)と組み合わせると、ページを書き出した後にそのメモリを解放しながら読み進めます。 "
 "使える機能の制約は[ストリーミングモード](cli/streaming.md)を参照してください。"
 msgstr ""
 
-#: src/usage/rust.md:101
+#: src/usage/rust.md:130
 msgid "Engine"
 msgstr ""
 
-#: src/usage/rust.md:103
+#: src/usage/rust.md:132
 msgid ""
 "`Engine`はより低レベルなAPIです。 "
 "`EngineOptions`を組み立て、HTMLをチャンクごとに`feed`し、最後に`finish`します。"
 msgstr ""
 
-#: src/usage/rust.md:112
+#: src/usage/rust.md:141
 msgid "\"fonts/NotoSansJP-Regular.ttf\""
 msgstr ""
 
-#: src/usage/rust.md:115
+#: src/usage/rust.md:144
 msgid "b\"<!DOCTYPE html><p>Hello</p>\""
 msgstr ""
 
-#: src/usage/rust.md:119
+#: src/usage/rust.md:148
 msgid ""
 "`EngineOptions`は`#[non_exhaustive]`なので、クレートの外では構造体リテラルで書けません。 "
 "`EngineOptions::default()`で作ってからフィールドを書き換えてください。"
 msgstr ""
 
-#: src/usage/rust.md:122
+#: src/usage/rust.md:151
 msgid ""
 "文字コードの判定、`--header-center`などの簡易オプションから`@page`への変換、ヘッダー/フッターHTMLの読み込みは`Converter`の側で行っています。 "
 "`Engine`は受け取ったバイト列をUTF-8として扱います。"
 msgstr ""
 
-#: src/usage/rust.md:125
+#: src/usage/rust.md:154
 msgid ""
 "ローカルファイルへのアクセスも既定が異なります。 `EngineOptions`の既定は制限なしで、CLIのように基準ディレクトリの外を拒否しません。 "
 "信頼できないHTMLを扱う場合は`local_access`を設定してください。"
 msgstr ""
 
-#: src/usage/rust.md:129
+#: src/usage/rust.md:158
 msgid "特に理由がなければ`Converter`を使ってください。"
 msgstr ""
 
-#: src/usage/rust.md:131 src/usage/rust.md:133
+#: src/usage/rust.md:160 src/usage/rust.md:162
 msgid "feature"
 msgstr ""
 
-#: src/usage/rust.md:135
+#: src/usage/rust.md:164
 msgid "`cli`"
 msgstr ""
 
-#: src/usage/rust.md:135 src/usage/rust.md:136 src/usage/rust.md:137
+#: src/usage/rust.md:164 src/usage/rust.md:165 src/usage/rust.md:166
 msgid "有効"
 msgstr ""
 
-#: src/usage/rust.md:135
+#: src/usage/rust.md:164
 msgid "`sghtmltopdf`コマンドと`Converter`(clap)"
 msgstr ""
 
-#: src/usage/rust.md:136
+#: src/usage/rust.md:165
 msgid "`server`"
 msgstr ""
 
-#: src/usage/rust.md:136
+#: src/usage/rust.md:165
 msgid "`sghtmltopdf server`(tiny_http)"
 msgstr ""
 
-#: src/usage/rust.md:137
+#: src/usage/rust.md:166
 msgid "`svg`"
 msgstr ""
 
-#: src/usage/rust.md:137
+#: src/usage/rust.md:166
 msgid "SVG画像をベクタのまま埋め込む(svg2pdf)"
 msgstr ""
 
-#: src/usage/rust.md:138
+#: src/usage/rust.md:167
 msgid "`svg-text`"
 msgstr ""
 
-#: src/usage/rust.md:138
+#: src/usage/rust.md:167
 msgid "無効"
 msgstr ""
 
-#: src/usage/rust.md:138
+#: src/usage/rust.md:167
 msgid "SVG画像の中の`<text>`"
 msgstr ""
 
-#: src/usage/rust.md:140
+#: src/usage/rust.md:169
 msgid "ライブラリとして使う場合は、HTTPサーバを外すと依存が減ります。"
 msgstr ""
 
-#: src/usage/rust.md:142
+#: src/usage/rust.md:171
 msgid ""
 "```toml\n"
 "[dependencies]\n"
@@ -4060,11 +4250,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/usage/rust.md:147
+#: src/usage/rust.md:176
 msgid "安定性"
 msgstr ""
 
-#: src/usage/rust.md:149
+#: src/usage/rust.md:178
 msgid ""
 "semverの対象は、クレートのルートから使える型だけです。 "
 "`sghtmltopdf::layout`のようなモジュールはドキュメントに出していません。 "
@@ -4154,11 +4344,11 @@ msgstr ""
 #: src/supports/properties.md:260 src/supports/selectors.md:15
 #: src/supports/selectors.md:28 src/supports/selectors.md:48
 #: src/supports/selectors.md:79 src/supports/selectors.md:86
-#: src/supports/selectors.md:130 src/migration/wkhtmltopdf-options.md:29
-#: src/migration/wkhtmltopdf-options.md:67
-#: src/migration/wkhtmltopdf-options.md:76
-#: src/migration/wkhtmltopdf-options.md:121
-#: src/migration/wkhtmltopdf-options.md:142 src/migration/wicked-pdf.md:50
+#: src/supports/selectors.md:130 src/migration/wkhtmltopdf-options.md:31
+#: src/migration/wkhtmltopdf-options.md:69
+#: src/migration/wkhtmltopdf-options.md:78
+#: src/migration/wkhtmltopdf-options.md:123
+#: src/migration/wkhtmltopdf-options.md:144 src/migration/wicked-pdf.md:50
 msgid "備考"
 msgstr ""
 
@@ -7286,7 +7476,7 @@ msgstr ""
 msgid "`@page`が勝つ(CLIは初期値)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:14 src/migration/wkhtmltopdf.md:34
+#: src/migration/wkhtmltopdf.md:14 src/migration/wkhtmltopdf.md:35
 msgid "マージンの既定値"
 msgstr ""
 
@@ -7327,175 +7517,183 @@ msgid "複数HTMLの結合"
 msgstr ""
 
 #: src/migration/wkhtmltopdf.md:17
-msgid "できる"
+msgid "位置引数を並べる。オプションは入力ごとに指定できる"
 msgstr ""
 
 #: src/migration/wkhtmltopdf.md:17
-msgid "できない(入力は1つ)"
+msgid "位置引数を並べる。オプションは全体で共通"
 msgstr ""
 
 #: src/migration/wkhtmltopdf.md:18
+msgid "出力先の指定"
+msgstr ""
+
+#: src/migration/wkhtmltopdf.md:18
+msgid "最後の引数"
+msgstr ""
+
+#: src/migration/wkhtmltopdf.md:18
+msgid "`-o`(入力が1つなら省略できる)"
+msgstr ""
+
+#: src/migration/wkhtmltopdf.md:19
 msgid "ヘッダー/フッターのページ変数"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:18
+#: src/migration/wkhtmltopdf.md:19
 msgid "JavaScriptで差し込み"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:18
+#: src/migration/wkhtmltopdf.md:19
 msgid "プレースホルダ置換(JSは実行しない)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:19
+#: src/migration/wkhtmltopdf.md:20
 msgid "システムフォント"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:19
+#: src/migration/wkhtmltopdf.md:20
 msgid "同じ(`--font`で明示もできる)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:20
+#: src/migration/wkhtmltopdf.md:21
 msgid "非対応オプション"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:20
+#: src/migration/wkhtmltopdf.md:21
 msgid "黙って無視されることがある"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:20
+#: src/migration/wkhtmltopdf.md:21
 msgid "理由を示してexit 1で止まる"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:22
+#: src/migration/wkhtmltopdf.md:23
 msgid "`@page`が勝つ"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:24
+#: src/migration/wkhtmltopdf.md:25
 msgid ""
 "もっとも引っかかりやすい違いです。 CSSに`@page { margin: 0 }`と書いてあると、`--margin-top "
 "20mm`は無視されます。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:28
+#: src/migration/wkhtmltopdf.md:29
 msgid "/* こちらが勝つ */"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:31
+#: src/migration/wkhtmltopdf.md:32
 msgid ""
 "CLIオプションは「CSSに書かれていなかったときの初期値」として働きます。 "
 "CLIで制御したい場合は、HTMLから`@page`の該当プロパティを外してください。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:36
+#: src/migration/wkhtmltopdf.md:37
 msgid ""
 "wkhtmltopdfは四辺10mm、sghtmltopdfは四辺1インチ(96px = 25.4mm)です。 "
 "wkhtmltopdfの`--extended-help`は左右にしか既定値を書いていませんが、実際には上下にも10mmが入ります。 "
 "指定なしで変換すると余白が変わるので、既存の見た目を保つには明示します。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:48
+#: src/migration/wkhtmltopdf.md:49
 msgid "# wkhtmltopdf\n"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:49
+#: src/migration/wkhtmltopdf.md:50
 msgid "# sghtmltopdf\n"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:52
+#: src/migration/wkhtmltopdf.md:53
 msgid ""
 "目次の見た目はwkhtmltopdfの既定TOC XSLの出力に合わせてあります。 "
 "XSLTは非対応なので、変更は`--user-style-sheet`のCSSで行います。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:55
+#: src/migration/wkhtmltopdf.md:56
 msgid "ヘッダー/フッターのページ番号"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:57
+#: src/migration/wkhtmltopdf.md:58
 msgid ""
 "wkhtmltopdfは`--header-html`のURLにクエリ(`?page=1&topage=5`)を付け、ページ側のJavaScriptで差し込む方式でした。 "
 "JSを実行しないので、sghtmltopdfはプレースホルダの文字列置換に置き換えています。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:61
-msgid "\"[page] / [topage]\""
-msgstr ""
-
-#: src/migration/wkhtmltopdf.md:64
+#: src/migration/wkhtmltopdf.md:65
 msgid "HTMLでヘッダーを作る場合も、HTMLのテキストとして`[page]`が置換されます。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:66
+#: src/migration/wkhtmltopdf.md:67
 msgid "非対応のオプションは黙って無視しない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:68
+#: src/migration/wkhtmltopdf.md:69
 msgid "指定すると理由と代替手段を示して`exit 1`で終了します。 移行時に「オプションが効いていないことに気づかない」事故を避けるためです。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:71
+#: src/migration/wkhtmltopdf.md:72
 msgid "主なものは以下です。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:73
+#: src/migration/wkhtmltopdf.md:74
 msgid ""
 "JavaScript関連: "
 "`--enable-javascript`・`--javascript-delay`・`--run-script`・`--window-status`・`--debug-javascript`・`--stop-slow-scripts`(JS実行は設計上の非目標)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:74
+#: src/migration/wkhtmltopdf.md:75
 msgid "PDFアウトライン: `--outline`・`--outline-depth`・`--dump-outline`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:75
+#: src/migration/wkhtmltopdf.md:76
 msgid "XSLT: `--xsl-style-sheet`・`--dump-default-toc-xsl`(目次は内蔵テンプレート + CSSで代替)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:76
+#: src/migration/wkhtmltopdf.md:77
 msgid "画像の再エンコード: `--image-quality`・`--image-dpi`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:77
+#: src/migration/wkhtmltopdf.md:78
 msgid ""
 "ネットワーク: "
 "`--proxy`・`--cookie`・`--custom-header`・`--username`/`--password`・`--ssl-*`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:78
+#: src/migration/wkhtmltopdf.md:79
 msgid ""
 "WebKit固有: `--viewport-size`・`--lowquality`・`--print-media-type`(常に印刷メディア扱い)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:79
+#: src/migration/wkhtmltopdf.md:80
 msgid "PDFフォーム: `--enable-forms`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:81
+#: src/migration/wkhtmltopdf.md:82
 msgid "HTML/CSS側で必要になる調整"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:83
+#: src/migration/wkhtmltopdf.md:84
 msgid "エンジンが別物なので、CSSの対応範囲も違います。 移行時によく当たるのは次の2つです。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:86
+#: src/migration/wkhtmltopdf.md:87
 msgid "`!important`が使えません。付いた宣言は無視されます"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:87
+#: src/migration/wkhtmltopdf.md:88
 msgid ""
 "ビューポート単位(`vw`/`vh`等)と`ex`/`ch`/`lh`が使えません。長さは`px`/`em`/`rem`と絶対単位(`mm`/`cm`/`in`/`pt`/`pc`/`Q`)で書いてください"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:89
+#: src/migration/wkhtmltopdf.md:90
 msgid "詳しくは[セレクタ・値・at-rule](../supports/selectors.md)を参照してください。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:91
+#: src/migration/wkhtmltopdf.md:92
 msgid "移行できたか確かめる"
 msgstr ""
 
-#: src/migration/wkhtmltopdf.md:93
+#: src/migration/wkhtmltopdf.md:94
 msgid ""
 "まずは`--log-level info`(既定)のまま変換し、警告が出ないことを確認します。 非対応オプションはexit "
 "1で止まるので、変換が通った時点でオプションはすべて解釈されています。 あとは出力を目視で比べて、余白・改ページ位置・フォントを確認してください。"
@@ -7517,12 +7715,10 @@ msgid "記号"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:8
-#: src/migration/wkhtmltopdf-options.md:34
 #: src/migration/wkhtmltopdf-options.md:36
-#: src/migration/wkhtmltopdf-options.md:37
-#: src/migration/wkhtmltopdf-options.md:41
+#: src/migration/wkhtmltopdf-options.md:38
+#: src/migration/wkhtmltopdf-options.md:39
 #: src/migration/wkhtmltopdf-options.md:43
-#: src/migration/wkhtmltopdf-options.md:44
 #: src/migration/wkhtmltopdf-options.md:45
 #: src/migration/wkhtmltopdf-options.md:46
 #: src/migration/wkhtmltopdf-options.md:47
@@ -7531,27 +7727,27 @@ msgstr ""
 #: src/migration/wkhtmltopdf-options.md:50
 #: src/migration/wkhtmltopdf-options.md:51
 #: src/migration/wkhtmltopdf-options.md:52
+#: src/migration/wkhtmltopdf-options.md:53
 #: src/migration/wkhtmltopdf-options.md:54
 #: src/migration/wkhtmltopdf-options.md:56
-#: src/migration/wkhtmltopdf-options.md:78
-#: src/migration/wkhtmltopdf-options.md:79
-#: src/migration/wkhtmltopdf-options.md:86
-#: src/migration/wkhtmltopdf-options.md:87
+#: src/migration/wkhtmltopdf-options.md:58
+#: src/migration/wkhtmltopdf-options.md:80
+#: src/migration/wkhtmltopdf-options.md:81
 #: src/migration/wkhtmltopdf-options.md:88
+#: src/migration/wkhtmltopdf-options.md:89
 #: src/migration/wkhtmltopdf-options.md:90
-#: src/migration/wkhtmltopdf-options.md:91
-#: src/migration/wkhtmltopdf-options.md:94
-#: src/migration/wkhtmltopdf-options.md:95
+#: src/migration/wkhtmltopdf-options.md:92
+#: src/migration/wkhtmltopdf-options.md:93
 #: src/migration/wkhtmltopdf-options.md:96
 #: src/migration/wkhtmltopdf-options.md:97
 #: src/migration/wkhtmltopdf-options.md:98
+#: src/migration/wkhtmltopdf-options.md:99
 #: src/migration/wkhtmltopdf-options.md:100
-#: src/migration/wkhtmltopdf-options.md:107
-#: src/migration/wkhtmltopdf-options.md:110
-#: src/migration/wkhtmltopdf-options.md:111
-#: src/migration/wkhtmltopdf-options.md:114
-#: src/migration/wkhtmltopdf-options.md:123
-#: src/migration/wkhtmltopdf-options.md:124
+#: src/migration/wkhtmltopdf-options.md:102
+#: src/migration/wkhtmltopdf-options.md:109
+#: src/migration/wkhtmltopdf-options.md:112
+#: src/migration/wkhtmltopdf-options.md:113
+#: src/migration/wkhtmltopdf-options.md:116
 #: src/migration/wkhtmltopdf-options.md:125
 #: src/migration/wkhtmltopdf-options.md:126
 #: src/migration/wkhtmltopdf-options.md:127
@@ -7559,11 +7755,13 @@ msgstr ""
 #: src/migration/wkhtmltopdf-options.md:129
 #: src/migration/wkhtmltopdf-options.md:130
 #: src/migration/wkhtmltopdf-options.md:131
-#: src/migration/wkhtmltopdf-options.md:144
-#: src/migration/wkhtmltopdf-options.md:145
+#: src/migration/wkhtmltopdf-options.md:132
+#: src/migration/wkhtmltopdf-options.md:133
 #: src/migration/wkhtmltopdf-options.md:146
 #: src/migration/wkhtmltopdf-options.md:147
 #: src/migration/wkhtmltopdf-options.md:148
+#: src/migration/wkhtmltopdf-options.md:149
+#: src/migration/wkhtmltopdf-options.md:150
 msgid "✅ 対応"
 msgstr ""
 
@@ -7572,41 +7770,41 @@ msgid "wkhtmltopdfと同じ名前・同じ意味で使える"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:9
-#: src/migration/wkhtmltopdf-options.md:31
-#: src/migration/wkhtmltopdf-options.md:32
 #: src/migration/wkhtmltopdf-options.md:33
+#: src/migration/wkhtmltopdf-options.md:34
 #: src/migration/wkhtmltopdf-options.md:35
-#: src/migration/wkhtmltopdf-options.md:38
-#: src/migration/wkhtmltopdf-options.md:39
+#: src/migration/wkhtmltopdf-options.md:37
 #: src/migration/wkhtmltopdf-options.md:40
+#: src/migration/wkhtmltopdf-options.md:41
 #: src/migration/wkhtmltopdf-options.md:42
-#: src/migration/wkhtmltopdf-options.md:53
+#: src/migration/wkhtmltopdf-options.md:44
 #: src/migration/wkhtmltopdf-options.md:55
-#: src/migration/wkhtmltopdf-options.md:69
-#: src/migration/wkhtmltopdf-options.md:70
+#: src/migration/wkhtmltopdf-options.md:57
 #: src/migration/wkhtmltopdf-options.md:71
 #: src/migration/wkhtmltopdf-options.md:72
-#: src/migration/wkhtmltopdf-options.md:80
-#: src/migration/wkhtmltopdf-options.md:81
+#: src/migration/wkhtmltopdf-options.md:73
+#: src/migration/wkhtmltopdf-options.md:74
 #: src/migration/wkhtmltopdf-options.md:82
 #: src/migration/wkhtmltopdf-options.md:83
 #: src/migration/wkhtmltopdf-options.md:84
 #: src/migration/wkhtmltopdf-options.md:85
-#: src/migration/wkhtmltopdf-options.md:89
-#: src/migration/wkhtmltopdf-options.md:92
-#: src/migration/wkhtmltopdf-options.md:93
-#: src/migration/wkhtmltopdf-options.md:99
+#: src/migration/wkhtmltopdf-options.md:86
+#: src/migration/wkhtmltopdf-options.md:87
+#: src/migration/wkhtmltopdf-options.md:91
+#: src/migration/wkhtmltopdf-options.md:94
+#: src/migration/wkhtmltopdf-options.md:95
 #: src/migration/wkhtmltopdf-options.md:101
-#: src/migration/wkhtmltopdf-options.md:102
 #: src/migration/wkhtmltopdf-options.md:103
 #: src/migration/wkhtmltopdf-options.md:104
 #: src/migration/wkhtmltopdf-options.md:105
 #: src/migration/wkhtmltopdf-options.md:106
+#: src/migration/wkhtmltopdf-options.md:107
 #: src/migration/wkhtmltopdf-options.md:108
-#: src/migration/wkhtmltopdf-options.md:109
-#: src/migration/wkhtmltopdf-options.md:112
-#: src/migration/wkhtmltopdf-options.md:113
-#: src/migration/wkhtmltopdf-options.md:149
+#: src/migration/wkhtmltopdf-options.md:110
+#: src/migration/wkhtmltopdf-options.md:111
+#: src/migration/wkhtmltopdf-options.md:114
+#: src/migration/wkhtmltopdf-options.md:115
+#: src/migration/wkhtmltopdf-options.md:151
 msgid "❌ 非対応"
 msgstr ""
 
@@ -7628,677 +7826,678 @@ msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:22
 msgid ""
-"sghtmltopdfは入力を1つのHTMLに限定し、表紙・目次は`--cover <path>`・`--toc`オプションで指定します。 "
-"複数HTMLの結合(wkhtmltopdfが位置引数を並べてできること)には対応していません。"
+"sghtmltopdfの位置引数はすべて入力HTMLで、並べた順に1つのPDFへまとめます。 表紙・目次は`--cover "
+"<path>`・`--toc`、出力先は`-o`で指定します。"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:25
 msgid ""
-"そのため、位置引数由来の`--exclude-from-outline`/`--include-in-outline`(入力ページ単位で目次から除外する)も対象外です。"
-msgstr ""
-
-#: src/migration/wkhtmltopdf-options.md:27
-msgid "Global Options"
+"オプションは全体に1組だけで、入力ごとに変えることはできません(wkhtmltopdfは入力ごとに指定できます)。 "
+"用紙やマージンを入力ごとに変えるには、そのHTMLの`@page`に書いてください。 "
+"`--exclude-from-outline`/`--include-in-outline`(入力ページ単位で目次から除外する)も対象外です。"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:29
-#: src/migration/wkhtmltopdf-options.md:67
-#: src/migration/wkhtmltopdf-options.md:76
-#: src/migration/wkhtmltopdf-options.md:121
-#: src/migration/wkhtmltopdf-options.md:142
+msgid "Global Options"
+msgstr ""
+
+#: src/migration/wkhtmltopdf-options.md:31
+#: src/migration/wkhtmltopdf-options.md:69
+#: src/migration/wkhtmltopdf-options.md:78
+#: src/migration/wkhtmltopdf-options.md:123
+#: src/migration/wkhtmltopdf-options.md:144
 msgid "方針"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:31
+#: src/migration/wkhtmltopdf-options.md:33
 msgid "`--collate` / `--no-collate`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:31
+#: src/migration/wkhtmltopdf-options.md:33
 msgid "印刷時の丁合。PDF生成に意味を持たない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:32
+#: src/migration/wkhtmltopdf-options.md:34
 msgid "`--cookie-jar <path>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:32
-#: src/migration/wkhtmltopdf-options.md:83
+#: src/migration/wkhtmltopdf-options.md:34
+#: src/migration/wkhtmltopdf-options.md:85
 msgid "認証付きフェッチはスコープ外"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:33
+#: src/migration/wkhtmltopdf-options.md:35
 msgid "`--copies <number>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:33
+#: src/migration/wkhtmltopdf-options.md:35
 msgid "同上（印刷用）"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:34
+#: src/migration/wkhtmltopdf-options.md:36
 msgid "`-d, --dpi <dpi>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:34
+#: src/migration/wkhtmltopdf-options.md:36
 msgid "既定96。レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:35
+#: src/migration/wkhtmltopdf-options.md:37
 msgid "`-H, --extended-help`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:35
+#: src/migration/wkhtmltopdf-options.md:37
 msgid "`--help`に一本化する"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:36
+#: src/migration/wkhtmltopdf-options.md:38
 msgid "`-g, --grayscale`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:37
+#: src/migration/wkhtmltopdf-options.md:39
 msgid "`-h, --help`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:37
+#: src/migration/wkhtmltopdf-options.md:39
 msgid "clapが生成"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:38
+#: src/migration/wkhtmltopdf-options.md:40
 msgid "`--htmldoc` / `--manpage` / `--readme` / `--license`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:38
+#: src/migration/wkhtmltopdf-options.md:40
 msgid "ドキュメントは`docs/`とREADMEで提供する"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:39
+#: src/migration/wkhtmltopdf-options.md:41
 msgid "`--image-dpi <integer>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:39
+#: src/migration/wkhtmltopdf-options.md:41
 msgid "画像のリサンプリングを行わないため"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:40
+#: src/migration/wkhtmltopdf-options.md:42
 msgid "`--image-quality <integer>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:40
+#: src/migration/wkhtmltopdf-options.md:42
 msgid "JPEGデコーダ/エンコーダを持たず、そのまま埋め込むため"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:41
+#: src/migration/wkhtmltopdf-options.md:43
 msgid "`--log-level <level>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:41
+#: src/migration/wkhtmltopdf-options.md:43
 msgid "`none`/`error`/`warn`/`info`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:42
+#: src/migration/wkhtmltopdf-options.md:44
 msgid "`-l, --lowquality`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:42
+#: src/migration/wkhtmltopdf-options.md:44
 msgid "WebKitのラスタライズ品質設定に相当するものが無い"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:43
+#: src/migration/wkhtmltopdf-options.md:45
 msgid "`-B, --margin-bottom <unitreal>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:44
+#: src/migration/wkhtmltopdf-options.md:46
 msgid "`-L, --margin-left <unitreal>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:44
-#: src/migration/wkhtmltopdf-options.md:45
+#: src/migration/wkhtmltopdf-options.md:46
+#: src/migration/wkhtmltopdf-options.md:47
 msgid "既定値が違う(下記)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:45
+#: src/migration/wkhtmltopdf-options.md:47
 msgid "`-R, --margin-right <unitreal>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:46
+#: src/migration/wkhtmltopdf-options.md:48
 msgid "`-T, --margin-top <unitreal>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:47
+#: src/migration/wkhtmltopdf-options.md:49
 msgid "`-O, --orientation <orientation>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:47
+#: src/migration/wkhtmltopdf-options.md:49
 msgid "`Portrait`/`Landscape`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:48
+#: src/migration/wkhtmltopdf-options.md:50
 msgid "`--page-height <unitreal>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:49
+#: src/migration/wkhtmltopdf-options.md:51
 msgid "`-s, --page-size <Size>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:49
+#: src/migration/wkhtmltopdf-options.md:51
 msgid "A4/A3/A5/Letter/Legal"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:50
+#: src/migration/wkhtmltopdf-options.md:52
 msgid "`--page-width <unitreal>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:51
+#: src/migration/wkhtmltopdf-options.md:53
 msgid "現状は常時Flate圧縮"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:52
+#: src/migration/wkhtmltopdf-options.md:54
 msgid "`-q, --quiet`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:52
+#: src/migration/wkhtmltopdf-options.md:54
 msgid "`--log-level none`と同義"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:53
+#: src/migration/wkhtmltopdf-options.md:55
 msgid "`--read-args-from-stdin`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:53
+#: src/migration/wkhtmltopdf-options.md:55
 msgid "stdinはHTML入力に使うため衝突する"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:54
+#: src/migration/wkhtmltopdf-options.md:56
 msgid "`--title <text>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:54
+#: src/migration/wkhtmltopdf-options.md:56
 msgid "PDF Info辞書。未指定時は`<title>`を採用"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:55
+#: src/migration/wkhtmltopdf-options.md:57
 msgid "`--use-xserver`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:55
+#: src/migration/wkhtmltopdf-options.md:57
 msgid "Xサーバに依存しない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:56
+#: src/migration/wkhtmltopdf-options.md:58
 msgid "`-V, --version`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:58
+#: src/migration/wkhtmltopdf-options.md:60
 msgid ""
 "マージンの既定値: "
 "wkhtmltopdfは四辺10mm(`--extended-help`には左右の既定値しか載っていないが、実際は上下も10mm)だが、sghtmltopdfの現在の既定は四辺96px(＝1in＝25.4mm)。 "
 "既存の出力を変えないため既定値は変更しない。 移行時は`--margin-*`を明示すること。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:62
+#: src/migration/wkhtmltopdf-options.md:64
 msgid "Outline Options"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:64
+#: src/migration/wkhtmltopdf-options.md:66
 msgid "PDFのアウトライン(ブックマーク)自体が非対応のため、このセクションはすべて非対応です。 文書内の目次は`--toc`で作れます。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:69
+#: src/migration/wkhtmltopdf-options.md:71
 msgid "`--outline` / `--no-outline`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:69
+#: src/migration/wkhtmltopdf-options.md:71
 msgid "PDFブックマーク未実装"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:70
+#: src/migration/wkhtmltopdf-options.md:72
 msgid "`--outline-depth <level>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:70
-#: src/migration/wkhtmltopdf-options.md:71
-#: src/migration/wkhtmltopdf-options.md:84
-#: src/migration/wkhtmltopdf-options.md:93
-#: src/migration/wkhtmltopdf-options.md:124
+#: src/migration/wkhtmltopdf-options.md:72
+#: src/migration/wkhtmltopdf-options.md:73
+#: src/migration/wkhtmltopdf-options.md:86
+#: src/migration/wkhtmltopdf-options.md:95
+#: src/migration/wkhtmltopdf-options.md:126
 msgid "同上"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:71
+#: src/migration/wkhtmltopdf-options.md:73
 msgid "`--dump-outline <file>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:72
+#: src/migration/wkhtmltopdf-options.md:74
 msgid "`--dump-default-toc-xsl`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:72
+#: src/migration/wkhtmltopdf-options.md:74
 msgid "XSLTを使わない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:74
+#: src/migration/wkhtmltopdf-options.md:76
 msgid "Page Options"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:78
+#: src/migration/wkhtmltopdf-options.md:80
 msgid "`--allow <path>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:78
+#: src/migration/wkhtmltopdf-options.md:80
 msgid ""
 "ローカル読み込みを許可するディレクトリ。sghtmltopdfでの綴りは`--allow-path`で、`--allow`は別名として受ける。サーバモードでは特に重要"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:79
+#: src/migration/wkhtmltopdf-options.md:81
 msgid "`--background` / `--no-background`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:80
+#: src/migration/wkhtmltopdf-options.md:82
 msgid "`--bypass-proxy-for <value>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:80
-#: src/migration/wkhtmltopdf-options.md:105
+#: src/migration/wkhtmltopdf-options.md:82
+#: src/migration/wkhtmltopdf-options.md:107
 msgid "プロキシ非対応"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:81
+#: src/migration/wkhtmltopdf-options.md:83
 msgid "`--cache-dir <path>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:81
+#: src/migration/wkhtmltopdf-options.md:83
 msgid "フェッチキャッシュは持たない(必要になれば別途)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:82
+#: src/migration/wkhtmltopdf-options.md:84
 msgid ""
 "`--checkbox-checked-svg` / `--checkbox-svg` / `--radiobutton-checked-svg` / "
 "`--radiobutton-svg`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:82
+#: src/migration/wkhtmltopdf-options.md:84
 msgid "SVG自体は描画できるが、フォーム要素の見た目の差し替えには対応しない(内蔵の描画で再現する)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:83
+#: src/migration/wkhtmltopdf-options.md:85
 msgid "`--cookie <name> <value>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:84
+#: src/migration/wkhtmltopdf-options.md:86
 msgid "`--custom-header <name> <value>` / `--custom-header-propagation`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:85
+#: src/migration/wkhtmltopdf-options.md:87
 msgid "`--debug-javascript` / `--no-debug-javascript`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:85
-#: src/migration/wkhtmltopdf-options.md:106
-#: src/migration/wkhtmltopdf-options.md:109
-#: src/migration/wkhtmltopdf-options.md:113
+#: src/migration/wkhtmltopdf-options.md:87
+#: src/migration/wkhtmltopdf-options.md:108
+#: src/migration/wkhtmltopdf-options.md:111
+#: src/migration/wkhtmltopdf-options.md:115
 msgid "JS非対応"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:86
+#: src/migration/wkhtmltopdf-options.md:88
 msgid "ページ名+番号の既定ヘッダ。簡易オプションのショートカット"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:87
+#: src/migration/wkhtmltopdf-options.md:89
 msgid "`--encoding <encoding>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:87
+#: src/migration/wkhtmltopdf-options.md:89
 msgid "判定順は BOM > `--encoding` > `<meta charset>` > UTF-8"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:88
+#: src/migration/wkhtmltopdf-options.md:90
 msgid "`--disable-external-links` / `--enable-external-links`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:88
+#: src/migration/wkhtmltopdf-options.md:90
 msgid "リンク注釈"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:89
+#: src/migration/wkhtmltopdf-options.md:91
 msgid "`--disable-forms` / `--enable-forms`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:89
+#: src/migration/wkhtmltopdf-options.md:91
 msgid "入力可能なPDFフォーム(AcroForm)は作らない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:90
+#: src/migration/wkhtmltopdf-options.md:92
 msgid "`--images` / `--no-images`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:91
+#: src/migration/wkhtmltopdf-options.md:93
 msgid "`--disable-internal-links` / `--enable-internal-links`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:92
+#: src/migration/wkhtmltopdf-options.md:94
 msgid "`-n, --disable-javascript` / `--enable-javascript`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:92
+#: src/migration/wkhtmltopdf-options.md:94
 msgid "JS実行は設計上の非目標"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:93
+#: src/migration/wkhtmltopdf-options.md:95
 msgid "`--javascript-delay <msec>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:94
+#: src/migration/wkhtmltopdf-options.md:96
 msgid "`--keep-relative-links` / `--resolve-relative-links`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:94
+#: src/migration/wkhtmltopdf-options.md:96
 msgid "リンク注釈のURL解決。`<base href>`と併せて実装"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:95
+#: src/migration/wkhtmltopdf-options.md:97
 msgid "`--load-error-handling <handler>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:95
-msgid "`abort`/`ignore`。`skip`は入力が1つなので無し"
-msgstr ""
-
-#: src/migration/wkhtmltopdf-options.md:96
-msgid "`--load-media-error-handling <handler>`"
-msgstr ""
-
-#: src/migration/wkhtmltopdf-options.md:96
-msgid "画像・フォント・CSSの取得失敗"
-msgstr ""
-
 #: src/migration/wkhtmltopdf-options.md:97
-msgid "`--disable-local-file-access` / `--enable-local-file-access`"
-msgstr ""
-
-#: src/migration/wkhtmltopdf-options.md:97
-msgid "既存`--allow-remote-assets`と整理"
+msgid "`abort`/`ignore`。`skip`は無し(入力が1つでも読めなければ全体が失敗する)"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:98
+msgid "`--load-media-error-handling <handler>`"
+msgstr ""
+
+#: src/migration/wkhtmltopdf-options.md:98
+msgid "画像・フォント・CSSの取得失敗"
+msgstr ""
+
+#: src/migration/wkhtmltopdf-options.md:99
+msgid "`--disable-local-file-access` / `--enable-local-file-access`"
+msgstr ""
+
+#: src/migration/wkhtmltopdf-options.md:99
+msgid "既存`--allow-remote-assets`と整理"
+msgstr ""
+
+#: src/migration/wkhtmltopdf-options.md:100
 msgid "`--minimum-font-size <int>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:99
+#: src/migration/wkhtmltopdf-options.md:101
 msgid "`--exclude-from-outline` / `--include-in-outline`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:99
-msgid "入力が1つなので意味を持たない"
+#: src/migration/wkhtmltopdf-options.md:101
+msgid "入力ごとのオプションは無い"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:100
+#: src/migration/wkhtmltopdf-options.md:102
 msgid "`--page-offset <offset>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:100
+#: src/migration/wkhtmltopdf-options.md:102
 msgid "ページ番号の起点"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:101
+#: src/migration/wkhtmltopdf-options.md:103
 msgid "`--password` / `--username`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:101
+#: src/migration/wkhtmltopdf-options.md:103
 msgid "HTTP認証はスコープ外"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:102
+#: src/migration/wkhtmltopdf-options.md:104
 msgid "`--disable-plugins` / `--enable-plugins`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:102
+#: src/migration/wkhtmltopdf-options.md:104
 msgid "プラグイン機構が無い"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:103
+#: src/migration/wkhtmltopdf-options.md:105
 msgid "`--post <name> <value>` / `--post-file <name> <path>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:103
+#: src/migration/wkhtmltopdf-options.md:105
 msgid "URL入力時のPOSTはスコープ外"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:104
+#: src/migration/wkhtmltopdf-options.md:106
 msgid "`--print-media-type` / `--no-print-media-type`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:104
+#: src/migration/wkhtmltopdf-options.md:106
 msgid "常に印刷メディア扱い"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:105
+#: src/migration/wkhtmltopdf-options.md:107
 msgid "`-p, --proxy <proxy>` / `--proxy-hostname-lookup`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:106
+#: src/migration/wkhtmltopdf-options.md:108
 msgid "`--run-script <js>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:107
+#: src/migration/wkhtmltopdf-options.md:109
 msgid "`--disable-smart-shrinking` / `--enable-smart-shrinking`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:107
+#: src/migration/wkhtmltopdf-options.md:109
 msgid ""
 "既定では縮小しない。`--enable-smart-shrinking`でwkhtmltopdfと同じく縮小する(ページ幅を1.25〜2倍に広げて組む)。両方指定すると、後に指定したほうが有効。表紙・目次・`--header-html`・`--footer-html`もそれぞれ別々に縮小する(wkhtmltopdfと同じ)。`@page`のmargin "
 "box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は縮小しない。`--streaming`とは併用できない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:108
+#: src/migration/wkhtmltopdf-options.md:110
 msgid "`--ssl-crt-path` / `--ssl-key-password` / `--ssl-key-path`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:108
+#: src/migration/wkhtmltopdf-options.md:110
 msgid "クライアント証明書はスコープ外"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:109
+#: src/migration/wkhtmltopdf-options.md:111
 msgid "`--stop-slow-scripts` / `--no-stop-slow-scripts`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:110
+#: src/migration/wkhtmltopdf-options.md:112
 msgid "`--disable-toc-back-links` / `--enable-toc-back-links`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:110
+#: src/migration/wkhtmltopdf-options.md:112
 msgid "見出し→目次への逆リンク"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:111
+#: src/migration/wkhtmltopdf-options.md:113
 msgid "`--user-style-sheet <path>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:111
+#: src/migration/wkhtmltopdf-options.md:113
 msgid "ユーザーオリジンのCSS"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:112
+#: src/migration/wkhtmltopdf-options.md:114
 msgid "`--viewport-size <size>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:112
+#: src/migration/wkhtmltopdf-options.md:114
 msgid "ビューポート概念が無い"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:113
+#: src/migration/wkhtmltopdf-options.md:115
 msgid "`--window-status <status>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:114
+#: src/migration/wkhtmltopdf-options.md:116
 msgid "`--zoom <float>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:116
+#: src/migration/wkhtmltopdf-options.md:118
 msgid "Headers And Footer Options"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:118
+#: src/migration/wkhtmltopdf-options.md:120
 msgid ""
 "このセクションはすべて対応しています。 "
 "JSを実行しないため、wkhtmltopdfが`--header-html`のURLにクエリ(`?page=1&topage=5`)を付けてJSで差し込んでいたページ変数は、プレースホルダの文字列置換で実現します。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:123
+#: src/migration/wkhtmltopdf-options.md:125
 msgid "`--header-left` / `--header-center` / `--header-right`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:123
+#: src/migration/wkhtmltopdf-options.md:125
 msgid "`@page`のmargin boxへマップ"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:124
+#: src/migration/wkhtmltopdf-options.md:126
 msgid "`--footer-left` / `--footer-center` / `--footer-right`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:125
+#: src/migration/wkhtmltopdf-options.md:127
 msgid "`--header-html <url>` / `--footer-html <url>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:125
+#: src/migration/wkhtmltopdf-options.md:127
 msgid "別のHTMLをレンダリングして余白へ合成する"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:126
+#: src/migration/wkhtmltopdf-options.md:128
 msgid "`--header-line` / `--no-header-line`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:127
+#: src/migration/wkhtmltopdf-options.md:129
 msgid "`--footer-line` / `--no-footer-line`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:128
+#: src/migration/wkhtmltopdf-options.md:130
 msgid "`--header-spacing <real>` / `--footer-spacing <real>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:128
+#: src/migration/wkhtmltopdf-options.md:130
 msgid "mm"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:130
+#: src/migration/wkhtmltopdf-options.md:132
 msgid "`--footer-font-name` / `--footer-font-size`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:131
+#: src/migration/wkhtmltopdf-options.md:133
 msgid "`--replace <name> <value>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:131
+#: src/migration/wkhtmltopdf-options.md:133
 msgid "ヘッダ/フッタ内の`[name]`を置換。sghtmltopdfのプレースホルダ方式と直接対応する"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:133
+#: src/migration/wkhtmltopdf-options.md:135
 msgid ""
-"wkhtmltopdfの組み込みプレースホルダのうち、使えるのは`[page]`・`[frompage]`・`[topage]`・`[date]`・`[time]`・`[title]`/`[doctitle]`です。 "
-"`[section]`/`[subsection]`(直近の見出し)と`[webpage]`/`[sitepage]`/`[sitepages]`(複数入力向け)は非対応です。 "
-"`--replace`で任意の名前を定義できます。"
-msgstr ""
-
-#: src/migration/wkhtmltopdf-options.md:137
-msgid "TOC Options"
+"wkhtmltopdfの組み込みプレースホルダのうち、使えるのは`[page]`・`[frompage]`・`[topage]`・`[date]`・`[time]`・`[title]`・`[doctitle]`・`[webpage]`・`[sitepage]`・`[sitepages]`です。 "
+"`[section]`/`[subsection]`(直近の見出し)は非対応です。 `--replace`で任意の名前を定義できます。"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:139
+msgid "TOC Options"
+msgstr ""
+
+#: src/migration/wkhtmltopdf-options.md:141
 msgid ""
 "生成される目次のHTML構造と既定スタイルは、wkhtmltopdfの既定TOC XSLの出力に合わせてあります。 "
 "階層は入れ子の`<ul>`、各項目は`<li><div><a>見出し</a><span>ページ番号</span></div></li>`です。"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:144
+#: src/migration/wkhtmltopdf-options.md:146
 msgid "`--toc-header-text <text>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:144
+#: src/migration/wkhtmltopdf-options.md:146
 msgid "既定\"Table of Contents\"。`<h1>`のテキスト"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:145
+#: src/migration/wkhtmltopdf-options.md:147
 msgid "`--toc-level-indentation <width>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:145
+#: src/migration/wkhtmltopdf-options.md:147
 msgid "既定1em。`ul { padding-left }`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:146
+#: src/migration/wkhtmltopdf-options.md:148
 msgid "`--toc-text-size-shrink <real>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:146
+#: src/migration/wkhtmltopdf-options.md:148
 msgid "既定0.8。`ul ul { font-size: 80% }`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:147
+#: src/migration/wkhtmltopdf-options.md:149
 msgid "`div`の`border-bottom: dashed`を出さない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:148
+#: src/migration/wkhtmltopdf-options.md:150
 msgid "目次→見出しのリンク(`<a href>`)を出さない"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:149
+#: src/migration/wkhtmltopdf-options.md:151
 msgid "`--xsl-style-sheet <file>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:149
+#: src/migration/wkhtmltopdf-options.md:151
 msgid "XSLT非対応。見た目の変更は`--user-style-sheet`で行う"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:151
+#: src/migration/wkhtmltopdf-options.md:153
 msgid "sghtmltopdf独自のオプション(wkhtmltopdfに無い)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:155
+#: src/migration/wkhtmltopdf-options.md:157
 msgid "`--font <path>` / `--font-index <N>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:155
+#: src/migration/wkhtmltopdf-options.md:157
 msgid "フォントの明示指定(複数可、任意)。省略時はシステムフォントを使う"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:156
+#: src/migration/wkhtmltopdf-options.md:158
 msgid "`--gothic-font` / `--mono-font` / `--serif-font`(+`-index`)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:156
+#: src/migration/wkhtmltopdf-options.md:158
 msgid "汎用family名(`sans-serif`/`monospace`/`serif`)の実体指定"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:157
+#: src/migration/wkhtmltopdf-options.md:159
 msgid "http(s)絶対URLのフェッチ許可"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:158
+#: src/migration/wkhtmltopdf-options.md:160
 msgid "[ストリーミングモード](../usage/cli/streaming.md)で処理する"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:159
+#: src/migration/wkhtmltopdf-options.md:161
 msgid "`--base-url <url\\|dir>`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:159
+#: src/migration/wkhtmltopdf-options.md:161
 msgid "stdin入力時などの相対解決の基準"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:160
+#: src/migration/wkhtmltopdf-options.md:162
 msgid "`--author` / `--subject` / `--keywords` / `--creator` / `--creation-date`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:160
+#: src/migration/wkhtmltopdf-options.md:162
 msgid "PDF Info辞書(wkhtmltopdfは`--title`のみ)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:161
+#: src/migration/wkhtmltopdf-options.md:163
 msgid "`--cover <path>` / `--toc`"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:161
+#: src/migration/wkhtmltopdf-options.md:163
 msgid "表紙・目次(wkhtmltopdfは位置引数)"
 msgstr ""
 
-#: src/migration/wkhtmltopdf-options.md:162
+#: src/migration/wkhtmltopdf-options.md:164
 msgid "`server` サブコマンド"
 msgstr ""
 
@@ -8804,156 +9003,156 @@ msgid "グラフを載せたい場合は、サーバ側で画像(PNG)を生成�
 msgstr ""
 
 #: src/appendix/limitations.md:17
-msgid "入力は1つのHTML"
+msgid "複数のHTMLをまとめる"
 msgstr ""
 
 #: src/appendix/limitations.md:19
 msgid ""
-"複数のHTMLファイルを並べて1つのPDFへ結合することはできません(wkhtmltopdfの位置引数に相当する機能がありません)。 "
-"表紙は`--cover`、目次は`--toc`で個別に指定します。"
+"[複数のHTMLを1つのPDFへまとめられます](../usage/cli/reference.md#複数の入力)が、CLIとRustの`Converter`だけの機能です。 "
+"HTTPサーバとgemの入力は1つのHTMLです。 オプションを入力ごとに変えることもできません。"
 msgstr ""
 
-#: src/appendix/limitations.md:22
+#: src/appendix/limitations.md:23
 msgid "既存のPDF同士の結合・分割・ページ抽出も対象外です。"
 msgstr ""
 
-#: src/appendix/limitations.md:24
+#: src/appendix/limitations.md:25
 msgid "PDFの機能"
 msgstr ""
 
-#: src/appendix/limitations.md:26
+#: src/appendix/limitations.md:27
 msgid "機能"
 msgstr ""
 
-#: src/appendix/limitations.md:28
+#: src/appendix/limitations.md:29
 msgid "アウトライン(しおり・ブックマーク)"
 msgstr ""
 
-#: src/appendix/limitations.md:28
+#: src/appendix/limitations.md:29
 msgid "非対応。文書内の目次は`--toc`で作れます"
 msgstr ""
 
-#: src/appendix/limitations.md:29
+#: src/appendix/limitations.md:30
 msgid "入力可能なフォーム(AcroForm)"
 msgstr ""
 
-#: src/appendix/limitations.md:29
+#: src/appendix/limitations.md:30
 msgid "非対応。`<input>`等は見た目だけ描画します"
 msgstr ""
 
-#: src/appendix/limitations.md:30
+#: src/appendix/limitations.md:31
 msgid "暗号化・パスワード・電子署名"
 msgstr ""
 
-#: src/appendix/limitations.md:30 src/appendix/limitations.md:31
-#: src/appendix/limitations.md:32
+#: src/appendix/limitations.md:31 src/appendix/limitations.md:32
+#: src/appendix/limitations.md:33
 msgid "非対応"
 msgstr ""
 
-#: src/appendix/limitations.md:31
+#: src/appendix/limitations.md:32
 msgid "PDF/A・PDF/X などの規格準拠"
 msgstr ""
 
-#: src/appendix/limitations.md:32
+#: src/appendix/limitations.md:33
 msgid "タグ付きPDF(アクセシビリティ)"
 msgstr ""
 
-#: src/appendix/limitations.md:33
+#: src/appendix/limitations.md:34
 msgid "添付ファイル・注釈(リンク以外)"
 msgstr ""
 
-#: src/appendix/limitations.md:33
+#: src/appendix/limitations.md:34
 msgid "非対応。リンク注釈のみ対応"
 msgstr ""
 
-#: src/appendix/limitations.md:35
+#: src/appendix/limitations.md:36
 msgid "リンク(`<a href>`)は、外部URL・文書内の`#id`ともPDFの注釈になります。"
 msgstr ""
 
-#: src/appendix/limitations.md:37
+#: src/appendix/limitations.md:38
 msgid "画像・フォントの形式"
 msgstr ""
 
-#: src/appendix/limitations.md:39
+#: src/appendix/limitations.md:40
 msgid "画像はPNG / JPEG / WebP / SVGのみ。GIFは非対応です"
 msgstr ""
 
-#: src/appendix/limitations.md:40
+#: src/appendix/limitations.md:41
 msgid ""
 "SVGは`<img>`・`background-image`からの参照(ファイル・`data:` "
 "URIどちらも可)と、HTMLに直接書いたインラインの`<svg>`要素で描画できます。インラインSVGからページ内の別の`<svg>`を`<use "
 "href=\"#id\">`で参照する形と、ページのCSSからSVGの`fill`・`stroke`を指定する形は未対応です([画像](../supports/images.md#インラインsvg)を参照)"
 msgstr ""
 
-#: src/appendix/limitations.md:41
+#: src/appendix/limitations.md:42
 msgid ""
 "SVG内の`<text>`は`svg-text` "
 "featureを有効にした場合だけ描画します(使えるフォントは文書と同じもので、SVGのためにシステムフォントを探し直すことはしません)。`<filter>`と`<image>`は非対応です([画像](../supports/images.md#svg)を参照)"
 msgstr ""
 
-#: src/appendix/limitations.md:42
+#: src/appendix/limitations.md:43
 msgid "フォントはTTF / OTFのみ。WOFF / WOFF2は非対応です"
 msgstr ""
 
-#: src/appendix/limitations.md:43
+#: src/appendix/limitations.md:44
 msgid ""
 "カラーフォントは埋め込みビットマップ(`CBDT`/`CBLC`・`sbix`)と`COLR`/`CPAL` "
 "v0のみ。COLRv1(グラデーション)とOpenType "
 "SVGは非対応です。絵文字は[フォント](../supports/fonts.md#絵文字)を参照してください"
 msgstr ""
 
-#: src/appendix/limitations.md:44
+#: src/appendix/limitations.md:45
 msgid "`--grayscale`を指定しても、JPEGとCMYK画像・SVGはカラーのまま残ります"
 msgstr ""
 
-#: src/appendix/limitations.md:46
+#: src/appendix/limitations.md:47
 msgid "CSSの主な制限"
 msgstr ""
 
-#: src/appendix/limitations.md:48
+#: src/appendix/limitations.md:49
 msgid "機能単位では以下が非対応です。"
 msgstr ""
 
-#: src/appendix/limitations.md:50
+#: src/appendix/limitations.md:51
 msgid ""
 "縦書き(`writing-mode`/`text-orientation`)と`direction`による右横書き(`margin-inline`等の論理プロパティは`horizontal-tb`+LTRの固定写像としてのみ対応)"
 msgstr ""
 
-#: src/appendix/limitations.md:51
+#: src/appendix/limitations.md:52
 msgid "多段組み(`columns`/`column-count`)"
 msgstr ""
 
-#: src/appendix/limitations.md:52
+#: src/appendix/limitations.md:53
 msgid "グラデーション(`linear-gradient()`等)と複数背景"
 msgstr ""
 
-#: src/appendix/limitations.md:53
+#: src/appendix/limitations.md:54
 msgid "相対色構文(`rgb(from ...)`)と`color()`(`color-mix()`は対応済み)"
 msgstr ""
 
-#: src/appendix/limitations.md:54
+#: src/appendix/limitations.md:55
 msgid "アニメーション・トランジション・`filter`(静的な出力のため)"
 msgstr ""
 
-#: src/appendix/limitations.md:55
+#: src/appendix/limitations.md:56
 msgid "`position: sticky`、`display: inline-grid`、subgrid"
 msgstr ""
 
-#: src/appendix/limitations.md:56
+#: src/appendix/limitations.md:57
 msgid "`::first-line`、`::marker`(`:is()`/`:where()`/`:has()`は対応済み)"
 msgstr ""
 
-#: src/appendix/limitations.md:58
+#: src/appendix/limitations.md:59
 msgid ""
 "値の文法では、`calc()`と括弧のネストが32段までです。 それより深い値は無効として宣言ごと無視します。 "
 "再帰的にパースするため、深さの上限を設けないと信頼できないCSSでスタックを使い切らせることができてしまうためです。"
 msgstr ""
 
-#: src/appendix/limitations.md:62
+#: src/appendix/limitations.md:63
 msgid "空白文字の扱い"
 msgstr ""
 
-#: src/appendix/limitations.md:64
+#: src/appendix/limitations.md:65
 msgid ""
 "畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 `&nbsp;`(U+00A0)やthin "
 "space(U+2009)などは畳み込まれない普通の文字として、 フォント本来の字幅で描かれます。改行してよい位置はUAX #14の行分割クラスに従い、 "
@@ -8961,43 +9160,43 @@ msgid ""
 "(`word-break: break-all`を指定した場合も同様です)。"
 msgstr ""
 
-#: src/appendix/limitations.md:70
+#: src/appendix/limitations.md:71
 msgid ""
 "`<wbr>`(と、それと同じ意味を持つU+200B ZERO WIDTH SPACE)は「ここで改行してよい」という "
 "指定として扱います。幅は増えず、PDFのテキスト層にも文字は残りません (`<wbr>`を挟んでも抽出結果は繋がったままです)。"
 msgstr ""
 
-#: src/appendix/limitations.md:74
+#: src/appendix/limitations.md:75
 msgid "この範囲での既知の制限は以下です。"
 msgstr ""
 
-#: src/appendix/limitations.md:76
+#: src/appendix/limitations.md:77
 msgid "`text-align: justify`が行を伸ばす際、`&nbsp;`は伸縮の対象になりません(通常の空白のみ)"
 msgstr ""
 
-#: src/appendix/limitations.md:77
+#: src/appendix/limitations.md:78
 msgid "U+2028/U+2029は本来の強制改行ではなく、通常の空白と同じ扱いになります"
 msgstr ""
 
-#: src/appendix/limitations.md:78
+#: src/appendix/limitations.md:79
 msgid "行末に来た空白の「ぶら下がり」(hanging)は行いません"
 msgstr ""
 
-#: src/appendix/limitations.md:80
+#: src/appendix/limitations.md:81
 msgid "ストリーミングモード固有の制限"
 msgstr ""
 
-#: src/appendix/limitations.md:82
+#: src/appendix/limitations.md:83
 msgid ""
 "`--streaming`では、本文開始後のスタイルシートなどに制約があります。目次(`--toc`)と総ページ数(`counter(pages)`・`[topage]`)には対応しています。 "
 "詳細は[ストリーミングモード](../usage/cli/streaming.md)を参照してください。"
 msgstr ""
 
-#: src/appendix/limitations.md:85
+#: src/appendix/limitations.md:86
 msgid "今後について"
 msgstr ""
 
-#: src/appendix/limitations.md:87
+#: src/appendix/limitations.md:88
 msgid ""
 "JavaScriptエンジンの組み込みは、必要性が出てきた段階での検討事項として残してあります。 "
 "上記のうちPDFのアウトラインなど、設計上の非目標ではないものは将来対応する可能性があります。"

@@ -255,7 +255,7 @@ impl<S: Sink> Engine<S> {
         }
     }
 
-    /// Start a document of a PDF of several (#173): what is fed from now on is its HTML.
+    /// Start a document of a PDF of several: what is fed from now on is its HTML.
     ///
     /// The document before, if one was begun or fed, is finished first: its pages are
     /// written and its memory freed, so only one is held at a time. The documents each start
@@ -270,7 +270,6 @@ impl<S: Sink> Engine<S> {
     ///
     /// Call it before feeding the first document too, to give that one its options. An error
     /// leaves the engine unusable, and fails the whole PDF.
-    #[doc(hidden)]
     pub fn begin_document(
         &mut self,
         document: DocumentOptions,

@@ -22,7 +22,7 @@ mod upload;
 
 use std::process::ExitCode;
 
-pub use converter::Converter;
+pub use converter::{Converter, Document};
 
 use clap::{CommandFactory, FromArgMatches};
 

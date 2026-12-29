@@ -844,6 +844,21 @@ fn the_title_option_is_the_pdfs_title_and_not_a_documents() {
     }
 }
 
+/// With no placeholder set, the header and footer are drawn as they are.
+#[test]
+fn an_empty_placeholder_stands_for_nothing() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.header_footer_html.header = Some("<div>ab</div>".to_owned());
+        options.header_footer_html.footer = Some("<div>cd</div>".to_owned());
+        assert_eq!(
+            convert_pages_of(options, &[("a", "x")]),
+            ["xabcd"],
+            "{mode:?}"
+        );
+    }
+}
+
 /// A title is text, also in the HTML of a footer.
 #[test]
 fn a_title_with_markup_characters_is_drawn_as_text() {
