@@ -219,8 +219,8 @@ fn a_short_cell_aligned_to_the_top_stays_on_the_page_the_row_starts() {
 
 #[test]
 fn a_short_cell_beside_a_tall_one_is_drawn_once_within_a_page() {
-    // The default is `vertical-align: middle`, so SIDE sits in the middle of the row's
-    // height, far below the first page: it still has to be drawn.
+    // The default is `vertical-align: middle`, and the middle of the row's height is far below
+    // the first page: SIDE still has to be drawn.
     let html_src = format!(
         "<p>HEAD</p><table><tr><td>SIDE</td><td>{}</td></tr></table>",
         paragraphs(60)
@@ -229,6 +229,36 @@ fn a_short_cell_beside_a_tall_one_is_drawn_once_within_a_page() {
     assert_all_lines_in_order(&pages, 60);
 
     assert_eq!(pages_with(&pages, "SIDE").len(), 1);
+}
+
+#[test]
+fn content_aligned_below_the_first_page_of_a_tall_row_goes_to_its_top() {
+    // Chrome does not align the content of a cell that a page break splits. Aligned in the full
+    // height, a line would be below the first page, where a row with nothing to split loses it.
+    let tall = PageSettings::default().content_height() * 3.0;
+    let long = paragraphs(120);
+    for align in ["middle", "bottom"] {
+        for row in [
+            format!(r#"<tr><td style="height:{tall}px">SIDE</td></tr>"#),
+            format!(r#"<tr style="height:{tall}px"><td>SIDE</td></tr>"#),
+            format!(r#"<tr><td style="height:{tall}px"><p>SIDE</p></td></tr>"#),
+            format!(r#"<tr><td style="height:{tall}px">SIDE</td><td>a<br>b</td></tr>"#),
+            format!(
+                r#"<tr><td style="height:{tall}px"><div style="display:flex"><div>SIDE</div></div></td></tr>"#
+            ),
+            format!("<tr><td>SIDE</td><td>{long}</td></tr>"),
+        ] {
+            let css = format!(
+                "body, p {{ margin: 0 }} table {{ border-spacing: 0 }} \
+                 td {{ padding: 0; vertical-align: {align} }}"
+            );
+            let pages = paginate(&format!("<table>{row}</table>"), &css);
+            let row: String = row.chars().take(80).collect();
+            assert_eq!(pages_with(&pages, "SIDE"), [0], "{align}: {row}");
+            let side = lines_of(&pages[0]).into_iter().find(|(t, _)| t == "SIDE");
+            assert_eq!(side.unwrap().1, 0.0, "{align}: {row}");
+        }
+    }
 }
 
 #[test]

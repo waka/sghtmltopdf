@@ -3,8 +3,9 @@
 use std::collections::VecDeque;
 
 use super::super::block::{
-    shift_box_y, shift_box_y_in_place, CollapsedBoundary, FragmentationHints, LaidOutBox,
-    LaidOutContent, LaidOutTable, LaidOutTableRow, RowSpans, TableBreak,
+    shift_box_y, shift_box_y_in_place, shift_content_vertical, CollapsedBoundary,
+    FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, RowSpans,
+    TableBreak,
 };
 use super::super::box_tree::TableSection;
 use super::super::geometry::Layout;
@@ -398,6 +399,10 @@ pub(super) fn place_table(
             }
         }
 
+        if kind == RowKind::Whole && own_bottom - row_top > body_height {
+            keep_content_on_first_page(&mut row, shift + page_height);
+        }
+
         // A row that does not fit on a page by itself (below the head repeated on it, if any)
         // is split through its cells. Its pieces go back to the front of the queue, each laid
         // out to fill one page, and the loop places them like any other row: the first one
@@ -600,6 +605,33 @@ fn row_splits_through_cells(row: &LaidOutTableRow, page_height: f32) -> bool {
 /// that is the foot of the page, the row would leave an empty piece that does not fit there.
 fn content_starts_above(row: &LaidOutTableRow, foot: f32) -> bool {
     row.cells.iter().all(|cell| cell.layout.content.y < foot)
+}
+
+/// Undo the `vertical-align` of the cells of a row taller than a page whose content it moved
+/// below the absolute Y `foot`, the foot of the page the row starts on: that content goes to the
+/// top of its cell, as in Chrome. The cells that span rows below are left to [`SpanningCells`].
+fn keep_content_on_first_page(row: &mut LaidOutTableRow, foot: f32) {
+    for (i, cell) in row.cells.iter_mut().enumerate() {
+        if row.spans.iter().any(|span| span.cell == i) {
+            continue;
+        }
+        // Where the content starts, and how much of it has to be on the page.
+        let (top, needed) = match &cell.content {
+            LaidOutContent::Inline(lines) => match lines.first() {
+                Some(line) => (line.rect.y, line.rect.height),
+                None => continue,
+            },
+            LaidOutContent::Blocks(children) => match children.first() {
+                Some(child) => (margin_box_top(child), 0.0),
+                None => continue,
+            },
+            _ => continue,
+        };
+        let moved = top - cell.layout.content.y;
+        if moved > OVERFLOW_EPSILON && top + needed > foot {
+            *cell = shift_content_vertical(cell, moved);
+        }
+    }
 }
 
 /// Split a table row that is taller than a page through its cells, as a block is, so that the

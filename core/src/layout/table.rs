@@ -32,10 +32,10 @@ use crate::style::{
 
 use super::block::resolve_lpa_or_zero;
 use super::block::{
-    apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box,
-    layout_box_with_forced_width, resolve_border, resolve_lp, resolve_padding, shift_box_y,
-    shift_box_y_in_place, shift_content_vertical, to_content_box_width, CollapsedBoundary,
-    FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx, RowSpan,
+    apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box, layout_table_cell,
+    resolve_border, resolve_lp, resolve_padding, shift_box_y, shift_box_y_in_place,
+    shift_content_vertical, to_content_box_width, CollapsedBoundary, FragmentationHints,
+    LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx, RowSpan,
 };
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, TableBox, TableCell, TableRow};
 use super::float_ctx::FloatContext;
@@ -183,12 +183,17 @@ pub(super) fn layout_table(
     // Pass 1: lay each cell out at a provisional position of y=0 to get its "natural
     // height", before the row heights are settled (cells spanning several rows via rowspan
     // are moved to their real positions later, all together via `shift_box_y`, once every row height is known).
+    //
+    // `own_room` is the room a `height` leaves in a cell beside its content, for the cells that
+    // have any (by row and index in the row, in that order).
+    let mut own_room: Vec<(usize, usize, f32)> = Vec::new();
     let laid_grid: Vec<Vec<LaidOutBox>> = grid
         .iter()
         .map(|row_cells| {
             row_cells
                 .iter()
-                .map(|gc| {
+                .enumerate()
+                .map(|(i, gc)| {
                     let outer_width: f32 = if gc.col_end > gc.col_start {
                         col_x[gc.col_end] - col_x[gc.col_start] - h_spacing
                     } else {
@@ -215,7 +220,7 @@ pub(super) fn layout_table(
                     // (static position is unsupported), and where the containing block is
                     // inside the cell, page composition corrects it by the ancestor's real offset.
                     let mut cell_float_ctx = FloatContext::new();
-                    layout_box_with_forced_width(
+                    let (laid_cell, content_height) = layout_table_cell(
                         &gc.cell.content,
                         styles,
                         fonts,
@@ -225,7 +230,12 @@ pub(super) fn layout_table(
                         cell_x,
                         0.0,
                         pos,
-                    )
+                    );
+                    let room = laid_cell.layout.content.height - content_height;
+                    if room > 0.0 {
+                        own_room.push((gc.row_index, i, room));
+                    }
+                    laid_cell
                 })
                 .collect()
         })
@@ -284,7 +294,9 @@ pub(super) fn layout_table(
     // Pass 5: translate each cell from its provisional position (y=0) to its real row
     // position and stretch it to the final height settled by rowspan. How the extra space is
     // distributed is decided by the computed `vertical-align` (four cases,
-    // top/middle/bottom/baseline, CSS2.1 17.5.3).
+    // top/middle/bottom/baseline, CSS2.1 17.5.3). The room a cell's own `height` leaves beside
+    // the content is shared out with it.
+    let mut own_room = own_room.into_iter().peekable();
     let mut laid_rows = Vec::with_capacity(table.rows.len());
     for (r, (row, (row_cells, laid_row))) in table
         .rows
@@ -321,8 +333,12 @@ pub(super) fn layout_table(
             };
             let deficit = (final_height - cell.layout.margin_box_height()).max(0.0);
             cell.layout.content.height += deficit;
+            let room = deficit
+                + own_room
+                    .next_if(|&(row, index, _)| (row, index) == (r, i))
+                    .map_or(0.0, |(_, _, room)| room);
 
-            // How much of the extra space goes above the content.
+            // How much of the room goes above the content.
             let align = match cell_vertical_align(cell, styles) {
                 VerticalAlign::Top => Some(0.0),
                 VerticalAlign::Middle => Some(0.5),
@@ -337,13 +353,14 @@ pub(super) fn layout_table(
                 | VerticalAlign::TextBottom
                 | VerticalAlign::LengthPercentage(_) => None,
             };
-            let shift_down = if deficit <= 0.0 {
+            let shift_down = if room <= 0.0 {
                 0.0
             } else {
                 match align {
-                    Some(share) => deficit * share,
+                    Some(share) => room * share,
                     // Cell content that cannot provide a baseline falls back to the
-                    // equivalent of `bottom` (a known simplification; see the comment at the top of this file).
+                    // equivalent of `bottom` (a known simplification; see the comment at the top
+                    // of this file), in what the row adds only.
                     None => own_baseline_offset(cell, fonts).map_or(deficit, |own_offset| {
                         (row_baseline_offset - own_offset).max(0.0)
                     }),
@@ -2220,11 +2237,6 @@ mod tests {
             700.0,
         );
         let cells = row_cells(&table, 0);
-        assert!(
-            first_line_y(&cells[1]).abs() < 0.5,
-            "the tallest cell defines the row height so its own content shouldn't shift: {}",
-            first_line_y(&cells[1])
-        );
         // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
         let line_height = first_line_height(&cells[0]);
         assert!(
@@ -2232,6 +2244,8 @@ mod tests {
             "the shorter cell's line should end at the bottom of the row (80-{line_height}px): {}",
             first_line_y(&cells[0])
         );
+        // The line of the cell whose own `height` makes the row that tall goes there too.
+        assert_eq!(first_line_y(&cells[1]), first_line_y(&cells[0]));
     }
 
     #[test]
@@ -2244,11 +2258,6 @@ mod tests {
             700.0,
         );
         let cells = row_cells(&table, 0);
-        assert!(
-            first_line_y(&cells[1]).abs() < 0.5,
-            "the tallest cell defines the row height so its own content shouldn't shift: {}",
-            first_line_y(&cells[1])
-        );
         // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
         let line_height = first_line_height(&cells[0]);
         assert!(
@@ -2256,6 +2265,8 @@ mod tests {
             "the shorter cell's line should be centred in the row ((80-{line_height})/2px): {}",
             first_line_y(&cells[0])
         );
+        // The line of the cell whose own `height` makes the row that tall goes there too.
+        assert_eq!(first_line_y(&cells[1]), first_line_y(&cells[0]));
     }
 
     #[test]

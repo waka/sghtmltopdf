@@ -568,6 +568,7 @@ pub(super) fn layout_box(
         y,
         pos,
     )
+    .0
 }
 
 /// Used when the content-box width is to be given directly, without going through the
@@ -595,6 +596,37 @@ pub(super) fn layout_box_with_forced_width(
         fonts,
         containing_width,
         Some(forced_content_width),
+        None,
+        true,
+        float_ctx,
+        x,
+        y,
+        pos,
+    )
+    .0
+}
+
+/// [`layout_box_with_forced_width`] for a table cell, which also returns the height its content
+/// needs: the cell is taller than that when it has a `height`, and `vertical-align` places the
+/// content in the difference.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn layout_table_cell(
+    cell: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    content_width: f32,
+    float_ctx: &mut FloatContext,
+    x: f32,
+    y: f32,
+    pos: &mut PosCtx,
+) -> (LaidOutBox, f32) {
+    layout_box_impl(
+        cell,
+        styles,
+        fonts,
+        containing_width,
+        Some(content_width),
         None,
         true,
         float_ctx,
@@ -635,6 +667,7 @@ pub(super) fn layout_box_with_forced_size(
         y,
         pos,
     )
+    .0
 }
 
 /// A wrapper specific to the measuring pass, whose result is thrown away. Used on the path
@@ -966,7 +999,7 @@ fn layout_box_impl(
     x: f32,
     y: f32,
     pos: &mut PosCtx,
-) -> LaidOutBox {
+) -> (LaidOutBox, f32) {
     let (style, padding, border, mut margin, mut content_width) = resolve_box_geometry(
         b,
         styles,
@@ -1024,7 +1057,10 @@ fn layout_box_impl(
         BoxContent::Blocks(_) | BoxContent::Inline(_) => own_definite_height,
         _ => None,
     };
-    let (mut content, content_height) = match &b.content {
+    // What the box is laid out at, before a table grows past it.
+    let used_width = content_width;
+    // The content, and the height it needs.
+    let (mut content, auto_height) = match &b.content {
         BoxContent::Blocks(children) => {
             let mut cursor_y = content_y;
             let mut max_float_bottom = content_y;
@@ -1098,8 +1134,7 @@ fn layout_box_impl(
             // by that much (a shallow implementation of CSS2.1 10.6.7 that does not propagate
             // to grandchildren; a known simplification).
             let auto_height = cursor_y.max(max_float_bottom) - content_y;
-            let height = resolve_used_height(&style, &padding, &border, content_width, auto_height);
-            (LaidOutContent::Blocks(laid_children), height)
+            (LaidOutContent::Blocks(laid_children), auto_height)
         }
         BoxContent::Inline(spans) => {
             let mut lines = layout_inline_content(
@@ -1120,9 +1155,7 @@ fn layout_box_impl(
             // `text-overflow: ellipsis` is applied as post-processing after line layout.
             apply_text_overflow(&mut lines, &style, content_width, fonts);
             let lines_height: f32 = lines.iter().map(|line| line.rect.height).sum();
-            let height =
-                resolve_used_height(&style, &padding, &border, content_width, lines_height);
-            (LaidOutContent::Inline(lines), height)
+            (LaidOutContent::Inline(lines), lines_height)
         }
         BoxContent::Table(table) => {
             // A `display: table` cell establishes a new Block Formatting Context
@@ -1150,12 +1183,10 @@ fn layout_box_impl(
                 content_y,
                 pos,
             );
-            let height =
-                resolve_used_height(&style, &padding, &border, content_width, table_height);
             // A table whose columns cannot fit (a `white-space: nowrap` cell wider than the
             // table's width) grows past it, so its own background and border cover them all.
             content_width = content_width.max(table_width);
-            (LaidOutContent::Table(laid_table), height)
+            (LaidOutContent::Table(laid_table), table_height)
         }
         BoxContent::Grid(grid) => {
             // A grid container also establishes a new formatting context, like flex and
@@ -1170,8 +1201,7 @@ fn layout_box_impl(
                 content_y,
                 pos,
             );
-            let height = resolve_used_height(&style, &padding, &border, content_width, grid_height);
-            (LaidOutContent::Grid(laid_grid), height)
+            (LaidOutContent::Grid(laid_grid), grid_height)
         }
         BoxContent::Flex(flex) => {
             // Like `display: table`, a flex container establishes a new formatting context
@@ -1187,8 +1217,7 @@ fn layout_box_impl(
                 content_y,
                 pos,
             );
-            let height = resolve_used_height(&style, &padding, &border, content_width, flex_height);
-            (LaidOutContent::Flex(items), height)
+            (LaidOutContent::Flex(items), flex_height)
         }
         BoxContent::Image(image_content) => {
             // When `apply_replaced_element_auto_size` has run, the case where both widths
@@ -1197,8 +1226,7 @@ fn layout_box_impl(
             // size is available, that is when the fetch or decode failed).
             // The `min-height`/`max-height` clamps apply as for any other content kind, but
             // the aspect ratio is not preserved.
-            let height = resolve_used_height(&style, &padding, &border, content_width, 0.0);
-            (LaidOutContent::Image(image_content.image.clone()), height)
+            (LaidOutContent::Image(image_content.image.clone()), 0.0)
         }
     };
     // The descendants are laid out, so the containing block is restored.
@@ -1206,7 +1234,8 @@ fn layout_box_impl(
     pos.cb_height = saved_cb_height;
     // Reflect the height taffy settled directly in the final layout pass
     // (specific to `layout_box_with_forced_size`).
-    let mut content_height = forced_content_height.unwrap_or(content_height);
+    let mut content_height = forced_content_height
+        .unwrap_or_else(|| resolve_used_height(&style, &padding, &border, used_width, auto_height));
 
     // Parent/child and empty-block margin collapsing. `layout.margin` becomes the effective
     // (collapsed) value, and `content.y`/`content_height` are adjusted to match. Parent/child
@@ -1265,7 +1294,7 @@ fn layout_box_impl(
         // moving down means `-dy`.
         shift_box_y_in_place(&mut laid, -offset_y);
     }
-    laid
+    (laid, auto_height)
 }
 
 /// Lay out the marker of a `display: list-item` (with `list-style-position: outside`, or

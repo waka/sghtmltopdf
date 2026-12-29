@@ -101,10 +101,6 @@ fn vertical_align_bottom_pushes_shorter_cell_content_down_end_to_end() {
     let short_cell = find_laid_out(&laid, tds[0]).expect("short cell not found");
     let tall_cell = find_laid_out(&laid, tds[1]).expect("tall cell not found");
 
-    assert!(
-        first_line_y(tall_cell).abs() < 0.5,
-        "the tallest cell's own content should not shift"
-    );
     // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
     let LaidOutContent::Inline(lines) = &short_cell.content else {
         panic!("expected inline content");
@@ -114,6 +110,8 @@ fn vertical_align_bottom_pushes_shorter_cell_content_down_end_to_end() {
         (first_line_y(short_cell) - (80.0 - line_height)).abs() < 0.5,
         "the shorter cell's line should end at the bottom of the row (80-{line_height}px)"
     );
+    // So does the line of the cell whose own `height` makes the row that tall.
+    assert_eq!(first_line_y(tall_cell), first_line_y(short_cell));
 
     let dom = html::parse(html_src.as_bytes());
     let ua = user_agent_stylesheet();
