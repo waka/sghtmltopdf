@@ -301,6 +301,21 @@ impl Pdf {
         content.split_whitespace().next().unwrap().parse().unwrap()
     }
 
+    /// Where the page's own content puts what it draws: its transforms and text positions.
+    pub fn page_placements(&self, page: usize) -> Vec<String> {
+        let text = self.text(self.pages[page]);
+        refs(after(&text, "/Contents").expect("page contents"))
+            .into_iter()
+            .flat_map(|content| {
+                latin1(&self.stream(content))
+                    .lines()
+                    .filter(|line| line.ends_with(" cm") || line.ends_with(" Tm"))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     /// The width and height of the `/BBox` of the only form of the page, in its own units.
     pub fn form_size(&self, page: usize) -> (f32, f32) {
         let text = self.text(self.pages[page]);
