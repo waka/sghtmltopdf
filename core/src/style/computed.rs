@@ -12,10 +12,9 @@ use crate::html::{Dom, NodeData, NodeId};
 use super::cascade::{
     matching_declarations_by_origin, matching_pseudo_content, matching_pseudo_declarations,
 };
-use super::css_wide::{copy_computed, is_inherited, CssWideKeyword};
 use super::custom_properties::{
-    compute_custom_properties, resolve_declarations, resolve_unparsed, uses_variables,
-    CustomProperties, PropertyRegistrations,
+    compute_custom_properties, resolve_declarations, uses_variables, CustomProperties,
+    PropertyRegistrations,
 };
 use super::presentational::presentational_hint_declarations;
 use super::properties::PropertyDeclaration;
@@ -28,12 +27,16 @@ use super::values::{
     CornerRadius, Display, EmphasisPosition, EmphasisStyle, EmptyCells, FlexBasis, FlexDirection,
     FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow, GridLine, Hyphens,
     JustifyContent, Length, LengthPercentage, LengthPercentageOrAuto, ListStylePosition,
-    ListStyleType, MaxSize, ObjectFit, Overflow, OverflowWrap, Position, QuotePair,
-    SpecifiedCornerRadius, SpecifiedLength, SpecifiedLengthPercentage,
-    SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedTrackSize,
-    TableLayout, TextAlign, TextDecorationLine, TextOverflow, TextTransform, TrackList, TrackSize,
+    ListStyleType, MaxSize, ObjectFit, Overflow, OverflowWrap, Position, QuotePair, TableLayout,
+    TextAlign, TextDecorationLine, TextOverflow, TextTransform, TrackList, TrackSize,
     TransformFunction, VerticalAlign, Visibility, WhiteSpace, WordBreak, ZIndex,
 };
+
+mod resolve;
+mod specified;
+
+use resolve::resolve;
+use specified::cascade;
 
 /// The computed value of `color`/`background-color`. Unlike at parse time, `currentcolor` is already resolved.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -165,7 +168,7 @@ pub struct ComputedStyle {
     /// `bookmark-state`. Not inherited.
     pub bookmark_state: BookmarkState,
     /// `float`. Not inherited. Anything but `none` makes `display` compute to block-level
-    /// (CSS2.1 9.7, applied in `compute_element_style` below).
+    /// (CSS2.1 9.7, applied by `blockify` below).
     pub float: Float,
     /// `clear`. Not inherited.
     pub clear: Clear,
@@ -328,18 +331,6 @@ pub struct ComputedBoxShadow {
     pub color: RgbaColor,
     /// The `inset` keyword. It parses, but drawing it is not supported (a known simplification).
     pub inset: bool,
-}
-
-/// `em`/`rem` resolution for `grid-auto-columns`/`grid-auto-rows`.
-fn resolve_track_sizes(
-    sizes: &[SpecifiedTrackSize],
-    font_size: f32,
-    root_font_size: f32,
-) -> Vec<TrackSize> {
-    sizes
-        .iter()
-        .map(|size| size.resolve(font_size, root_font_size))
-        .collect()
 }
 
 /// The computed value of one `text-shadow`. Lengths are resolved to px and `color` has
@@ -947,129 +938,6 @@ fn compute_element_style(
             }
         };
 
-    let mut display = None;
-    let mut width = None;
-    let mut height = None;
-    let mut margin_top = None;
-    let mut margin_right = None;
-    let mut margin_bottom = None;
-    let mut margin_left = None;
-    let mut padding_top = None;
-    let mut padding_right = None;
-    let mut padding_bottom = None;
-    let mut padding_left = None;
-    let mut border_top_width = None;
-    let mut border_right_width = None;
-    let mut border_bottom_width = None;
-    let mut border_left_width = None;
-    let mut border_top_color = None;
-    let mut border_right_color = None;
-    let mut border_bottom_color = None;
-    let mut border_left_color = None;
-    let mut border_top_style = None;
-    let mut border_right_style = None;
-    let mut border_bottom_style = None;
-    let mut border_left_style = None;
-    let mut border_top_left_radius = None;
-    let mut border_top_right_radius = None;
-    let mut border_bottom_right_radius = None;
-    let mut border_bottom_left_radius = None;
-    let mut font_size = None;
-    let mut font_family = None;
-    let mut font_weight = None;
-    let mut font_style = None;
-    let mut color = None;
-    let mut background_color = None;
-    let mut background_image = None;
-    let mut background_position = None;
-    let mut background_size = None;
-    let mut background_repeat = None;
-    let mut background_attachment = None;
-    let mut text_decoration_line = None;
-    let mut break_before = None;
-    let mut break_after = None;
-    let mut break_inside = None;
-    let mut orphans = None;
-    let mut widows = None;
-    let mut bookmark_level = None;
-    let mut bookmark_label = None;
-    let mut bookmark_state = None;
-    let mut float = None;
-    let mut clear = None;
-    let mut position = None;
-    let mut top = None;
-    let mut right = None;
-    let mut bottom = None;
-    let mut left = None;
-    let mut text_align = None;
-    let mut line_height = None;
-    let mut text_indent = None;
-    let mut white_space = None;
-    let mut letter_spacing = None;
-    let mut word_spacing = None;
-    let mut text_transform = None;
-    let mut text_shadow = None;
-    let mut text_overflow = None;
-    let mut word_break = None;
-    let mut overflow_wrap = None;
-    let mut hyphens = None;
-    let mut text_emphasis_style = None;
-    let mut text_emphasis_color = None;
-    let mut text_emphasis_position = None;
-    let mut grid_template_columns = None;
-    let mut grid_template_rows = None;
-    let mut grid_auto_columns = None;
-    let mut grid_auto_rows = None;
-    let mut grid_auto_flow = None;
-    let mut grid_template_areas = None;
-    let mut grid_row_start = None;
-    let mut grid_row_end = None;
-    let mut grid_column_start = None;
-    let mut grid_column_end = None;
-    let mut justify_items = None;
-    let mut justify_self = None;
-    let mut border_collapse = None;
-    let mut border_spacing = None;
-    let mut caption_side = None;
-    let mut table_layout = None;
-    let mut empty_cells = None;
-    let mut vertical_align = None;
-    let mut list_style_type = None;
-    let mut list_style_position = None;
-    let mut list_style_image = None;
-    let mut overflow = None;
-    let mut box_sizing = None;
-    let mut z_index = None;
-    let mut visibility = None;
-    let mut outline_width = None;
-    let mut outline_style = None;
-    let mut outline_color = None;
-    let mut counter_reset = None;
-    let mut min_width = None;
-    let mut min_height = None;
-    let mut max_width = None;
-    let mut max_height = None;
-    let mut aspect_ratio = None;
-    let mut counter_increment = None;
-    let mut quotes = None;
-    let mut object_fit = None;
-    let mut object_position = None;
-    let mut box_shadow = None;
-    let mut flex_direction = None;
-    let mut flex_wrap = None;
-    let mut justify_content = None;
-    let mut align_items = None;
-    let mut align_content = None;
-    let mut align_self = None;
-    let mut flex_grow = None;
-    let mut flex_shrink = None;
-    let mut flex_basis = None;
-    let mut row_gap = None;
-    let mut column_gap = None;
-    let mut transform = None;
-    let mut transform_origin = None;
-    let mut opacity = None;
-
     // We walk in cascade order (ascending priority), so a later find naturally wins.
     // Declarations from HTML attributes (legacy presentational attributes and the
     // `data-page-break` sugar) count as "default hints, stronger than the UA stylesheet but
@@ -1098,478 +966,21 @@ fn compute_element_style(
             compute_custom_properties(&inherited_custom, all_declarations())
         };
 
-    // The longhands whose winning declaration is a CSS-wide keyword, by placeholder.
-    let mut css_wide: Vec<(PropertyDeclaration, CssWideKeyword)> = Vec::new();
-    let mut expanded: Vec<PropertyDeclaration>;
-    let mut keyword_longhands: Rc<[PropertyDeclaration]>;
-    for source in all_declarations() {
-        // `reset`: the declaration was invalid at computed-value time, so the properties it
-        // names behave as `unset` (the inherited value or the initial value).
-        let mut reset = false;
-        // A CSS-wide keyword is applied as a reset too, and what the keyword adds to `unset`
-        // is settled after the loop.
-        let mut keyword = None;
-        let list: &[PropertyDeclaration] = match source {
-            PropertyDeclaration::Custom(_) => &[],
-            PropertyDeclaration::Unparsed(unparsed) => {
-                (expanded, reset) = resolve_unparsed(unparsed, &custom_properties);
-                if let [PropertyDeclaration::CssWide(wide)] = &expanded[..] {
-                    keyword = Some(wide.keyword);
-                    reset = true;
-                    keyword_longhands = wide.longhands.clone();
-                    &keyword_longhands
-                } else {
-                    &expanded
-                }
-            }
-            PropertyDeclaration::CssWide(wide) => {
-                keyword = Some(wide.keyword);
-                reset = true;
-                &wide.longhands
-            }
-            other => std::slice::from_ref(other),
-        };
-        for decl in list {
-            if keyword.is_some() || !css_wide.is_empty() {
-                // This declaration wins over whatever was recorded for the same longhand.
-                let property = std::mem::discriminant(decl);
-                css_wide.retain(|(recorded, _)| std::mem::discriminant(recorded) != property);
-                if let Some(keyword) = keyword {
-                    css_wide.push((decl.clone(), keyword));
-                }
-            }
-            match decl {
-                PropertyDeclaration::Display(v) => display = sel(reset, *v),
-                PropertyDeclaration::Width(v) => width = sel(reset, *v),
-                PropertyDeclaration::Height(v) => height = sel(reset, *v),
-                PropertyDeclaration::MinWidth(v) => min_width = sel(reset, *v),
-                PropertyDeclaration::MinHeight(v) => min_height = sel(reset, *v),
-                PropertyDeclaration::MaxWidth(v) => max_width = sel(reset, *v),
-                PropertyDeclaration::MaxHeight(v) => max_height = sel(reset, *v),
-                PropertyDeclaration::AspectRatio(v) => aspect_ratio = sel(reset, *v),
-                PropertyDeclaration::MarginTop(v) => margin_top = sel(reset, *v),
-                PropertyDeclaration::MarginRight(v) => margin_right = sel(reset, *v),
-                PropertyDeclaration::MarginBottom(v) => margin_bottom = sel(reset, *v),
-                PropertyDeclaration::MarginLeft(v) => margin_left = sel(reset, *v),
-                PropertyDeclaration::PaddingTop(v) => padding_top = sel(reset, *v),
-                PropertyDeclaration::PaddingRight(v) => padding_right = sel(reset, *v),
-                PropertyDeclaration::PaddingBottom(v) => padding_bottom = sel(reset, *v),
-                PropertyDeclaration::PaddingLeft(v) => padding_left = sel(reset, *v),
-                PropertyDeclaration::BorderTopWidth(v) => border_top_width = sel(reset, *v),
-                PropertyDeclaration::BorderRightWidth(v) => border_right_width = sel(reset, *v),
-                PropertyDeclaration::BorderBottomWidth(v) => border_bottom_width = sel(reset, *v),
-                PropertyDeclaration::BorderLeftWidth(v) => border_left_width = sel(reset, *v),
-                PropertyDeclaration::BorderTopColor(v) => border_top_color = sel(reset, *v),
-                PropertyDeclaration::BorderRightColor(v) => border_right_color = sel(reset, *v),
-                PropertyDeclaration::BorderBottomColor(v) => border_bottom_color = sel(reset, *v),
-                PropertyDeclaration::BorderLeftColor(v) => border_left_color = sel(reset, *v),
-                PropertyDeclaration::BorderTopStyle(v) => border_top_style = sel(reset, *v),
-                PropertyDeclaration::BorderRightStyle(v) => border_right_style = sel(reset, *v),
-                PropertyDeclaration::BorderBottomStyle(v) => border_bottom_style = sel(reset, *v),
-                PropertyDeclaration::BorderLeftStyle(v) => border_left_style = sel(reset, *v),
-                PropertyDeclaration::BorderTopLeftRadius(v) => {
-                    border_top_left_radius = sel(reset, *v)
-                }
-                PropertyDeclaration::BorderTopRightRadius(v) => {
-                    border_top_right_radius = sel(reset, *v)
-                }
-                PropertyDeclaration::BorderBottomRightRadius(v) => {
-                    border_bottom_right_radius = sel(reset, *v)
-                }
-                PropertyDeclaration::BorderBottomLeftRadius(v) => {
-                    border_bottom_left_radius = sel(reset, *v)
-                }
-                PropertyDeclaration::FontSize(v) => font_size = sel(reset, *v),
-                PropertyDeclaration::FontFamily(v) => font_family = sel(reset, v.clone()),
-                PropertyDeclaration::FontWeight(v) => font_weight = sel(reset, *v),
-                PropertyDeclaration::FontStyle(v) => font_style = sel(reset, *v),
-                PropertyDeclaration::Color(v) => color = sel(reset, *v),
-                PropertyDeclaration::BackgroundColor(v) => background_color = sel(reset, *v),
-                PropertyDeclaration::BackgroundImage(v) => {
-                    background_image = if reset { None } else { v.clone() }
-                }
-                PropertyDeclaration::BackgroundPosition(v) => background_position = sel(reset, *v),
-                PropertyDeclaration::BackgroundSize(v) => background_size = sel(reset, *v),
-                PropertyDeclaration::BackgroundRepeat(v) => background_repeat = sel(reset, *v),
-                PropertyDeclaration::BackgroundAttachment(v) => {
-                    background_attachment = sel(reset, *v)
-                }
-                PropertyDeclaration::TextDecorationLine(v) => text_decoration_line = sel(reset, *v),
-                // `content` is for `::before`/`::after` only and has no effect on an ordinary
-                // element (`matching_pseudo_content` does the pseudo-element matching separately).
-                PropertyDeclaration::Content(_) => {}
-                PropertyDeclaration::BreakBefore(v) => break_before = sel(reset, *v),
-                PropertyDeclaration::BreakAfter(v) => break_after = sel(reset, *v),
-                PropertyDeclaration::BreakInside(v) => break_inside = sel(reset, *v),
-                PropertyDeclaration::Orphans(v) => orphans = sel(reset, *v),
-                PropertyDeclaration::Widows(v) => widows = sel(reset, *v),
-                PropertyDeclaration::BookmarkLevel(v) => bookmark_level = sel(reset, *v),
-                PropertyDeclaration::BookmarkLabel(v) => {
-                    bookmark_label = sel(reset, Some(v.clone()))
-                }
-                PropertyDeclaration::BookmarkState(v) => bookmark_state = sel(reset, *v),
-                PropertyDeclaration::Float(v) => float = sel(reset, *v),
-                PropertyDeclaration::Clear(v) => clear = sel(reset, *v),
-                PropertyDeclaration::Position(v) => position = sel(reset, *v),
-                PropertyDeclaration::Top(v) => top = sel(reset, *v),
-                PropertyDeclaration::Right(v) => right = sel(reset, *v),
-                PropertyDeclaration::Bottom(v) => bottom = sel(reset, *v),
-                PropertyDeclaration::Left(v) => left = sel(reset, *v),
-                PropertyDeclaration::TextAlign(v) => text_align = sel(reset, *v),
-                PropertyDeclaration::LineHeight(v) => line_height = sel(reset, *v),
-                PropertyDeclaration::TextIndent(v) => text_indent = sel(reset, *v),
-                PropertyDeclaration::WhiteSpace(v) => white_space = sel(reset, *v),
-                PropertyDeclaration::LetterSpacing(v) => letter_spacing = sel(reset, *v),
-                PropertyDeclaration::WordSpacing(v) => word_spacing = sel(reset, *v),
-                PropertyDeclaration::TextTransform(v) => text_transform = sel(reset, *v),
-                PropertyDeclaration::TextShadow(v) => text_shadow = sel(reset, v.clone()),
-                PropertyDeclaration::TextOverflow(v) => text_overflow = sel(reset, *v),
-                PropertyDeclaration::WordBreak(v) => word_break = sel(reset, *v),
-                PropertyDeclaration::OverflowWrap(v) => overflow_wrap = sel(reset, *v),
-                PropertyDeclaration::Hyphens(v) => hyphens = sel(reset, *v),
-                PropertyDeclaration::TextEmphasisStyle(v) => {
-                    text_emphasis_style = sel(reset, v.clone())
-                }
-                PropertyDeclaration::TextEmphasisColor(v) => text_emphasis_color = sel(reset, *v),
-                PropertyDeclaration::TextEmphasisPosition(v) => {
-                    text_emphasis_position = sel(reset, *v)
-                }
-                PropertyDeclaration::GridTemplateColumns(v) => {
-                    grid_template_columns = sel(reset, v.clone())
-                }
-                PropertyDeclaration::GridTemplateRows(v) => {
-                    grid_template_rows = sel(reset, v.clone())
-                }
-                PropertyDeclaration::GridAutoColumns(v) => {
-                    grid_auto_columns = sel(reset, v.clone())
-                }
-                PropertyDeclaration::GridAutoRows(v) => grid_auto_rows = sel(reset, v.clone()),
-                PropertyDeclaration::GridAutoFlow(v) => grid_auto_flow = sel(reset, *v),
-                PropertyDeclaration::GridTemplateAreas(v) => {
-                    grid_template_areas = sel(reset, v.clone())
-                }
-                PropertyDeclaration::GridRowStart(v) => grid_row_start = sel(reset, v.clone()),
-                PropertyDeclaration::GridRowEnd(v) => grid_row_end = sel(reset, v.clone()),
-                PropertyDeclaration::GridColumnStart(v) => {
-                    grid_column_start = sel(reset, v.clone())
-                }
-                PropertyDeclaration::GridColumnEnd(v) => grid_column_end = sel(reset, v.clone()),
-                PropertyDeclaration::JustifyItems(v) => justify_items = sel(reset, *v),
-                PropertyDeclaration::JustifySelf(v) => justify_self = sel(reset, *v),
-                PropertyDeclaration::BorderCollapse(v) => border_collapse = sel(reset, *v),
-                PropertyDeclaration::BorderSpacing(h, v) => border_spacing = sel(reset, (*h, *v)),
-                PropertyDeclaration::CaptionSide(v) => caption_side = sel(reset, *v),
-                PropertyDeclaration::TableLayout(v) => table_layout = sel(reset, *v),
-                PropertyDeclaration::EmptyCells(v) => empty_cells = sel(reset, *v),
-                PropertyDeclaration::VerticalAlign(v) => vertical_align = sel(reset, *v),
-                PropertyDeclaration::ListStyleType(v) => list_style_type = sel(reset, *v),
-                PropertyDeclaration::ListStylePosition(v) => list_style_position = sel(reset, *v),
-                PropertyDeclaration::ListStyleImage(v) => list_style_image = sel(reset, v.clone()),
-                PropertyDeclaration::Overflow(v) => overflow = sel(reset, *v),
-                PropertyDeclaration::BoxSizing(v) => box_sizing = sel(reset, *v),
-                PropertyDeclaration::ZIndex(v) => z_index = sel(reset, *v),
-                PropertyDeclaration::Visibility(v) => visibility = sel(reset, *v),
-                PropertyDeclaration::OutlineWidth(v) => outline_width = sel(reset, *v),
-                PropertyDeclaration::OutlineStyle(v) => outline_style = sel(reset, *v),
-                PropertyDeclaration::OutlineColor(v) => outline_color = sel(reset, *v),
-                PropertyDeclaration::CounterReset(v) => counter_reset = sel(reset, v.clone()),
-                PropertyDeclaration::CounterIncrement(v) => {
-                    counter_increment = sel(reset, v.clone())
-                }
-                PropertyDeclaration::Quotes(v) => quotes = sel(reset, v.clone()),
-                PropertyDeclaration::ObjectFit(v) => object_fit = sel(reset, *v),
-                PropertyDeclaration::ObjectPosition(v) => object_position = sel(reset, *v),
-                PropertyDeclaration::BoxShadow(v) => box_shadow = sel(reset, v.clone()),
-                PropertyDeclaration::FlexDirection(v) => flex_direction = sel(reset, *v),
-                PropertyDeclaration::FlexWrap(v) => flex_wrap = sel(reset, *v),
-                PropertyDeclaration::JustifyContent(v) => justify_content = sel(reset, *v),
-                PropertyDeclaration::AlignItems(v) => align_items = sel(reset, *v),
-                PropertyDeclaration::AlignContent(v) => align_content = sel(reset, *v),
-                PropertyDeclaration::AlignSelf(v) => align_self = sel(reset, *v),
-                PropertyDeclaration::FlexGrow(v) => flex_grow = sel(reset, *v),
-                PropertyDeclaration::FlexShrink(v) => flex_shrink = sel(reset, *v),
-                PropertyDeclaration::FlexBasis(v) => flex_basis = sel(reset, *v),
-                PropertyDeclaration::RowGap(v) => row_gap = sel(reset, *v),
-                PropertyDeclaration::ColumnGap(v) => column_gap = sel(reset, *v),
-                PropertyDeclaration::Transform(v) => transform = sel(reset, v.clone()),
-                PropertyDeclaration::TransformOrigin(v) => transform_origin = sel(reset, *v),
-                PropertyDeclaration::Opacity(v) => opacity = sel(reset, *v),
-                PropertyDeclaration::Custom(_)
-                | PropertyDeclaration::Unparsed(_)
-                | PropertyDeclaration::CssWide(_) => {}
-            }
-        }
-    }
-
-    let initial = ComputedStyle::default();
-    // `initial` on an inherited property: inherit from a parent whose value is the initial
-    // one. It has to happen before the values below are resolved, because `em` lengths and
-    // `currentcolor` depend on the element's own `font-size` and `color`.
-    let original_parent = parent;
-    let parent_with_initials;
-    let mut parent = parent;
-    if css_wide
-        .iter()
-        .any(|(property, keyword)| *keyword == CssWideKeyword::Initial && is_inherited(property))
-    {
-        let mut patched = parent.cloned();
-        for (property, keyword) in &css_wide {
-            if *keyword != CssWideKeyword::Initial || !is_inherited(property) {
-                continue;
-            }
-            if let PropertyDeclaration::TextEmphasisColor(_) = property {
-                // Its initial value is `currentcolor`, which is this element's own colour.
-                text_emphasis_color = Some(Color::CurrentColor);
-            } else if let Some(patched) = &mut patched {
-                copy_computed(patched, &initial, property);
-            }
-        }
-        parent_with_initials = patched;
-        parent = parent_with_initials.as_ref();
-    }
-    let inherited_font_size = parent.map_or(initial.font_size, |p| p.font_size);
-    let inherited_font_family =
-        parent.map_or_else(|| initial.font_family.clone(), |p| p.font_family.clone());
-    let inherited_font_weight = parent.map_or(initial.font_weight, |p| p.font_weight);
-    let inherited_font_style = parent.map_or(initial.font_style, |p| p.font_style);
-    let inherited_color = parent.map_or(initial.color, |p| p.color);
-    let inherited_text_decoration_line =
-        parent.map_or(initial.text_decoration_line, |p| p.text_decoration_line);
-    let inherited_text_align = parent.map_or(initial.text_align, |p| p.text_align);
-    let inherited_line_height = parent.map_or(initial.line_height, |p| p.line_height);
-    let inherited_text_indent = parent.map_or(initial.text_indent, |p| p.text_indent);
-    let inherited_white_space = parent.map_or(initial.white_space, |p| p.white_space);
-    let inherited_letter_spacing = parent.map_or(initial.letter_spacing, |p| p.letter_spacing);
-    let inherited_word_spacing = parent.map_or(initial.word_spacing, |p| p.word_spacing);
-    let inherited_text_transform = parent.map_or(initial.text_transform, |p| p.text_transform);
-    let inherited_word_break = parent.map_or(initial.word_break, |p| p.word_break);
-    let inherited_overflow_wrap = parent.map_or(initial.overflow_wrap, |p| p.overflow_wrap);
-    let inherited_hyphens = parent.map_or(initial.hyphens, |p| p.hyphens);
-    let inherited_emphasis_position =
-        parent.map_or(initial.text_emphasis_position, |p| p.text_emphasis_position);
-    let inherited_emphasis_style = parent
-        .map(|p| p.text_emphasis_style.clone())
-        .unwrap_or_else(|| initial.text_emphasis_style.clone());
-    let inherited_border_collapse = parent.map_or(initial.border_collapse, |p| p.border_collapse);
-    let inherited_border_spacing_horizontal = parent
-        .map_or(initial.border_spacing_horizontal, |p| {
-            p.border_spacing_horizontal
-        });
-    let inherited_border_spacing_vertical = parent.map_or(initial.border_spacing_vertical, |p| {
-        p.border_spacing_vertical
-    });
-    let inherited_caption_side = parent.map_or(initial.caption_side, |p| p.caption_side);
-    let inherited_empty_cells = parent.map_or(initial.empty_cells, |p| p.empty_cells);
-    let inherited_list_style_type = parent.map_or(initial.list_style_type, |p| p.list_style_type);
-    let inherited_list_style_position =
-        parent.map_or(initial.list_style_position, |p| p.list_style_position);
-    let inherited_list_style_image = parent.map_or_else(
-        || initial.list_style_image.clone(),
-        |p| p.list_style_image.clone(),
+    let (specified, css_wide) = cascade(all_declarations(), &custom_properties);
+    // Before the `counter()`/`counters()` in `content` are resolved below, so that the values
+    // this element itself reset or incremented are visible to its `content`.
+    let pushed_counter_names = apply_counters(
+        specified.counter_reset.as_deref(),
+        specified.counter_increment.as_deref(),
+        counters,
     );
-    let inherited_visibility = parent.map_or(initial.visibility, |p| p.visibility);
-    let inherited_quotes = parent.map_or_else(|| initial.quotes.clone(), |p| p.quotes.clone());
-
-    // font-size is resolved before the other length properties. Per the spec, `em` is
-    // relative to "the parent element's computed font-size" (not its own value, to avoid a cycle).
-    let resolved_font_size = font_size
-        .map(|specified| specified.resolve(inherited_font_size.0, root_font_size))
-        .unwrap_or(inherited_font_size);
-    // For length properties other than font-size, `em` is relative to this element's own (just-resolved) font-size.
-    let own_font_size = resolved_font_size.0;
-    let resolve_lp_or_auto = |v: Option<SpecifiedLengthPercentageOrAuto>,
-                              initial: LengthPercentageOrAuto| {
-        v.map(|specified| specified.resolve(own_font_size, root_font_size))
-            .unwrap_or(initial)
-    };
-    let resolve_lp = |v: Option<SpecifiedLengthPercentage>, initial: LengthPercentage| {
-        v.map(|specified| specified.resolve(own_font_size, root_font_size))
-            .unwrap_or(initial)
-    };
-    let resolve_max_size = |v: Option<SpecifiedMaxSize>| {
-        v.map(|specified| specified.resolve(own_font_size, root_font_size))
-            .unwrap_or(MaxSize::None)
-    };
-    let resolve_len = |v: Option<SpecifiedLength>, initial: Length| {
-        v.map(|specified| specified.resolve(own_font_size, root_font_size))
-            .unwrap_or(initial)
-    };
-    let resolve_corner_radius = |v: Option<SpecifiedCornerRadius>, initial: CornerRadius| {
-        v.map(|specified| specified.resolve(own_font_size, root_font_size))
-            .unwrap_or(initial)
-    };
-    let resolved_background_position = background_position
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.background_position);
-    let resolved_background_size = background_size
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.background_size);
-
-    // The `<number>`/`<percentage>` of `line-height` is inherited unmultiplied.
-    // A `<percentage>` is already parsed as a fraction (50% -> 0.5), so it can be handled
-    // exactly like a `<number>`.
-    let resolved_line_height = match line_height {
-        Some(SpecifiedLineHeight::Normal) => LineHeight::Normal,
-        Some(SpecifiedLineHeight::Number(n) | SpecifiedLineHeight::Percentage(n)) => {
-            LineHeight::Number(n)
-        }
-        Some(SpecifiedLineHeight::Length(l)) => {
-            LineHeight::Length(l.resolve(own_font_size, root_font_size).0)
-        }
-        None => inherited_line_height,
-    };
-    let resolved_letter_spacing = letter_spacing
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(inherited_letter_spacing);
-    let resolved_word_spacing = word_spacing
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(inherited_word_spacing);
-    let resolved_border_spacing_horizontal = border_spacing
-        .map(|(h, _)| resolve_len(Some(h), inherited_border_spacing_horizontal))
-        .unwrap_or(inherited_border_spacing_horizontal);
-    let resolved_border_spacing_vertical = border_spacing
-        .map(|(_, v)| resolve_len(Some(v), inherited_border_spacing_vertical))
-        .unwrap_or(inherited_border_spacing_vertical);
-
-    let resolved_color = resolve_color(color, inherited_color);
-    let resolved_background_color = match background_color {
-        Some(Color::Rgba {
-            red,
-            green,
-            blue,
-            alpha,
-        }) => RgbaColor {
-            red,
-            green,
-            blue,
-            alpha,
-        },
-        // `background-color: currentcolor` uses this element's own computed color.
-        Some(Color::CurrentColor) => resolved_color,
-        None => initial.background_color,
-    };
-    // The initial value of `border-color` is `currentcolor` per the spec, so even when
-    // unspecified it resolves to this element's own computed color (as it would if written explicitly).
-    let resolved_border_top_color = resolve_color(border_top_color, resolved_color);
-    let resolved_border_right_color = resolve_color(border_right_color, resolved_color);
-    let resolved_border_bottom_color = resolve_color(border_bottom_color, resolved_color);
-    let resolved_border_left_color = resolve_color(border_left_color, resolved_color);
-    // The initial value of `outline-color` is `currentcolor` too (per the spec).
-    let resolved_outline_color = resolve_color(outline_color, resolved_color);
-
-    let resolved_object_position = object_position
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.object_position);
-    // `text-shadow` is inherited, so with no declaration the parent's already-resolved value
-    // carries over unchanged (its colour stays resolved against the parent's `color`; the
-    // CSS spec also fixes `currentcolor` at the value it had when inherited).
-    let resolved_text_shadow: Vec<ComputedTextShadow> = match text_shadow {
-        Some(shadows) => shadows
-            .into_iter()
-            .map(|specified| {
-                let resolved = specified.resolve(own_font_size, root_font_size);
-                ComputedTextShadow {
-                    offset_x: resolved.offset_x,
-                    offset_y: resolved.offset_y,
-                    blur_radius: resolved.blur_radius.max(0.0),
-                    color: resolve_color(resolved.color, resolved_color),
-                }
-            })
-            .collect(),
-        None => parent.map(|p| p.text_shadow.clone()).unwrap_or_default(),
-    };
-
-    // `text-emphasis-color` is inherited too. Its initial value is `currentcolor`
-    // (that is, this element's own `color`).
-    let resolved_text_emphasis_color = match text_emphasis_color {
-        Some(color) => resolve_color(Some(color), resolved_color),
-        None => parent.map_or(resolved_color, |p| p.text_emphasis_color),
-    };
-
-    // em/rem and `currentcolor` resolution for each comma-separated `box-shadow` entry.
-    // The spec makes a negative `blur-radius` invalid, but rather than reject it at parse
-    // time we clamp anything below 0 here (simple robustness, following the existing pattern).
-    let resolved_box_shadow: Vec<ComputedBoxShadow> = box_shadow
-        .unwrap_or_default()
-        .into_iter()
-        .map(|specified| {
-            let resolved = specified.resolve(own_font_size, root_font_size);
-            ComputedBoxShadow {
-                offset_x: resolved.offset_x,
-                offset_y: resolved.offset_y,
-                blur_radius: resolved.blur_radius.max(0.0),
-                spread_radius: resolved.spread_radius,
-                color: resolve_color(resolved.color, resolved_color),
-                inset: resolved.inset,
-            }
-        })
-        .collect();
-
-    // Flexbox-related. All are non-inherited properties, so no `inherited_*` is needed to
-    // compare against the initial value.
-    let resolved_flex_basis = flex_basis
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.flex_basis);
-    let resolved_row_gap = row_gap
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.row_gap);
-    let resolved_column_gap = column_gap
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.column_gap);
-
-    // `transform`/`transform-origin`/`opacity`. All are non-inherited properties.
-    let resolved_transform = transform
-        .map(|specified| {
-            specified
-                .into_iter()
-                .map(|f| f.resolve(own_font_size, root_font_size))
-                .collect()
-        })
-        .unwrap_or_else(|| initial.transform.clone());
-    let resolved_transform_origin = transform_origin
-        .map(|specified| specified.resolve(own_font_size, root_font_size))
-        .unwrap_or(initial.transform_origin);
-    let resolved_opacity = opacity.unwrap_or(initial.opacity);
-
-    let resolved_float = float.unwrap_or(initial.float);
-    let resolved_position = position.unwrap_or(initial.position);
-    // CSS2.1 9.7: with a float other than `none`, or `position: absolute`/`fixed`, the
-    // element automatically computes to block-level (even with `display: inline`).
-    // That lets the `Block` arm of `box_tree.rs::child_kind` work unchanged, so an inline
-    // element (`<span style="position: absolute">`) is also picked up by `box_tree`'s
-    // Blocks loop.
-    let resolved_display = blockify(
-        display.unwrap_or(initial.display),
-        resolved_float,
-        resolved_position,
+    let mut style = resolve(
+        specified,
+        &css_wide,
+        parent,
+        root_font_size,
+        custom_properties,
     );
-
-    let resolved_quotes = quotes.unwrap_or(inherited_quotes);
-
-    // Applying `counter-reset`/`counter-increment`. It has to happen before the
-    // `counter`/`counters` in `content` are resolved, so that the values this element itself
-    // reset or incremented are visible to this element's
-    // `content`.
-    let mut pushed_counter_names = Vec::new();
-    if let Some(resets) = &counter_reset {
-        for (name, value) in resets {
-            counters.entry(name.clone()).or_default().push(*value);
-            pushed_counter_names.push(name.clone());
-        }
-    }
-    if let Some(increments) = &counter_increment {
-        for (name, value) in increments {
-            let stack = counters.entry(name.clone()).or_default();
-            if stack.is_empty() {
-                // Implicit creation when no counter of that name exists in scope
-                // (a simplification: it should really persist for the whole document, but
-                // it is popped on leaving this element's subtree; a known simplification).
-                stack.push(0);
-                pushed_counter_names.push(name.clone());
-            }
-            *stack.last_mut().expect("just ensured non-empty") += value;
-        }
-    }
 
     // Resolving `content` (::before). It needs the "current" state of the counters and quote
     // depth, so it comes after the reset/increment above. `::before` appears before the
@@ -1588,7 +999,7 @@ fn compute_element_style(
                 PseudoElement::Before,
                 ua,
                 author,
-                &custom_properties,
+                &style.custom_properties,
             ),
             matching_pseudo_content(
                 dom,
@@ -1596,207 +1007,77 @@ fn compute_element_style(
                 PseudoElement::After,
                 ua,
                 author,
-                &custom_properties,
+                &style.custom_properties,
             ),
         ),
     };
-    let pseudo_before_content = resolve_content_parts(
+    style.pseudo_before_content = resolve_content_parts(
         before_parts,
         dom,
         element,
         counters,
         quote_depth,
-        &resolved_quotes,
+        &style.quotes,
     );
 
-    // `::first-letter`. A limited override style covering only the supported properties.
-    let mut first_letter_declarations = match pseudo {
-        Some(_) => Vec::new(),
-        None => matching_pseudo_declarations(dom, element, PseudoElement::FirstLetter, ua, author),
-    };
-    let first_letter_resolved;
-    if uses_variables(first_letter_declarations.iter().copied()) {
-        let properties = compute_custom_properties(
-            &custom_properties,
-            first_letter_declarations.iter().copied(),
-        );
-        first_letter_resolved =
-            resolve_declarations(first_letter_declarations.iter().copied(), &properties);
-        first_letter_declarations = first_letter_resolved.iter().collect();
-    }
-    let first_letter_style = compute_first_letter_style(
-        &first_letter_declarations,
-        resolved_font_size.0,
-        root_font_size,
-    );
-
-    let mut style = ComputedStyle {
-        display: resolved_display,
-        width: resolve_lp_or_auto(width, initial.width),
-        height: resolve_lp_or_auto(height, initial.height),
-        min_width: resolve_lp(min_width, initial.min_width),
-        min_height: resolve_lp(min_height, initial.min_height),
-        max_width: resolve_max_size(max_width),
-        max_height: resolve_max_size(max_height),
-        aspect_ratio: aspect_ratio.unwrap_or_default(),
-        margin_top: resolve_lp_or_auto(margin_top, initial.margin_top),
-        margin_right: resolve_lp_or_auto(margin_right, initial.margin_right),
-        margin_bottom: resolve_lp_or_auto(margin_bottom, initial.margin_bottom),
-        margin_left: resolve_lp_or_auto(margin_left, initial.margin_left),
-        padding_top: resolve_lp(padding_top, initial.padding_top),
-        padding_right: resolve_lp(padding_right, initial.padding_right),
-        padding_bottom: resolve_lp(padding_bottom, initial.padding_bottom),
-        padding_left: resolve_lp(padding_left, initial.padding_left),
-        border_top_width: resolve_len(border_top_width, initial.border_top_width),
-        border_right_width: resolve_len(border_right_width, initial.border_right_width),
-        border_bottom_width: resolve_len(border_bottom_width, initial.border_bottom_width),
-        border_left_width: resolve_len(border_left_width, initial.border_left_width),
-        border_top_color: resolved_border_top_color,
-        border_right_color: resolved_border_right_color,
-        border_bottom_color: resolved_border_bottom_color,
-        border_left_color: resolved_border_left_color,
-        border_top_style: border_top_style.unwrap_or(initial.border_top_style),
-        border_right_style: border_right_style.unwrap_or(initial.border_right_style),
-        border_bottom_style: border_bottom_style.unwrap_or(initial.border_bottom_style),
-        border_left_style: border_left_style.unwrap_or(initial.border_left_style),
-        border_top_left_radius: resolve_corner_radius(
-            border_top_left_radius,
-            initial.border_top_left_radius,
-        ),
-        border_top_right_radius: resolve_corner_radius(
-            border_top_right_radius,
-            initial.border_top_right_radius,
-        ),
-        border_bottom_right_radius: resolve_corner_radius(
-            border_bottom_right_radius,
-            initial.border_bottom_right_radius,
-        ),
-        border_bottom_left_radius: resolve_corner_radius(
-            border_bottom_left_radius,
-            initial.border_bottom_left_radius,
-        ),
-        font_size: resolved_font_size,
-        font_family: font_family.unwrap_or(inherited_font_family),
-        font_weight: font_weight.unwrap_or(inherited_font_weight),
-        font_style: font_style.unwrap_or(inherited_font_style),
-        color: resolved_color,
-        background_color: resolved_background_color,
-        background_image: background_image.or(initial.background_image),
-        background_position: resolved_background_position,
-        background_size: resolved_background_size,
-        background_repeat: background_repeat.unwrap_or(initial.background_repeat),
-        background_attachment: background_attachment.unwrap_or(initial.background_attachment),
-        text_decoration_line: text_decoration_line.unwrap_or(inherited_text_decoration_line),
-        pseudo_before_content,
-        // `compute_recursive` resolves it after processing the descendants and fills in this
-        // field (the unresolved `after_parts` are returned as the third element).
-        pseudo_after_content: None,
-        break_before: break_before.unwrap_or(initial.break_before),
-        break_after: break_after.unwrap_or(initial.break_after),
-        break_inside: break_inside.unwrap_or(initial.break_inside),
-        orphans: orphans.unwrap_or(initial.orphans),
-        widows: widows.unwrap_or(initial.widows),
-        bookmark_level: bookmark_level.unwrap_or(initial.bookmark_level),
-        bookmark_label: bookmark_label.unwrap_or_else(|| initial.bookmark_label.clone()),
-        bookmark_state: bookmark_state.unwrap_or(initial.bookmark_state),
-        float: resolved_float,
-        clear: clear.unwrap_or(initial.clear),
-        position: resolved_position,
-        top: resolve_lp_or_auto(top, initial.top),
-        right: resolve_lp_or_auto(right, initial.right),
-        bottom: resolve_lp_or_auto(bottom, initial.bottom),
-        left: resolve_lp_or_auto(left, initial.left),
-        text_align: text_align.unwrap_or(inherited_text_align),
-        line_height: resolved_line_height,
-        text_indent: resolve_lp(text_indent, inherited_text_indent),
-        white_space: white_space.unwrap_or(inherited_white_space),
-        letter_spacing: resolved_letter_spacing,
-        word_spacing: resolved_word_spacing,
-        text_transform: text_transform.unwrap_or(inherited_text_transform),
-        text_shadow: resolved_text_shadow,
-        text_overflow: text_overflow.unwrap_or_default(),
-        word_break: word_break.unwrap_or(inherited_word_break),
-        overflow_wrap: overflow_wrap.unwrap_or(inherited_overflow_wrap),
-        hyphens: hyphens.unwrap_or(inherited_hyphens),
-        text_emphasis_style: text_emphasis_style.unwrap_or(inherited_emphasis_style),
-        text_emphasis_color: resolved_text_emphasis_color,
-        text_emphasis_position: text_emphasis_position.unwrap_or(inherited_emphasis_position),
-        grid_template_columns: grid_template_columns
-            .map(|list| list.resolve(own_font_size, root_font_size))
-            .unwrap_or_default(),
-        grid_template_rows: grid_template_rows
-            .map(|list| list.resolve(own_font_size, root_font_size))
-            .unwrap_or_default(),
-        grid_auto_columns: grid_auto_columns
-            .map(|sizes| resolve_track_sizes(&sizes, own_font_size, root_font_size))
-            .unwrap_or_default(),
-        grid_auto_rows: grid_auto_rows
-            .map(|sizes| resolve_track_sizes(&sizes, own_font_size, root_font_size))
-            .unwrap_or_default(),
-        grid_auto_flow: grid_auto_flow.unwrap_or(initial.grid_auto_flow),
-        grid_template_areas: grid_template_areas.unwrap_or_default(),
-        grid_row_start: grid_row_start.unwrap_or(GridLine::Auto),
-        grid_row_end: grid_row_end.unwrap_or(GridLine::Auto),
-        grid_column_start: grid_column_start.unwrap_or(GridLine::Auto),
-        grid_column_end: grid_column_end.unwrap_or(GridLine::Auto),
-        justify_items: justify_items.unwrap_or(initial.justify_items),
-        justify_self: justify_self.unwrap_or(initial.justify_self),
-        border_collapse: border_collapse.unwrap_or(inherited_border_collapse),
-        border_spacing_horizontal: resolved_border_spacing_horizontal,
-        border_spacing_vertical: resolved_border_spacing_vertical,
-        caption_side: caption_side.unwrap_or(inherited_caption_side),
-        table_layout: table_layout.unwrap_or(initial.table_layout),
-        empty_cells: empty_cells.unwrap_or(inherited_empty_cells),
-        vertical_align: vertical_align
-            .map(|v| v.resolve(own_font_size, root_font_size))
-            .unwrap_or(initial.vertical_align),
-        list_style_type: list_style_type.unwrap_or(inherited_list_style_type),
-        list_style_position: list_style_position.unwrap_or(inherited_list_style_position),
-        list_style_image: list_style_image.unwrap_or(inherited_list_style_image),
-        overflow: overflow.unwrap_or(initial.overflow),
-        box_sizing: box_sizing.unwrap_or(initial.box_sizing),
-        z_index: z_index.unwrap_or(initial.z_index),
-        visibility: visibility.unwrap_or(inherited_visibility),
-        outline_width: resolve_len(outline_width, initial.outline_width),
-        outline_style: outline_style.unwrap_or(initial.outline_style),
-        outline_color: resolved_outline_color,
-        quotes: resolved_quotes,
-        first_letter_style,
-        object_fit: object_fit.unwrap_or(initial.object_fit),
-        object_position: resolved_object_position,
-        box_shadow: resolved_box_shadow,
-        flex_direction: flex_direction.unwrap_or(initial.flex_direction),
-        flex_wrap: flex_wrap.unwrap_or(initial.flex_wrap),
-        justify_content: justify_content.unwrap_or(initial.justify_content),
-        align_items: align_items.unwrap_or(initial.align_items),
-        align_content: align_content.unwrap_or(initial.align_content),
-        align_self: align_self.unwrap_or(initial.align_self),
-        flex_grow: flex_grow.unwrap_or(initial.flex_grow),
-        flex_shrink: flex_shrink.unwrap_or(initial.flex_shrink),
-        flex_basis: resolved_flex_basis,
-        row_gap: resolved_row_gap,
-        column_gap: resolved_column_gap,
-        transform: resolved_transform,
-        transform_origin: resolved_transform_origin,
-        opacity: resolved_opacity,
-        custom_properties,
-    };
-
-    // `inherit` on a non-inherited property takes the parent's computed value as it is.
-    if let Some(parent) = original_parent {
-        let mut copied = false;
-        for (property, keyword) in &css_wide {
-            if *keyword == CssWideKeyword::Inherit && !is_inherited(property) {
-                copy_computed(&mut style, parent, property);
-                copied = true;
-            }
-        }
-        if copied {
-            style.display = blockify(style.display, style.float, style.position);
-        }
+    if pseudo.is_none() {
+        style.first_letter_style =
+            first_letter_style(dom, element, &style, root_font_size, ua, author);
     }
 
     (style, pushed_counter_names, after_parts)
+}
+
+/// Apply `counter-reset` and `counter-increment`, and return the names of the counters pushed
+/// onto `counters`.
+fn apply_counters(
+    reset: Option<&[(String, i32)]>,
+    increment: Option<&[(String, i32)]>,
+    counters: &mut HashMap<String, Vec<i32>>,
+) -> Vec<String> {
+    let mut pushed_counter_names = Vec::new();
+    if let Some(resets) = reset {
+        for (name, value) in resets {
+            counters.entry(name.clone()).or_default().push(*value);
+            pushed_counter_names.push(name.clone());
+        }
+    }
+    if let Some(increments) = increment {
+        for (name, value) in increments {
+            let stack = counters.entry(name.clone()).or_default();
+            if stack.is_empty() {
+                // Implicit creation when no counter of that name exists in scope
+                // (a simplification: it should really persist for the whole document, but
+                // it is popped on leaving this element's subtree; a known simplification).
+                stack.push(0);
+                pushed_counter_names.push(name.clone());
+            }
+            *stack.last_mut().expect("just ensured non-empty") += value;
+        }
+    }
+    pushed_counter_names
+}
+
+/// The style of `element`'s `::first-letter`: a limited override style covering only the
+/// supported properties. `style` is the element's own.
+fn first_letter_style(
+    dom: &Dom,
+    element: NodeId,
+    style: &ComputedStyle,
+    root_font_size: f32,
+    ua: &Stylesheet,
+    author: &Stylesheet,
+) -> Option<FirstLetterStyle> {
+    let mut declarations =
+        matching_pseudo_declarations(dom, element, PseudoElement::FirstLetter, ua, author);
+    let resolved;
+    if uses_variables(declarations.iter().copied()) {
+        let properties =
+            compute_custom_properties(&style.custom_properties, declarations.iter().copied());
+        resolved = resolve_declarations(declarations.iter().copied(), &properties);
+        declarations = resolved.iter().collect();
+    }
+    compute_first_letter_style(&declarations, style.font_size.0, root_font_size)
 }
 
 /// The computed `display` of an element with the given `float` and `position`.
@@ -2048,15 +1329,6 @@ fn resolve_color(declared: Option<Color>, inherited: RgbaColor) -> RgbaColor {
             alpha,
         },
         Some(Color::CurrentColor) | None => inherited,
-    }
-}
-
-/// `Some(value)`, or `None` when the declaration is being applied as a reset.
-fn sel<T>(reset: bool, value: T) -> Option<T> {
-    if reset {
-        None
-    } else {
-        Some(value)
     }
 }
 
