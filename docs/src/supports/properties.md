@@ -34,7 +34,7 @@
 | `min-width` / `min-height` | ⚠️ | `<length>`/`<percentage>`/`calc()`(初期値`0`)。`auto`/`min-content`等のキーワードは非対応。`min-height`のパーセンテージはcontaining blockの高さが明示されている場合のみ解決され、それ以外は`0`扱い |
 | `max-width` / `max-height` | ⚠️ | `none`/`<length>`/`<percentage>`/`calc()`(初期値`none`)。`min > max`のときは`min`が勝つ(仕様通り)。`max-height`のパーセンテージはcontaining blockの高さが明示されている場合のみ解決され、それ以外は`none`扱い |
 | `aspect-ratio` | ⚠️ | `auto \| <ratio> \| auto <ratio>`。「幅確定→高さ導出」が基本で、「高さ確定→幅導出」はfloat/`inline-block`/絶対配置/`<img>`のshrink-to-fit文脈のみ(通常フローのブロックの`width: auto`はstretch優先、仕様通り)。`min-*`/`max-*`でクランプされて比が崩れた場合の再計算は行わない |
-| `margin` | ✅ | 1〜4値ショートハンド。`auto`(中央寄せ)・負値に対応 |
+| `margin` | ✅ | 1〜4値ショートハンド。`auto`(中央寄せ)・負値に対応。インライン要素では左右のみ効き(上下は仕様通り無視、`auto`は0)、折り返した場合は左マージンが最初の行、右マージンが最後の行に付く |
 | `margin-top` / `-right` / `-bottom` / `-left` | ✅ | 隣接兄弟間・親子間のマージン相殺に対応 |
 | `padding` | ✅ | 1〜4値ショートハンド |
 | `padding-top` / `-right` / `-bottom` / `-left` | ✅ | パーセンテージはcontaining block幅基準(仕様通り) |

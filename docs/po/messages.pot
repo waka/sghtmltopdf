@@ -4352,7 +4352,7 @@ msgid "✅"
 msgstr ""
 
 #: src/supports/properties.md:37
-msgid "1〜4値ショートハンド。`auto`(中央寄せ)・負値に対応"
+msgid "1〜4値ショートハンド。`auto`(中央寄せ)・負値に対応。インライン要素では左右のみ効き(上下は仕様通り無視、`auto`は0)、折り返した場合は左マージンが最初の行、右マージンが最後の行に付く"
 msgstr ""
 
 #: src/supports/properties.md:38
