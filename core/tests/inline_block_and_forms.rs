@@ -268,6 +268,110 @@ fn vertical_align_top_aligns_the_box_with_the_top_of_the_line() {
     );
 }
 
+/// The baseline of the line around the box of `x <span class="ib">{content}</span>`, and the
+/// box.
+fn line_around_inline_block(content: &str, css: &str) -> (f32, LaidOutBox) {
+    let (_, laid) = layout(
+        &format!(r#"<div>x <span class="ib">{content}</span></div>"#),
+        &format!(
+            "body, p, ul {{ margin: 0; line-height: 20px; }} \
+             .ib {{ display: inline-block; padding: 3px; margin: 5px 0 7px; }} {css}"
+        ),
+    );
+    let line = &all_lines(&laid)[0];
+    (line.rect.y + line.baseline, line.atomics[0].content.clone())
+}
+
+/// The baseline of the line of `b` that holds the text `HERE`.
+fn baseline_of_here(b: &LaidOutBox) -> f32 {
+    all_lines(b)
+        .iter()
+        .find(|l| l.runs.iter().any(|r| r.text.contains("HERE")))
+        .map(|l| l.rect.y + l.baseline)
+        .expect("a line with the text HERE")
+}
+
+#[test]
+fn an_inline_block_sits_on_the_baseline_of_its_last_line() {
+    // CSS2.1 section 10.8.1. Where the specification leaves it open (flex, grid), as Chrome.
+    for (content, css) in [
+        ("HERE", ""),
+        ("a<br>HERE", ""),
+        ("HERE", ".ib { height: 80px; }"),
+        ("<div>a</div><div>HERE</div>", ""),
+        ("<ul><li>a</li><li>HERE</li></ul>", ""),
+        (r#"HERE<div style="height: 30px"></div>"#, ""),
+        (r#"<div>HERE</div><div style="float: left">a</div>"#, ""),
+        (
+            r#"<div>HERE</div><div style="position: absolute">a</div>"#,
+            "",
+        ),
+        ("<div>HERE</div><table><tr><td>a</td></tr></table>", ""),
+        ("<table><tr><td>a</td></tr></table><div>HERE</div>", ""),
+        (r#"<div style="display: flex">HERE<p>a<br>b</p></div>"#, ""),
+        (
+            r#"<div style="display: grid"><p>HERE</p><p>a</p></div>"#,
+            "",
+        ),
+        (
+            r#"HERE <span style="display: inline-block; height: 40px; width: 9px"></span>"#,
+            "",
+        ),
+    ] {
+        let (line_baseline, b) = line_around_inline_block(content, css);
+        let own = baseline_of_here(&b);
+        assert!(
+            (own - line_baseline).abs() < 0.01,
+            "{content} {css}: the text is on {own}, the line on {line_baseline}"
+        );
+    }
+}
+
+#[test]
+fn a_relative_offset_inside_an_inline_block_does_not_move_its_baseline() {
+    let content = r#"<div style="position: relative; top: 12px">HERE</div>"#;
+    let (line_baseline, b) = line_around_inline_block(content, "");
+    assert!((baseline_of_here(&b) - 12.0 - line_baseline).abs() < 0.01);
+}
+
+#[test]
+fn the_empty_line_of_a_br_is_the_last_line_of_an_inline_block() {
+    let (line_baseline, b) = line_around_inline_block("HERE<br><br>", "");
+    assert!((baseline_of_here(&b) + 20.0 - line_baseline).abs() < 0.01);
+}
+
+#[test]
+fn an_inline_block_with_no_line_or_that_clips_sits_on_its_bottom_margin_edge() {
+    for (content, css) in [
+        ("", ".ib { width: 9px; height: 40px; }"),
+        ("a", ".ib { overflow: hidden; }"),
+        ("a", ".ib { overflow: auto; }"),
+        ("<table><tr><td>a</td></tr></table>", ""),
+    ] {
+        let (line_baseline, b) = line_around_inline_block(content, css);
+        let border_box = b.layout.border_box();
+        let bottom = border_box.y + border_box.height + 7.0;
+        assert!(
+            (bottom - line_baseline).abs() < 0.01,
+            "{content} {css}: the box ends at {bottom}, the line is on {line_baseline}"
+        );
+    }
+}
+
+#[test]
+fn a_line_holds_what_an_inline_block_has_below_its_baseline() {
+    // The padding and the margin below the text go under the baseline, and the next line
+    // starts below them.
+    let (_, laid) = layout(
+        r#"<p>x <span class="ib">a</span><br>after</p>"#,
+        "body, p { margin: 0; line-height: 20px; } \
+         .ib { display: inline-block; padding-bottom: 30px; margin-bottom: 10px; }",
+    );
+    let lines = all_lines(&laid);
+    assert_eq!(lines[0].rect.height, 60.0);
+    assert_lines_do_not_overlap(&lines);
+}
+
 // ===== Form elements =====
 
 #[test]

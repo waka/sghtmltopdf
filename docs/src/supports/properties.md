@@ -105,7 +105,7 @@
 | `letter-spacing` | ⚠️ | `normal`/`<length>`。パーセンテージは非対応 |
 | `word-spacing` | ⚠️ | `normal`/`<length>` |
 | `white-space` | ⚠️ | `normal`/`nowrap`/`pre`。`pre-wrap`/`pre-line`/`break-spaces`は非対応 |
-| `vertical-align` | ✅ | `baseline`/`sub`/`super`/`text-top`/`text-bottom`/`top`/`middle`/`bottom`/`<length>`/`<percentage>`。テーブルセル文脈では`top`/`middle`/`bottom`(と`baseline`)が意味を持つ |
+| `vertical-align` | ✅ | `baseline`/`sub`/`super`/`text-top`/`text-bottom`/`top`/`middle`/`bottom`/`<length>`/`<percentage>`。テーブルセル文脈では`top`/`middle`/`bottom`(と`baseline`)が意味を持つ。`inline-block`のベースラインは最後の行のベースライン(行が無い場合と`overflow`が`visible`以外の場合はマージンボックスの下端) |
 | `quotes` | ⚠️ | `none`または`"開き" "閉じ"`のペアの繰り返し。`content`の`open-quote`/`close-quote`と組で使う。継承プロパティ |
 
 ## 背景
