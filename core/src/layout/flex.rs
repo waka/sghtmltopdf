@@ -24,8 +24,9 @@ use crate::style::{
 };
 
 use super::block::{
-    box_style, clamp_used_width, layout_box_with_forced_size, measure_box_with_forced_width,
-    replaced_auto_content_size, resolve_border, resolve_padding, LaidOutBox, PosCtx,
+    box_style, clamp_used_width, has_no_padding, layout_box_with_forced_size,
+    measure_box_with_forced_width, replaced_auto_content_size, resolve_border, resolve_padding,
+    LaidOutBox, PosCtx,
 };
 use super::box_tree::{BoxContent, FlexBox, LayoutBox};
 use super::float_ctx::FloatContext;
@@ -381,6 +382,13 @@ fn container_taffy_style(style: &ComputedStyle, content_width: f32) -> tf::Style
 
 pub(super) fn item_taffy_style(style: &ComputedStyle) -> tf::Style {
     let border = resolve_border(style);
+    let map_padding = |padding| {
+        if has_no_padding(style) {
+            tf::LengthPercentage::length(0.0)
+        } else {
+            map_length_percentage(padding)
+        }
+    };
     tf::Style {
         size: tf::Size {
             width: map_dimension(style.width),
@@ -393,10 +401,10 @@ pub(super) fn item_taffy_style(style: &ComputedStyle) -> tf::Style {
             bottom: map_margin(style.margin_bottom),
         },
         padding: tf::Rect {
-            left: map_length_percentage(style.padding_left),
-            right: map_length_percentage(style.padding_right),
-            top: map_length_percentage(style.padding_top),
-            bottom: map_length_percentage(style.padding_bottom),
+            left: map_padding(style.padding_left),
+            right: map_padding(style.padding_right),
+            top: map_padding(style.padding_top),
+            bottom: map_padding(style.padding_bottom),
         },
         border: tf::Rect {
             left: tf::LengthPercentage::length(border.left),

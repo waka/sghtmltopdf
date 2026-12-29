@@ -1523,7 +1523,15 @@ fn definite_height_px(lp: LengthPercentage) -> Option<f32> {
     }
 }
 
+/// A table with collapsed borders has no padding of its own (CSS2.1 17.6.2).
+pub(crate) fn has_no_padding(style: &ComputedStyle) -> bool {
+    style.display == Display::Table && style.border_collapse == BorderCollapse::Collapse
+}
+
 pub(crate) fn resolve_padding(style: &ComputedStyle, basis: f32) -> EdgeSizes {
+    if has_no_padding(style) {
+        return EdgeSizes::default();
+    }
     EdgeSizes {
         top: resolve_lp(style.padding_top, basis),
         right: resolve_lp(style.padding_right, basis),

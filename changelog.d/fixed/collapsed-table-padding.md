@@ -1,0 +1,1 @@
+A table with `border-collapse: collapse` no longer has padding of its own, as CSS 2.1 section 17.6.2 says and browsers do. Its `padding` moved the cells in from the edges of the table and made the table taller. The padding of the cells is unchanged.
