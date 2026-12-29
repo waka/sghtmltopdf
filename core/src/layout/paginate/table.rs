@@ -952,7 +952,7 @@ pub(super) fn table_row_bottom(row: &LaidOutTableRow) -> f32 {
 
 /// The absolute Y of the bottom of the row itself: like [`table_row_bottom`], but leaving out the
 /// cells that span rows below.
-fn table_row_own_bottom(row: &LaidOutTableRow) -> f32 {
+pub(super) fn table_row_own_bottom(row: &LaidOutTableRow) -> f32 {
     if row.spans.is_empty() {
         return table_row_bottom(row);
     }

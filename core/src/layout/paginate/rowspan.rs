@@ -16,6 +16,7 @@ use super::super::block::{
 use super::super::box_tree::TableSection;
 use super::super::geometry::{Layout, Rect};
 use super::overflow::{paginate_alone_on, Overflow};
+use super::table::table_row_own_bottom;
 use super::{
     can_be_split, enclose_content, fragment_layout, margin_box_top, visible_bottom, Page, PageTops,
     PaginationState, OVERFLOW_EPSILON,
@@ -158,7 +159,8 @@ impl SpanningCells {
     /// The fragment put together so far was just placed on the current page as its last box, and
     /// its rows end at the in-page Y `foot`. `next_row` is the index in the table of the row that
     /// follows it: a cell spanning that row is split here, and the content of one that ended
-    /// above it is distributed over its parts.
+    /// above it is distributed over its parts, the last of which ends with the cell's own last
+    /// row.
     ///
     /// Content no part has room for goes to `overflow`. `later_top` is as in
     /// [`Self::needed_bottom`].
@@ -189,8 +191,22 @@ impl SpanningCells {
             .iter()
             .position(|row| row.section != TableSection::Head)
             .unwrap_or(0);
+        // Where they end is looked up before they are added to that row, which may be the one a
+        // cell ends with.
+        let feet: Vec<f32> = self
+            .crossing
+            .iter()
+            .map(|c| {
+                // The rows of the fragment go down to the one above `next_row`.
+                let rows_from_end = next_row.saturating_sub(c.span.end_row);
+                let end_row = table.rows.len().checked_sub(rows_from_end);
+                end_row
+                    .and_then(|i| table.rows.get(i))
+                    .map_or(foot, |row| table_row_own_bottom(row).min(foot))
+            })
+            .collect();
         if let Some(row) = table.rows.get_mut(first_row) {
-            for c in &mut self.crossing {
+            for (c, foot) in self.crossing.iter_mut().zip(feet) {
                 c.parts.push(CellPart {
                     page,
                     fragment,

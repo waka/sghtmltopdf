@@ -396,6 +396,91 @@ fn the_cell_is_drawn_on_every_page_its_rows_reach_and_ends_with_them() {
     );
 }
 
+/// Rows of 40px in two columns, whose first column holds cells of `spans` rows, the first cell
+/// with a 3px border.
+fn groups(spans: &[usize], head: &str) -> String {
+    let mut rows = String::new();
+    for (group, &span) in spans.iter().enumerate() {
+        let border = if group == 0 { "border:3px solid" } else { "" };
+        for i in 0..span {
+            let cell = match i {
+                0 => format!(r#"<td rowspan="{span}" style="padding:0;{border}">G{group}</td>"#),
+                _ => String::new(),
+            };
+            rows += &format!(r#"<tr>{cell}<td style="height:40px">r</td></tr>"#);
+        }
+    }
+    format!("<table>{head}<tbody>{rows}</tbody></table>")
+}
+
+#[test]
+fn the_cell_ends_with_its_own_last_row_when_rows_follow_it_on_the_page() {
+    // Seven rows of 40px fit on a page, so three rows of the first cell are on the second one,
+    // with two rows below them.
+    assert_eq!(
+        spanning_cell_parts(&paginate(&groups(&[10, 1, 1], ""))),
+        [
+            vec![(0.0, 280.0, 3.0, 0.0)],
+            vec![
+                (0.0, 120.0, 0.0, 3.0),
+                (120.0, 160.0, 0.0, 0.0),
+                (160.0, 200.0, 0.0, 0.0)
+            ],
+        ]
+    );
+    // The same where the cell ends with the first row of the page, and a cell that spans rows
+    // itself follows it.
+    assert_eq!(
+        spanning_cell_parts(&paginate(&groups(&[8, 3], ""))),
+        [
+            vec![(0.0, 280.0, 3.0, 0.0)],
+            vec![(0.0, 40.0, 0.0, 3.0), (40.0, 160.0, 0.0, 0.0)],
+        ]
+    );
+    // And below a repeated head, 20px high: again seven rows on a page.
+    let head = "<thead><tr><th>H1</th><th>H2</th></tr></thead>";
+    let parts = spanning_cell_parts(&paginate(&groups(&[9, 1], head)));
+    assert_eq!(
+        parts[1],
+        [
+            (0.0, 20.0, 0.0, 0.0),
+            (20.0, 100.0, 0.0, 3.0),
+            (100.0, 140.0, 0.0, 0.0)
+        ]
+    );
+}
+
+#[test]
+fn cells_side_by_side_that_end_with_different_rows_each_end_with_their_own() {
+    // Seven rows of 40px fit on a page. The first cell ends with the first row of the second
+    // page, the other one with the third row there, and two rows follow.
+    let rows: String = (2..=12)
+        .map(|i| {
+            let cells = match i {
+                9 | 10 => "<td>x</td>",
+                11 | 12 => "<td>x</td><td>y</td>",
+                _ => "",
+            };
+            format!(r#"<tr>{cells}<td style="height:40px">r{i}</td></tr>"#)
+        })
+        .collect();
+    let pages = paginate(&format!(
+        r#"<table><tr><td rowspan="8" id="a">A</td><td rowspan="10" id="b">B</td>
+           <td style="height:40px">r1</td></tr>{rows}</table>"#
+    ));
+    let LaidOutContent::Table(table) = &pages[1].boxes[0].content else {
+        panic!("the table goes on on the second page");
+    };
+    // The parts of the two cells stand in the first row, after its own cell.
+    let bottoms: Vec<f32> = table.rows[0]
+        .cells
+        .iter()
+        .map(|c| c.layout.border_box())
+        .map(|rect| rect.y + rect.height)
+        .collect();
+    assert_eq!(bottoms, [40.0, 40.0, 120.0]);
+}
+
 #[test]
 fn a_cell_with_opacity_keeps_its_content_on_every_page() {
     let pages = paginate(&group(r#"style="opacity:0.5""#, &text(30), 20, 40));
