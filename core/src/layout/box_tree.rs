@@ -143,6 +143,16 @@ pub enum BoxContent {
 #[derive(Debug, Clone)]
 pub struct FlexBox {
     pub items: Vec<LayoutBox>,
+    pub out_of_flow: Vec<OutOfFlowChild>,
+}
+
+/// A `position: absolute`/`fixed` child of a flex or grid container. It is no item: it takes no
+/// part in the layout of the container (CSS Flexbox section 4.1, CSS Grid section 9).
+#[derive(Debug, Clone)]
+pub struct OutOfFlowChild {
+    /// How many items come before it, which keeps its place in the document order.
+    pub items_before: usize,
+    pub child: LayoutBox,
 }
 
 /// A `display: grid` container. Structurally identical to [`FlexBox`]; only the taffy
@@ -150,6 +160,7 @@ pub struct FlexBox {
 #[derive(Debug, Clone)]
 pub struct GridBox {
     pub items: Vec<LayoutBox>,
+    pub out_of_flow: Vec<OutOfFlowChild>,
 }
 
 /// The content of an `<img>` element. Built by `resolve_images`.
@@ -508,11 +519,10 @@ fn build_element_box(
         ));
     }
     if style.display == Display::Grid {
+        let FlexBox { items, out_of_flow } = build_flex_box(dom, styles, node);
         return Some(LayoutBox::for_node(
             node,
-            BoxContent::Grid(GridBox {
-                items: build_flex_box(dom, styles, node).items,
-            }),
+            BoxContent::Grid(GridBox { items, out_of_flow }),
         ));
     }
 
@@ -617,13 +627,15 @@ pub fn resolve_images(
             }
         }
         BoxContent::Flex(flex) => {
-            for item in &mut flex.items {
-                resolve_images(item, dom, styles, image_cache);
+            let out_of_flow = flex.out_of_flow.iter_mut().map(|o| &mut o.child);
+            for child in flex.items.iter_mut().chain(out_of_flow) {
+                resolve_images(child, dom, styles, image_cache);
             }
         }
         BoxContent::Grid(grid) => {
-            for item in &mut grid.items {
-                resolve_images(item, dom, styles, image_cache);
+            let out_of_flow = grid.out_of_flow.iter_mut().map(|o| &mut o.child);
+            for child in grid.items.iter_mut().chain(out_of_flow) {
+                resolve_images(child, dom, styles, image_cache);
             }
         }
         // Descend into the atomic boxes that take part in a line (an inline `<img>` and
@@ -1224,8 +1236,11 @@ fn read_span(dom: &Dom, node: NodeId) -> usize {
 /// anonymous flex item (CSS Flexbox section 4). A run of nothing but whitespace produces no
 /// item. A `display: none` child generates no box, so text either side of one counts as
 /// contiguous and gathers into a single item.
+///
+/// A `position: absolute`/`fixed` child is kept apart from the items ([`OutOfFlowChild`]).
 fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: NodeId) -> FlexBox {
     let mut items = Vec::new();
+    let mut out_of_flow = Vec::new();
     let mut pending_spans: Vec<InlineSpan> = Vec::new();
 
     for child in box_children(dom, styles, node) {
@@ -1233,14 +1248,23 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
         let is_element = child.pseudo_element_of().is_some()
             || matches!(dom.node(child).data, NodeData::Element { .. });
         if is_element {
-            if styles.get(&child).map(|s| s.display) == Some(Display::None) {
+            let style = styles.get(&child);
+            if style.map(|s| s.display) == Some(Display::None) {
                 continue;
             }
             // An element always becomes its own item, so the text accumulated so far is
             // settled as an anonymous item first.
             flush_pending_spans(&mut pending_spans, &mut items);
-            if let Some(item) = build_box_for_element(dom, styles, child) {
-                items.push(item);
+            let Some(child) = build_box_for_element(dom, styles, child) else {
+                continue;
+            };
+            if style.is_some_and(|s| s.position.is_out_of_flow()) {
+                out_of_flow.push(OutOfFlowChild {
+                    items_before: items.len(),
+                    child,
+                });
+            } else {
+                items.push(child);
             }
         } else if matches!(dom.node(child).data, NodeData::Text { .. }) {
             collect_spans(dom, styles, child, &mut pending_spans);
@@ -1248,7 +1272,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
     }
     flush_pending_spans(&mut pending_spans, &mut items);
 
-    FlexBox { items }
+    FlexBox { items, out_of_flow }
 }
 
 /// Walk a table's `children`, collecting each `table-row` as a row and recording the first

@@ -17,7 +17,7 @@ use crate::style::{
     TrackBreadth, TrackComponent, TrackList, TrackSize,
 };
 
-use super::block::{LaidOutBox, PosCtx};
+use super::block::{LaidOutBox, PosCtx, StaticContainer};
 use super::box_tree::GridBox;
 use super::flex::{layout_taffy_subtree, TaffyMode};
 
@@ -47,6 +47,7 @@ pub(super) fn layout_grid(
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     container_style: &ComputedStyle,
+    container: &StaticContainer,
     content_width: f32,
     content_x: f32,
     content_y: f32,
@@ -54,9 +55,11 @@ pub(super) fn layout_grid(
 ) -> (LaidOutGrid, f32) {
     let result = layout_taffy_subtree(
         &grid.items,
+        &grid.out_of_flow,
         styles,
         fonts,
         container_style,
+        container,
         content_width,
         content_x,
         content_y,

@@ -53,6 +53,8 @@
 * 相対色構文(`rgb(from ...)`)と`color()`(`color-mix()`は対応済み)
 * アニメーション・トランジション・`filter`(静的な出力のため)
 * `position: sticky`、`display: inline-grid`、subgrid
+* `position: fixed`の子をflex/gridコンテナの直下に置き、`top`/`bottom`(または`left`/`right`)が両方`auto`のときの静的位置(ページ領域の左上隅を基準に置きます。`absolute`は対応済み)
+* gridコンテナの直下に置いた`absolute`の子の`grid-row`/`grid-column`(グリッド領域ではなく、positioned祖先のpadding boxを基準に置きます)
 * `::first-line`、`::marker`(`:is()`/`:where()`/`:has()`は対応済み)
 
 値の文法では、`calc()`と括弧のネストが32段までです。

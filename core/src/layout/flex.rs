@@ -24,11 +24,13 @@ use crate::style::{
 };
 
 use super::block::{
-    box_style, clamp_used_width, layout_box_with_forced_size, measure_box_with_forced_width,
-    replaced_auto_content_size, resolve_border, resolve_padding, LaidOutBox, PosCtx,
+    box_style, clamp_used_width, layout_box_with_forced_size, layout_out_of_flow_child,
+    measure_box_with_forced_width, replaced_auto_content_size, resolve_border, resolve_padding,
+    LaidOutBox, PosCtx, StaticAlign, StaticContainer, StaticPosition,
 };
-use super::box_tree::{BoxContent, FlexBox, LayoutBox};
+use super::box_tree::{BoxContent, FlexBox, LayoutBox, OutOfFlowChild};
 use super::float_ctx::FloatContext;
+use super::geometry::Rect;
 use super::table::measure_natural_content_width;
 
 /// Lay the flex items out inside the flex container's content box (starting at
@@ -41,6 +43,7 @@ pub(super) fn layout_flex(
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     container_style: &ComputedStyle,
+    container: &StaticContainer,
     content_width: f32,
     content_x: f32,
     content_y: f32,
@@ -48,9 +51,11 @@ pub(super) fn layout_flex(
 ) -> (Vec<LaidOutBox>, f32) {
     let result = layout_taffy_subtree(
         &flex.items,
+        &flex.out_of_flow,
         styles,
         fonts,
         container_style,
+        container,
         content_width,
         content_x,
         content_y,
@@ -86,19 +91,25 @@ pub(super) struct GridRowTracks {
 
 /// Lay flex/grid items out with taffy and convert them into the existing `LaidOutBox`
 /// (the two-pass approach).
+///
+/// The `out_of_flow` children are unknown to taffy. They are laid out after it, when the size of
+/// the container is known, each in its place among the items: the positioned boxes are painted
+/// in the order they are collected.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout_taffy_subtree(
     flex_items: &[LayoutBox],
+    out_of_flow: &[OutOfFlowChild],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     container_style: &ComputedStyle,
+    container: &StaticContainer,
     content_width: f32,
     content_x: f32,
     content_y: f32,
     mode: TaffyMode,
     pos: &mut PosCtx,
 ) -> TaffySubtreeLayout {
-    if flex_items.is_empty() {
+    if flex_items.is_empty() && out_of_flow.is_empty() {
         return TaffySubtreeLayout {
             items: Vec::new(),
             container_height: 0.0,
@@ -154,8 +165,21 @@ pub(super) fn layout_taffy_subtree(
         TaffyMode::Flex => container_taffy_style(container_style, content_width),
         TaffyMode::Grid => super::grid::container_taffy_style(container_style, content_width),
     };
+    // taffy sizes no tracks for a node without children, but the explicit rows of a grid are
+    // there with nothing in them too. A child that is out of its flow makes it size them.
+    let mut children = leaves.clone();
+    if mode == TaffyMode::Grid && children.is_empty() {
+        let placeholder = tf::Style {
+            position: tf::Position::Absolute,
+            ..Default::default()
+        };
+        children.push(
+            tree.new_leaf(placeholder)
+                .expect("adding a leaf node to taffy cannot fail"),
+        );
+    }
     let root = tree
-        .new_with_children(root_style, &leaves)
+        .new_with_children(root_style, &children)
         .expect("adding the root node to taffy cannot fail");
 
     // The measure callback is called many times for the same item, from each of taffy's
@@ -265,8 +289,37 @@ pub(super) fn layout_taffy_subtree(
     )
     .expect("compute_layout_with_measure cannot fail");
 
+    let container_height = tree
+        .layout(root)
+        .expect("just computed by compute_layout_with_measure")
+        .size
+        .height;
+
+    let content_box = Rect {
+        x: content_x,
+        y: content_y,
+        width: content_width,
+        height: (container.used_height)(container_height),
+    };
+    let place_out_of_flow = |child: &LayoutBox, pos: &mut PosCtx| {
+        let style = box_style(child, styles);
+        let (align_x, align_y) = static_alignment(container_style, &style, mode);
+        let static_position = StaticPosition {
+            container,
+            content_box,
+            align_x,
+            align_y,
+        };
+        layout_out_of_flow_child(child, &style, styles, fonts, Some(&static_position), pos);
+    };
+    let mut out_of_flow = out_of_flow.iter().peekable();
+
     let mut result = Vec::with_capacity(flex_items.len());
     for (index, item) in flex_items.iter().enumerate() {
+        while let Some(o) = out_of_flow.next_if(|o| o.items_before <= index) {
+            place_out_of_flow(&o.child, pos);
+        }
+
         let leaf = leaves[index];
         let item_layout = tree
             .layout(leaf)
@@ -321,9 +374,9 @@ pub(super) fn layout_taffy_subtree(
         result.push(laid);
     }
 
-    let root_layout = tree
-        .layout(root)
-        .expect("just computed by compute_layout_with_measure");
+    for o in out_of_flow {
+        place_out_of_flow(&o.child, pos);
+    }
 
     // Extract the row track information used for grid pagination.
     let row_tracks = match (mode, tree.detailed_layout_info(root)) {
@@ -336,8 +389,59 @@ pub(super) fn layout_taffy_subtree(
 
     TaffySubtreeLayout {
         items: result,
-        container_height: root_layout.size.height,
+        container_height,
         row_tracks,
+    }
+}
+
+/// How an out-of-flow child with `auto` offsets is aligned in the content box of its container,
+/// horizontally and vertically: as the only item would be (CSS Flexbox section 4.1, CSS Grid
+/// section 9).
+fn static_alignment(
+    container: &ComputedStyle,
+    child: &ComputedStyle,
+    mode: TaffyMode,
+) -> (StaticAlign, StaticAlign) {
+    let self_align = |own: AlignSelf, items: AlignItems| match own {
+        AlignSelf::FlexStart | AlignSelf::Stretch | AlignSelf::Baseline => StaticAlign::Start,
+        AlignSelf::FlexEnd => StaticAlign::End,
+        AlignSelf::Center => StaticAlign::Center,
+        AlignSelf::Auto => match items {
+            AlignItems::FlexStart | AlignItems::Stretch | AlignItems::Baseline => {
+                StaticAlign::Start
+            }
+            AlignItems::FlexEnd => StaticAlign::End,
+            AlignItems::Center => StaticAlign::Center,
+        },
+    };
+    let align_self = self_align(child.align_self, container.align_items);
+    if mode == TaffyMode::Grid {
+        let justify_self = self_align(child.justify_self, container.justify_items);
+        return (justify_self, align_self);
+    }
+
+    // With a single item, `space-between` falls back to `flex-start`, and `space-around` and
+    // `space-evenly` to `center` (CSS Flexbox section 8.2, CSS Box Alignment section 5.3).
+    let main = match container.justify_content {
+        JustifyContent::Normal | JustifyContent::FlexStart | JustifyContent::SpaceBetween => {
+            StaticAlign::Start
+        }
+        JustifyContent::FlexEnd => StaticAlign::End,
+        JustifyContent::Center | JustifyContent::SpaceAround | JustifyContent::SpaceEvenly => {
+            StaticAlign::Center
+        }
+    };
+    let main = match container.flex_direction {
+        FlexDirection::Row | FlexDirection::Column => main,
+        FlexDirection::RowReverse | FlexDirection::ColumnReverse => main.reversed(),
+    };
+    let cross = match container.flex_wrap {
+        FlexWrap::NoWrap | FlexWrap::Wrap => align_self,
+        FlexWrap::WrapReverse => align_self.reversed(),
+    };
+    match container.flex_direction {
+        FlexDirection::Row | FlexDirection::RowReverse => (main, cross),
+        FlexDirection::Column | FlexDirection::ColumnReverse => (cross, main),
     }
 }
 

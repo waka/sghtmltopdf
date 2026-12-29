@@ -421,7 +421,8 @@ fn find_ancestor_padding_box_origin<'a>(
     None
 }
 
-fn find_node_padding_origin(b: &LaidOutBox, node: NodeId) -> Option<(f32, f32)> {
+/// The top left of the padding box of `node`, if it is `b` or in it.
+pub(super) fn find_node_padding_origin(b: &LaidOutBox, node: NodeId) -> Option<(f32, f32)> {
     if b.node == Some(node) {
         return Some((
             b.layout.content.x - b.layout.padding.left,
