@@ -22,6 +22,7 @@ use super::inline::{
     apply_text_overflow, clear_word_width_cache, finish_line, layout_inline_content, shape_run,
     LineBox,
 };
+use super::paginate::find_node_padding_origin;
 use super::table::{fills_containing_block, layout_table};
 
 /// The fixed gap (px) between a marker (`list-style-position: outside`) and the content edge.
@@ -836,6 +837,7 @@ pub(super) fn layout_out_of_flow_child(
             AbsCB::Ancestor { height, .. } => height,
         }
     };
+    let first_inside = pos.out.len();
     let mut float_ctx = FloatContext::new();
     let mut laid = layout_box_with_forced_width(
         child,
@@ -870,7 +872,25 @@ pub(super) fn layout_out_of_flow_child(
             };
         }
     }
-    pos.out.push(PositionedBox { laid, kind });
+
+    // This box is on no page itself, only over one, so a positioned box placed against an
+    // ancestor in it goes along with it: to where that ancestor is now, and to the same pages.
+    for inside in &mut pos.out[first_inside..] {
+        let PositionedKind::AbsoluteAncestor {
+            node,
+            padding_box_origin: (x, y),
+        } = inside.kind
+        else {
+            continue;
+        };
+        if let Some((now_x, now_y)) = find_node_padding_origin(&laid, node) {
+            shift_box_x_in_place(&mut inside.laid, now_x - x);
+            shift_box_y_in_place(&mut inside.laid, y - now_y);
+            inside.kind = kind;
+        }
+    }
+    // It is painted under them, as it comes first in the document.
+    pos.out.insert(first_inside, PositionedBox { laid, kind });
 }
 
 /// The shrink-to-fit (content-based) content width. Shared by the atomic box of

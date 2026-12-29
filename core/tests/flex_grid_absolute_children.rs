@@ -385,6 +385,52 @@ fn absolute_children_are_painted_in_tree_order() {
     }
 }
 
+// ---- In a container that is out of flow itself ----
+
+/// An absolutely positioned box is the containing block of the ones in it (CSS 2.1 section
+/// 10.1), here a 200x100 box at (50, 60). They are painted over it, as it comes first.
+#[test]
+fn an_absolute_child_of_an_absolute_container_is_drawn_in_it() {
+    for display in ["flex", "grid", "block"] {
+        let r = Rendered::new(&format!(
+            r#"<div id="c" style="display:{display};position:absolute;left:50px;top:60px;
+                width:200px;height:100px">
+              <div id="a" class="a" style="top:5px;right:0">a<b id="b" class="a"
+                style="left:10px;top:3px">b</b></div><div class="i">x</div></div>"#
+        ));
+        assert_eq!(r.xy("a"), (210.0, 65.0), "{display}");
+        assert_eq!(r.xy("b"), (220.0, 68.0), "{display}");
+        let order: Vec<_> = r.pages[0].boxes.iter().filter_map(|b| b.node).collect();
+        let expected =
+            ["c", "a", "b"].map(|id| element_by_id(&r.dom, r.dom.document(), id).unwrap());
+        assert!(order.ends_with(&expected), "{display}: {order:?}");
+    }
+}
+
+/// `fixed` repeats on every page with all that is in it. The box is 100px high and ends 10px
+/// above the bottom of the page area.
+#[test]
+fn an_absolute_child_of_a_fixed_container_is_drawn_on_every_page() {
+    let page_height = PageSettings::default().content_height();
+    for display in ["flex", "grid", "block"] {
+        let r = Rendered::new(&format!(
+            r#"<div id="c" style="display:{display};position:fixed;left:50px;bottom:10px;
+                width:200px;height:100px">
+              <b id="a" class="a" style="top:5px;right:0">a</b><div class="i">x</div></div>
+            <div style="height:800px">one</div><div style="height:800px">two</div>"#
+        ));
+        assert!(r.pages.len() >= 2);
+        let found: Vec<_> = r
+            .all("a")
+            .iter()
+            .map(|(page, b)| (*page, round(b.x), round(b.y)))
+            .collect();
+        let y = round(page_height - 10.0 - 100.0 + 5.0);
+        let expected: Vec<_> = (0..r.pages.len()).map(|page| (page, 210.0, y)).collect();
+        assert_eq!(found, expected, "{display}");
+    }
+}
+
 // ---- `auto` offsets: the static position ----
 
 /// A 40x20 child of a 300x100 container, as if it were the only item.
