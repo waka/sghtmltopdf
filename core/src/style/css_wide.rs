@@ -71,7 +71,7 @@ pub struct CssWideDeclaration {
 }
 
 /// Whether the style computation inherits `property` when it is not declared. This follows
-/// what `compute_element_style` does, so the two always agree.
+/// what `computed::resolve` does, so the two always agree.
 pub(super) fn is_inherited(property: &PropertyDeclaration) -> bool {
     use PropertyDeclaration as D;
     matches!(
