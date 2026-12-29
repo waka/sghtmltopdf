@@ -1338,7 +1338,7 @@ msgid "96"
 msgstr ""
 
 #: src/usage/cli/reference.md:91
-msgid "CSS pxを何dpiとして解釈するか。`72`にすると1px=1pt"
+msgid "受け付けるが、レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
 msgstr ""
 
 #: src/usage/cli/reference.md:92
@@ -1350,7 +1350,7 @@ msgid "1.0"
 msgstr ""
 
 #: src/usage/cli/reference.md:92
-msgid "拡大率。`--dpi`の係数に掛かる"
+msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
 msgstr ""
 
 #: src/usage/cli/reference.md:93
@@ -7679,7 +7679,7 @@ msgid "`-d, --dpi <dpi>`"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:34
-msgid "既定96"
+msgid "既定96。レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
 msgstr ""
 
 #: src/migration/wkhtmltopdf-options.md:35

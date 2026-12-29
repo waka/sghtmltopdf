@@ -1,0 +1,1 @@
+`--dpi` (`dpi:` in the Ruby gem, `?dpi` on the server) changes neither the layout nor the paper, as in wkhtmltopdf (#215). It is still accepted, so wkhtmltopdf command lines and wicked_pdf configs keep working. It read a CSS px at the given dpi, so a config with `dpi: 300` for image quality drew its content and its paper at about 0.32 times the size.

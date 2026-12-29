@@ -87,12 +87,13 @@ pub(crate) struct DocumentSetup {
     /// The page size and margins: `--page-size` and the margin options, with the `size` and
     /// `margin` of the document's own `@page` rules applied over them.
     pub(crate) settings: PageSettings,
-    /// The same page before smart shrinking, which lays the document out on a larger one. What
-    /// is in the margins is laid out from it: margin boxes and the header and footer lines are
-    /// not shrunk, and the header and footer HTML is shrunk on its own.
+    /// The same page before the zoom and smart shrinking, which lay the document out on a page
+    /// of another size. What is in the margins is laid out from it: margin boxes and the header
+    /// and footer lines are neither zoomed nor shrunk, and the header and footer HTML is zoomed
+    /// and shrunk on its own.
     pub(crate) unshrunk: PageSettings,
-    /// The CSS px to PDF pt factor of `settings`: that of [`PdfOutputOptions::scale`], smaller
-    /// when the document is shrunk.
+    /// The CSS px to PDF pt factor of `settings`: that of [`PdfOutputOptions::scale`], times the
+    /// zoom, and smaller when the document is shrunk.
     pub(crate) scale: f32,
     /// The `@page` rules, for drawing the margin boxes.
     pub(crate) page_rules: Vec<PageRule>,

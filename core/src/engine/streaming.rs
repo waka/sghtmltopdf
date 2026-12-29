@@ -9,8 +9,8 @@ use super::{
     build_page_overlays, check_deadline, checked_page_count_add, collect_bookmarks,
     collect_headings, ensure_default_font, fonts_for_document, front_setup,
     load_overlay_font_faces, page_rules_with_extra, pdf_title, record_streaming_headings,
-    render_standalone_document, warn_unresolved_font_families, Engine, EngineError, EngineOptions,
-    Fonts, OverlayCache, PageValues, Pdf, TocHeading,
+    render_standalone_document, scaled_page_settings, shrunk_setup, warn_unresolved_font_families,
+    Engine, EngineError, EngineOptions, Fonts, OverlayCache, PageValues, Pdf, TocHeading,
 };
 use crate::fonts::{
     ensure_cjk_fallback_font, load_new_font_faces, warn_uncovered_chars, FontCollection,
@@ -94,8 +94,10 @@ pub(super) struct StreamingState {
     /// The top-level elements without a decoration already laid out, with the absolute index
     /// of the page each ends on: their own styles are freed once that page is written.
     finished_undecorated: Vec<(usize, NodeId)>,
-    /// The page geometry (used to compute the overlay areas).
+    /// The page the document is laid out on, made larger or smaller by the zoom.
     page_settings: PageSettings,
+    /// The same page before the zoom (used to compute the overlay areas).
+    unshrunk: PageSettings,
     /// The `font-family` names already warned about as unresolvable (so the same warning is
     /// not repeated).
     warned_font_families: Vec<String>,
@@ -289,7 +291,10 @@ impl<S: Sink> Engine<S> {
             &self.options.header_footer_html.placeholders,
             &values,
         );
-        let page_settings = apply_page_rule_settings_override(self.options.settings, &page_rules);
+        let unshrunk = apply_page_rule_settings_override(self.options.settings, &page_rules);
+        // As `paginate_shrunk` does without smart shrinking, which is refused below.
+        let factor = 1.0 / self.options.output.zoom;
+        let page_settings = scaled_page_settings(&unshrunk, factor);
         // A backward-referencing selector always fails to match. It is not an error, but the
         // result changing silently is worth avoiding, so it is warned about.
         let unsafe_selectors = streaming_unsafe_selectors(&author);
@@ -428,9 +433,8 @@ impl<S: Sink> Engine<S> {
 
         let document = Rc::new(DocumentSetup {
             settings: page_settings,
-            // Smart shrinking is refused in streaming mode above.
-            unshrunk: page_settings,
-            scale: self.options.output.scale,
+            unshrunk,
+            scale: self.options.output.scale / factor,
             page_rules: page_rules.clone(),
             base_href: base_href.clone(),
             fonts: fonts.view(),
@@ -454,7 +458,7 @@ impl<S: Sink> Engine<S> {
                 .expect("the sink is held until the writer is made");
             let mut writer = StreamingPdfWriter::with_options(
                 fonts,
-                page_settings,
+                unshrunk,
                 sink,
                 page_rules,
                 LinkSettings {
@@ -480,19 +484,20 @@ impl<S: Sink> Engine<S> {
                 &root_properties,
             );
             if let Some(html) = &self.options.cover_html {
-                writer.begin_document(
-                    DestinationScope::FIRST,
-                    Rc::clone(&front_setup),
-                    HashMap::new(),
-                    None,
-                );
-                let (pages, styles, _) = render_standalone_document(
+                let (pages, styles, factor) = render_standalone_document(
                     html,
                     fonts,
-                    &page_settings,
+                    &unshrunk,
+                    self.options.output.zoom,
                     false,
                     self.options.deadline,
                 )?;
+                writer.begin_document(
+                    DestinationScope::FIRST,
+                    shrunk_setup(&front_setup, factor),
+                    HashMap::new(),
+                    None,
+                );
                 for page in pages {
                     check_deadline(self.options.deadline)?;
                     writer.set_next_page_role(PageRole::Cover);
@@ -554,6 +559,7 @@ impl<S: Sink> Engine<S> {
             finished_runs: Vec::new(),
             finished_undecorated: Vec::new(),
             page_settings,
+            unshrunk,
             warned_font_families: Vec::new(),
             warned_uncovered_chars: HashSet::new(),
             warned_unplaced_fixed: false,
@@ -1010,7 +1016,7 @@ fn write_streamed_page<S: Sink>(
         let overlays = build_page_overlays(
             &options.header_footer_html,
             fonts,
-            &state.page_settings,
+            &state.unshrunk,
             &PageValues {
                 number: page_number,
                 total: None,
@@ -1024,6 +1030,7 @@ fn write_streamed_page<S: Sink>(
             options.allow_remote_assets,
             overlay_cache,
             options.content.load_images,
+            options.output.zoom,
             false,
             options.deadline,
         )?;

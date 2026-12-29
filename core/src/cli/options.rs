@@ -8,7 +8,7 @@ use clap::{ArgAction, ArgMatches, Args, Parser, ValueEnum};
 
 use crate::engine::{ContentOptions, GenericFamily, LocalAccess, Mode};
 use crate::layout::{PageSettings, PageSize};
-use crate::pdf::{unix_from_iso8601, DocumentMetadata, PdfOutputOptions};
+use crate::pdf::{unix_from_iso8601, DocumentMetadata, PdfOutputOptions, DEFAULT_SCALE};
 
 use super::header_footer::{MarginBoxText, SimpleHeaderFooter};
 use super::toc::TocOptions;
@@ -249,11 +249,13 @@ pub struct ConvertArgs {
     #[arg(long, value_name = "DATE", value_parser = parse_creation_date)]
     pub creation_date: Option<i64>,
 
-    /// What dpi a CSS px is read as (default 96; 72 makes 1px = 1pt)
+    /// Accepted so wkhtmltopdf command lines keep working. As in wkhtmltopdf, it changes
+    /// neither the layout nor the paper (default 96)
     #[arg(short = 'd', long, value_name = "DPI", default_value_t = 96.0)]
     pub dpi: f32,
 
-    /// Scale factor (default 1.0)
+    /// Draw the content this many times larger and keep the paper size and margins, as
+    /// wkhtmltopdf does (default 1.0)
     #[arg(long, value_name = "FACTOR", default_value_t = 1.0)]
     pub zoom: f32,
 
@@ -631,7 +633,10 @@ impl ConvertArgs {
                 language: None,
             },
             compress: !self.no_pdf_compression,
-            scale: PdfOutputOptions::scale_from_dpi_and_zoom(self.dpi, self.zoom),
+            // `--dpi` changes nothing, as in wkhtmltopdf. The engine applies `zoom`, so that
+            // the paper keeps its size.
+            scale: DEFAULT_SCALE,
+            zoom: self.zoom,
             grayscale: self.grayscale,
             header_line: self.header_line,
             footer_line: self.footer_line,

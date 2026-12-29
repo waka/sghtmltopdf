@@ -228,6 +228,37 @@ fn smart_shrinking_shrinks_each_document_on_its_own() {
 }
 
 #[test]
+fn zoom_applies_to_every_document() {
+    let documents = [
+        "<p><a href='#t'>one</a></p><p id='t'>t</p>",
+        "<style>@page { size: 400px 300px }</style><p><a href='#t'>two</a></p><p id='t'>t</p>",
+    ];
+    for mode in MODES {
+        let zoomed = || {
+            let mut options = options(mode);
+            options.output.zoom = 0.8;
+            options
+        };
+        let plain = convert_all(mode, &documents);
+        let pdf = convert(zoomed(), &documents.map(doc));
+        assert_eq!(pdf.page_texts(), ["onet", "twot"], "{mode:?}");
+        for (page, html) in documents.into_iter().enumerate() {
+            // Each document keeps its own paper.
+            assert_eq!(pdf.page_size(page), plain.page_size(page), "{mode:?}");
+            let scale = pdf.page_scale(page);
+            assert!(
+                (scale - plain.page_scale(page) * 0.8).abs() < 1e-4,
+                "{scale}"
+            );
+            let alone = convert(zoomed(), &[doc(html)]);
+            assert_eq!(scale, alone.page_scale(0), "{mode:?}: {html}");
+            assert_eq!(pdf.link_rects(page), alone.link_rects(0), "{mode:?}");
+        }
+        assert_ne!(pdf.page_size(0), pdf.page_size(1));
+    }
+}
+
+#[test]
 fn a_shared_footer_and_margin_boxes_keep_their_size_on_the_pages_of_a_shrunk_document() {
     // They wait for the total, so they are drawn at the end, in a form.
     let mut options = options(Mode::Batch);
