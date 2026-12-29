@@ -13,9 +13,97 @@ use crate::style::{BorderStyle, ComputedStyle, Length, RgbaColor};
 use super::borders::{render_border_side, BorderSideCorners, BorderSideKind};
 use super::document::{to_pdf_y, RenderTarget};
 
-/// Under `border-collapse: collapse`, build the `ComputedStyle` with `cell`'s borders merged
-/// with its neighbours, plus the thicknesses actually drawn (an `EdgeSizes` replacing
-/// `layout.border`). Everything but the borders stays as in `cell_style`.
+/// How one cell is drawn under `border-collapse: collapse`.
+pub(super) struct CollapsedCell {
+    /// The borders the cell draws, merged with its neighbours'.
+    top: BorderEdge,
+    right: BorderEdge,
+    bottom: BorderEdge,
+    left: BorderEdge,
+    /// The padding that makes the box start where the borders its neighbours draw end.
+    padding: EdgeSizes,
+}
+
+impl CollapsedCell {
+    /// Give a copy of the cell and of its style these borders and this padding, to be drawn.
+    ///
+    /// The thickness actually drawn comes from `layout.border` (an `EdgeSizes` computed when
+    /// layout settled) rather than `ComputedStyle` (see `borders::render_border`), so it is set in
+    /// both.
+    pub(super) fn apply_to(&self, cell: &mut LaidOutBox, style: &mut ComputedStyle) {
+        set_top_edge(style, self.top);
+        set_right_edge(style, self.right);
+        set_bottom_edge(style, self.bottom);
+        set_left_edge(style, self.left);
+        cell.layout.border = resolve_border(style);
+        cell.layout.padding = self.padding;
+    }
+}
+
+/// Resolve every cell of a table (`all_cells`, in the order they are drawn).
+///
+/// The layout leaves every cell room for borders of its own, so that between two cells there is
+/// room for both borders where only one is drawn, by the cell on the left or above. The cell on
+/// the other side is made to start where that border ends: its background and its other borders
+/// would otherwise leave a gap beside it.
+pub(super) fn resolve_collapsed_cells(
+    all_cells: &[&LaidOutBox],
+    rows: &CollapsedRows<'_>,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> Vec<CollapsedCell> {
+    let mut resolved: Vec<CollapsedCell> = all_cells
+        .iter()
+        .map(|cell| {
+            let own = cell.node.and_then(|n| styles.get(&n)).cloned();
+            resolve_collapsed_cell(cell, &own.unwrap_or_default(), all_cells, rows, styles)
+        })
+        .collect();
+    for (i, cell) in all_cells.iter().enumerate() {
+        let rect = cell.layout.border_box();
+        // Where the borders drawn along the left and the top edge end. Of several with
+        // different widths the widest counts, for the cell not to cover it.
+        let mut left: Option<f32> = None;
+        let mut top: Option<f32> = None;
+        let row_above = rows.row_starting_at(rect.y).and_then(|r| r.checked_sub(1));
+        for (other, other_resolved) in all_cells.iter().zip(&resolved) {
+            let o = other.layout.border_box();
+            let (content, padding) = (other.layout.content, other.layout.padding);
+            let (right, bottom) = (o.x + o.width, o.y + o.height);
+            if (right - rect.x).abs() < COLLAPSE_EPSILON
+                && collapse_ranges_overlap(rect.y, rect.y + rect.height, o.y, bottom)
+            {
+                let end = content.x + content.width + padding.right + other_resolved.right.0;
+                left = Some(left.map_or(end, |x| x.max(end)));
+            }
+            // The space for the row borders may lie between the cell and the ones above.
+            let above = (bottom - rect.y).abs() < COLLAPSE_EPSILON
+                || row_above.is_some_and(|r| rows.row_ending_at(bottom) == Some(r));
+            if above && collapse_ranges_overlap(rect.x, rect.x + rect.width, o.x, right) {
+                let end = content.y + content.height + padding.bottom + other_resolved.bottom.0;
+                top = Some(top.map_or(end, |y| y.max(end)));
+            }
+        }
+        if let (None, Some(r)) = (top, row_above) {
+            // No cell above: the row draws the border there (see [`render_collapsed_row_gaps`]).
+            let style = cell.node.and_then(|n| styles.get(&n)).map(Rc::as_ref);
+            let own = style
+                .map(|s| border_edge(s.border_top_width.0, s.border_top_style, s.border_top_color));
+            let edges = rows.bottom_edges(r).chain(own).chain(rows.top_edges(r + 1));
+            top = Some(rows.rows[r].border_start() + merge_border_edges(edges).0);
+        }
+        let content = cell.layout.content;
+        if let Some(x) = left {
+            resolved[i].padding.left = (content.x - x).max(0.0);
+        }
+        if let Some(y) = top {
+            resolved[i].padding.top = (content.y - y).max(0.0);
+        }
+    }
+    resolved
+}
+
+/// Under `border-collapse: collapse`, merge `cell`'s borders with its neighbours'. The padding is
+/// left as in the layout.
 ///
 /// Layout itself is identical to the separate model regardless of `border-collapse`, so
 /// under collapse `h_spacing`/`v_spacing` become 0 and neighbouring cells' rectangles touch
@@ -29,23 +117,44 @@ use super::document::{to_pdf_y, RenderTarget};
 /// between a cell and the table itself is out of scope (the table's own borders are drawn as
 /// a band outside the border box and do not overlap a cell's rectangle, so no double drawing
 /// arises). Where several neighbours touch one edge (a rowspan, say), the first found is used.
-///
-/// The thickness actually drawn comes from `layout.border` (an `EdgeSizes` computed when
-/// layout settled) rather than `ComputedStyle` (see `borders::render_border`), so as well as the
-/// merged `ComputedStyle` the corresponding `EdgeSizes` is returned too (normalised the same
-/// way as `layout::resolve_border`), for the caller to substitute into `cell.layout.border`.
-pub(super) fn resolve_collapsed_cell_style(
+fn resolve_collapsed_cell(
     cell: &LaidOutBox,
     cell_style: &ComputedStyle,
     all_cells: &[&LaidOutBox],
     rows: &CollapsedRows<'_>,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
-) -> (ComputedStyle, EdgeSizes) {
+) -> CollapsedCell {
     const EPSILON: f32 = COLLAPSE_EPSILON;
     let ranges_overlap = collapse_ranges_overlap;
 
     let rect = cell.layout.border_box();
-    let mut resolved = cell_style.clone();
+    let own_top = border_edge(
+        cell_style.border_top_width.0,
+        cell_style.border_top_style,
+        cell_style.border_top_color,
+    );
+    let own_right = border_edge(
+        cell_style.border_right_width.0,
+        cell_style.border_right_style,
+        cell_style.border_right_color,
+    );
+    let own_bottom = border_edge(
+        cell_style.border_bottom_width.0,
+        cell_style.border_bottom_style,
+        cell_style.border_bottom_color,
+    );
+    let own_left = border_edge(
+        cell_style.border_left_width.0,
+        cell_style.border_left_style,
+        cell_style.border_left_color,
+    );
+    let mut resolved = CollapsedCell {
+        top: own_top,
+        right: own_right,
+        bottom: own_bottom,
+        left: own_left,
+        padding: cell.layout.padding,
+    };
     let start_row = rows.row_starting_at(rect.y);
     let end_row = rows.row_ending_at(rect.y + rect.height);
 
@@ -55,16 +164,10 @@ pub(super) fn resolve_collapsed_cell_style(
             && ranges_overlap(rect.y, rect.y + rect.height, o.y, o.y + o.height)
     });
     if has_left_neighbor {
-        resolved.border_left_style = BorderStyle::None;
-        resolved.border_left_width = Length(0.0);
+        resolved.left = border_edge(0.0, BorderStyle::None, own_left.2);
     } else if let Some(i) = start_row.filter(|_| (rect.x - rows.left).abs() < EPSILON) {
-        let own = border_edge(
-            cell_style.border_left_width.0,
-            cell_style.border_left_style,
-            cell_style.border_left_color,
-        );
-        let edges = std::iter::once(own).chain(rows.side_edges(i, Side::Left));
-        set_left_edge(&mut resolved, merge_border_edges(edges));
+        let edges = std::iter::once(own_left).chain(rows.side_edges(i, Side::Left));
+        resolved.left = merge_border_edges(edges);
     }
 
     let has_top_neighbor = all_cells.iter().any(|other| {
@@ -76,18 +179,9 @@ pub(super) fn resolve_collapsed_cell_style(
     // merges in this cell's top) or, where the row above has no cell, that row's own segment
     // (see [`render_collapsed_row_gaps`]).
     if has_top_neighbor || start_row.is_some_and(|i| i > 0) {
-        resolved.border_top_style = BorderStyle::None;
-        resolved.border_top_width = Length(0.0);
+        resolved.top = border_edge(0.0, BorderStyle::None, own_top.2);
     } else if start_row.is_some() {
-        let own = border_edge(
-            cell_style.border_top_width.0,
-            cell_style.border_top_style,
-            cell_style.border_top_color,
-        );
-        set_top_edge(
-            &mut resolved,
-            merge_border_edges([own, rows.first_top_edge()]),
-        );
+        resolved.top = merge_border_edges([own_top, rows.first_top_edge()]);
     }
 
     if let Some(right_neighbor) = all_cells.iter().find(|other| {
@@ -100,39 +194,18 @@ pub(super) fn resolve_collapsed_cell_style(
             .and_then(|n| styles.get(&n))
             .cloned()
             .unwrap_or_default();
-        let own = border_edge(
-            cell_style.border_right_width.0,
-            cell_style.border_right_style,
-            cell_style.border_right_color,
-        );
         let theirs = border_edge(
             neighbor_style.border_left_width.0,
             neighbor_style.border_left_style,
             neighbor_style.border_left_color,
         );
-        let (width, style, color) = resolve_border_conflict(own, theirs);
-        resolved.border_right_width = Length(width);
-        resolved.border_right_style = style;
-        resolved.border_right_color = color;
+        resolved.right = resolve_border_conflict(own_right, theirs);
     } else if let Some(i) = start_row.filter(|_| (rect.x + rect.width - rows.right).abs() < EPSILON)
     {
-        let own = border_edge(
-            cell_style.border_right_width.0,
-            cell_style.border_right_style,
-            cell_style.border_right_color,
-        );
-        let edges = std::iter::once(own).chain(rows.side_edges(i, Side::Right));
-        let (width, style, color) = merge_border_edges(edges);
-        resolved.border_right_width = Length(width);
-        resolved.border_right_style = style;
-        resolved.border_right_color = color;
+        let edges = std::iter::once(own_right).chain(rows.side_edges(i, Side::Right));
+        resolved.right = merge_border_edges(edges);
     }
 
-    let own_bottom = border_edge(
-        cell_style.border_bottom_width.0,
-        cell_style.border_bottom_style,
-        cell_style.border_bottom_color,
-    );
     let upper: Vec<BorderEdge> = match end_row {
         Some(i) if i + 1 == rows.rows.len() => vec![own_bottom, rows.last_bottom_edge()],
         Some(i) => std::iter::once(own_bottom)
@@ -167,13 +240,8 @@ pub(super) fn resolve_collapsed_cell_style(
             .map(|i| rows.top_edges(i).collect())
             .unwrap_or_default()
     };
-    let (width, style, color) = merge_border_edges(upper.into_iter().chain(lower));
-    resolved.border_bottom_width = Length(width);
-    resolved.border_bottom_style = style;
-    resolved.border_bottom_color = color;
-
-    let border = resolve_border(&resolved);
-    (resolved, border)
+    resolved.bottom = merge_border_edges(upper.into_iter().chain(lower));
+    resolved
 }
 
 /// An edge with `style: none` counts as an effective width of 0 regardless of the width set
@@ -229,6 +297,18 @@ fn set_left_edge(style: &mut ComputedStyle, (width, border_style, color): Border
     style.border_left_color = color;
 }
 
+fn set_right_edge(style: &mut ComputedStyle, (width, border_style, color): BorderEdge) {
+    style.border_right_width = Length(width);
+    style.border_right_style = border_style;
+    style.border_right_color = color;
+}
+
+fn set_bottom_edge(style: &mut ComputedStyle, (width, border_style, color): BorderEdge) {
+    style.border_bottom_width = Length(width);
+    style.border_bottom_style = border_style;
+    style.border_bottom_color = color;
+}
+
 fn set_top_edge(style: &mut ComputedStyle, (width, border_style, color): BorderEdge) {
     style.border_top_width = Length(width);
     style.border_top_style = border_style;
@@ -248,10 +328,20 @@ struct CollapsedRow<'a> {
     top: f32,
     bottom: f32,
     cells_bottom: f32,
+    /// The room the row's cells have for borders of their own at their top and bottom.
+    own_top: f32,
+    own_bottom: f32,
     row: Option<&'a ComputedStyle>,
     group: Option<&'a ComputedStyle>,
     first_in_group: bool,
     last_in_group: bool,
+}
+
+impl CollapsedRow<'_> {
+    /// Where the border below the row starts: within its cells, like the one they draw.
+    fn border_start(&self) -> f32 {
+        self.cells_bottom - self.own_bottom
+    }
 }
 
 /// One row's top or bottom edges and, where its group starts or ends there, the group's.
@@ -326,10 +416,16 @@ impl<'a> CollapsedRows<'a> {
             // A cell spanning rows below ends lower than the row; the others end with it.
             let cells_bottom = cell_bottoms.clone().fold(f32::MAX, f32::min);
             let bottom = cell_bottoms.fold(top, f32::max);
+            let widest = |width: fn(&EdgeSizes) -> f32| {
+                let widths = row.cells.iter().map(|c| width(&c.layout.border));
+                widths.fold(0.0, f32::max)
+            };
             bands.push(CollapsedRow {
                 top,
                 bottom,
                 cells_bottom,
+                own_top: widest(|border| border.top),
+                own_bottom: widest(|border| border.bottom),
                 row: style_of(row.node),
                 group: style_of(row.group),
                 first_in_group: row.first_in_group,
@@ -500,7 +596,7 @@ pub(super) fn render_collapsed_row_gaps(
                     settings,
                     x0,
                     x1,
-                    row.top,
+                    row.top + row.own_top,
                     edge,
                     BorderSideKind::Top,
                 );
@@ -513,7 +609,7 @@ pub(super) fn render_collapsed_row_gaps(
                     settings,
                     x0,
                     x1,
-                    row.cells_bottom,
+                    row.border_start(),
                     edge,
                     BorderSideKind::Bottom,
                 );
@@ -556,7 +652,7 @@ pub(super) fn render_collapsed_row_gaps(
                     settings,
                     a,
                     e,
-                    row.cells_bottom,
+                    row.border_start(),
                     edge,
                     BorderSideKind::Bottom,
                 );
@@ -569,9 +665,9 @@ pub(super) fn render_collapsed_row_gaps(
 /// `y`: above it for the top edge of a row ([`BorderSideKind::Top`]), below it for the bottom
 /// edge ([`BorderSideKind::Bottom`]).
 ///
-/// That is where a collapsed cell with no border of its own draws a border it takes over from
-/// a neighbour, row or group (its border box grows outwards by the merged width), so a
-/// segment lines up with the cells beside it.
+/// A collapsed cell draws its borders outwards from its padding in the same way, whatever width
+/// they get from a neighbour, row or group, so a segment that starts where the borders of the
+/// cells in its row do lines up with them.
 fn draw_horizontal_edge(
     content: &mut RenderTarget<'_>,
     settings: &PageSettings,

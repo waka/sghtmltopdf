@@ -1,0 +1,1 @@
+Borders under `border-collapse: collapse` now meet (#248). Between two cells there was a gap as wide as the border of one of them, in the lines and in the backgrounds. The border of a row with fewer cells than the table has columns is now also level with the part of it below its cells.
