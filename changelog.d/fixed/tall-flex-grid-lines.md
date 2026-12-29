@@ -1,0 +1,2 @@
+A flex line with several items, or a grid row, that is taller than a page is now split across pages. What did not fit on the first page ran off it and was lost.
+The items go on side by side from page to page, each with its background and borders, and one stretched to the height of the line is painted on every page the line reaches. Such a line now starts where it is, as a block does, when its first line of text fits there, and grid rows joined by a `grid-row: span` item are split together when they are taller than a page.

@@ -59,9 +59,10 @@ mod grid;
 mod overflow;
 mod streaming;
 mod table;
+mod tall_line;
 
-use flex::{group_flex_items_into_bands, place_flex_band, FlexBand};
-use grid::{grid_run_fit_bottom, place_grid, single_row_overflows};
+use flex::{flex_first_piece_bottom, group_flex_items_into_bands, place_flex_band, FlexBand};
+use grid::{grid_can_be_split, grid_run_fit_bottom, place_grid};
 use overflow::row_fit_bottom;
 pub(crate) use streaming::PositionedLeftovers;
 pub use streaming::StreamingPaginator;
@@ -118,6 +119,9 @@ struct PaginationBuffer {
     /// Whether the first page holds content that is not in `buffer`: that above a table row
     /// whose cells are paginated on their own (see [`current_page_is_occupied`]).
     starts_below_content: bool,
+    /// Whether that content counts for every break on the first page, as if it were in `buffer`
+    /// (see [`current_page_has_content`]).
+    first_page_has_content: bool,
 }
 
 impl PaginationBuffer {
@@ -130,6 +134,7 @@ impl PaginationBuffer {
             flow_entry: vec![0],
             unforced_page_start: false,
             starts_below_content: false,
+            first_page_has_content: false,
         }
     }
 }
@@ -638,11 +643,11 @@ fn place_box(
             place_table(&container, table, page_height, state, cursor);
             return;
         }
-        // A grid splits per row band. One with a single band is indivisible, except for what
-        // overflows the band.
+        // A grid splits per row band. A single band is only split where it, or what overflows
+        // it, fits no page.
         LaidOutContent::Grid(grid)
             if grid.rows.len() > 1
-                || (height > page_height && single_row_overflows(grid, page_height)) =>
+                || (height > page_height && grid_can_be_split(grid, page_height)) =>
         {
             place_grid(&container, grid, page_height, state, cursor);
             return;
@@ -831,7 +836,8 @@ fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) ->
 /// The absolute Y of the bottom of the first piece of `b` the page cannot break inside: the
 /// first line (or `orphans` lines), table row or grid row, or the first child's own first
 /// piece (with the siblings it avoids a break with). A box that is not split (an image, a flex
-/// container, one with `break-inside: avoid` that fits a page) counts whole.
+/// container, one with `break-inside: avoid` that fits a page) counts whole. A flex container
+/// that starts with a line of several items taller than a page counts as that line does.
 fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
     let bottom = visible_bottom(b);
     if b.fragmentation.break_inside == BreakInside::Avoid && unbroken_height(b) <= page_height {
@@ -846,10 +852,11 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         LaidOutContent::Table(table) => {
             table_first_piece_bottom(&table.rows, page_height).unwrap_or(bottom)
         }
-        LaidOutContent::Grid(grid)
-            if grid.rows.len() > 1 || single_row_overflows(grid, page_height) =>
-        {
+        LaidOutContent::Grid(grid) if grid_can_be_split(grid, page_height) => {
             grid_run_fit_bottom(&grid.rows, 0, page_height)
+        }
+        LaidOutContent::Flex(items) if unbroken_height(b) > page_height => {
+            flex_first_piece_bottom(items, page_height).unwrap_or(bottom)
         }
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
@@ -1609,7 +1616,7 @@ fn can_be_split(b: &LaidOutBox, page_height: f32) -> bool {
         LaidOutContent::Table(table) => !table.rows.is_empty(),
         LaidOutContent::Grid(grid) => {
             grid.rows.len() > 1
-                || (unbroken_height(b) > page_height && single_row_overflows(grid, page_height))
+                || (unbroken_height(b) > page_height && grid_can_be_split(grid, page_height))
         }
         LaidOutContent::Inline(lines) => lines.len() > 1,
         LaidOutContent::Flex(children) => !children.is_empty() && unbroken_height(b) > page_height,
@@ -1688,6 +1695,7 @@ fn truncated_top_margin(state: &PaginationState<'_>, cursor: f32, margin_top: f3
 /// really a meaningful move (that is, does it avoid discarding the current page while empty)".
 fn current_page_has_content(state: &PaginationState<'_>) -> bool {
     !state.active().boxes.is_empty()
+        || (state.inner.first_page_has_content && state.current_index() == 0)
 }
 
 /// [`current_page_has_content`], also counting what is above a table cell paginated on its own:

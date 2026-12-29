@@ -9465,23 +9465,26 @@ msgstr "`display: flex`"
 msgid ""
 "収まればアトミック(途中で分割せず、次ページへ送る)。1ページに収まらない高さの"
 "コンテナは、縦に重ならないアイテム群(列flexなら各アイテム、折り返す行flexなら"
-"各flex line)を単位に分割し、アイテムが1つだけの帯はブロックと同様に内部でも分"
-"割する"
+"各flex line)を単位に分割し、アイテムが1つだけの帯と1ページより高い帯は内部でも"
+"分割する"
 msgstr ""
 "Atomic when it fits (never split; moved to the next page whole). A container "
 "taller than one page is split in units of bands, groups of items that do not "
 "overlap vertically (each item of a column flex, each flex line of a wrapping "
-"row flex); a band holding a single item is split inside as well, like a block"
+"row flex); a band holding a single item, or one taller than a page, is split "
+"inside as well"
 
 #: src/supports/pagination.md:100
 msgid "`display: grid`"
 msgstr "`display: grid`"
 
 #: src/supports/pagination.md:100
-msgid "行単位で分割する(複数行にまたがるアイテムがある境界では分割しない)"
+msgid ""
+"行単位で分割する(複数行にまたがるアイテムがある境界では分割しない)。1ページより"
+"高い行は内部でも分割する"
 msgstr ""
 "Split row band by row band, except at a boundary crossed by an item that "
-"spans rows"
+"spans rows. A row taller than a page is split inside as well"
 
 #: src/supports/pagination.md:101
 msgid "`display: table`"
@@ -9502,13 +9505,13 @@ msgstr ""
 #: src/supports/pagination.md:106
 msgid ""
 "1ページに収まらないflexコンテナ(列flexで組んだ文書本文など)は、はみ出した部分"
-"を失わずに後続ページへ流れます。 折り返さない行flexで1ページより高いflex line"
-"は分割できず、はみ出します(クリップされません)。"
+"を失わずに後続ページへ流れます。 1ページより高いflex lineやGridの行では、横に並"
+"ぶアイテムがそれぞれ並行して分割され、後続ページへ続きます。"
 msgstr ""
 "A flex container that does not fit on one page (a document body laid out as "
 "a column flex, say) flows onto the following pages without losing the "
-"overflow. A flex line taller than one page in a row flex that does not wrap "
-"cannot be split and overflows (it is not clipped)."
+"overflow. In a flex line or grid row taller than one page, the items beside "
+"each other are split in parallel, and each goes on over the following pages."
 
 #: src/supports/pagination.md:109
 msgid "高さを固定した箱からはみ出す内容"
@@ -9529,12 +9532,12 @@ msgstr ""
 
 #: src/supports/pagination.md:115
 msgid ""
-"テーブルのセル、Gridのアイテム、横に並ぶflexアイテムの中の箱でも同じです。行"
-"(flex line)自体は分割せず、はみ出した部分だけが後続ページへ流れます。"
+"テーブルのセル、Gridのアイテム、横に並ぶflexアイテムの中の箱でも同じです。1"
+"ページに収まる行(flex line)自体は分割せず、はみ出した部分だけが後続ページへ流れます。"
 msgstr ""
 "The same goes for a box inside a table cell, a grid item or a flex item that "
-"sits beside others. The row (flex line) itself is not split; only what "
-"overflows it flows onto the following pages."
+"sits beside others. A row (flex line) that fits on a page is not itself "
+"split; only what overflows it flows onto the following pages."
 
 #: src/supports/pagination.md:117
 msgid ""
