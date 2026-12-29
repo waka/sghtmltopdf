@@ -2,7 +2,7 @@
 //!
 //! Layout positions from the `x_advance` the shaper returns, but a PDF viewer advances a
 //! glyph by the CIDFont's `/W` (one value per glyph ID). There are paths where the two
-//! disagree, and the difference is made up by TJ array corrections (`pdf::document::show_run_glyphs`).
+//! disagree, and the difference is made up by TJ array corrections (`pdf::text::show_segment_glyphs`).
 //!
 //! Here we confirm from the content stream of a really generated PDF that "the total of the
 //! corrections" equals "the difference between the layout width and the `/W`-derived width".

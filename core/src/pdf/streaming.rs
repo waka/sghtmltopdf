@@ -30,21 +30,27 @@ use crate::style::{ComputedStyle, DocumentPage, PageRule};
 
 use super::color_font::{write_color_fonts, FontPlan};
 use super::document::{
-    allocate_opacity_forms, alpha_gs_resource_name, collect_anchor_positions, collect_image_uses,
-    collect_link_areas, collect_margin_box_usage, collect_usage, form_resource_name,
-    internal_anchor_target, render_box, render_header_footer_rules, render_margin_boxes,
-    render_page_overlay, write_document_info, write_link_annotation, write_resources,
-    DestinationScope, LinkArea, LinkSettings, PageOverlay, RefAllocator, RenderTarget, TextFonts,
-    ALPHA_STEPS,
+    allocate_opacity_forms, alpha_gs_resource_name, collect_image_uses, collect_usage,
+    form_resource_name, render_box, write_document_info, write_resources, RefAllocator,
+    RenderTarget, ALPHA_STEPS,
 };
 use super::file_id::{id_entry, FileIdHasher};
 use super::font::{embed_font_streaming_chunks, FontUsage, StreamCompressor};
 use super::img::{
     embed_image_streaming_chunks, ids_for_image, image_key, ImageIds, ImageKey, PreparedImage,
 };
+use super::links::{
+    collect_anchor_positions, collect_link_areas, internal_anchor_target, write_link_annotation,
+    DestinationScope, LinkArea, LinkSettings,
+};
+use super::margin_boxes::{
+    collect_margin_box_usage, render_header_footer_rules, render_margin_boxes, render_page_overlay,
+    PageOverlay,
+};
 use super::options::PdfOutputOptions;
 use super::outline::{collect_bookmark_positions, write_outline, Bookmark, OutlineEntry};
 use super::tagging::{strip_empty_artifacts, Bounds, TagRole, Tagger};
+use super::text::TextFonts;
 use super::xmp::xmp_packet;
 
 const PDF_HEADER: &[u8] = b"%PDF-1.7\n%\x80\x80\x80\x80\n\n";

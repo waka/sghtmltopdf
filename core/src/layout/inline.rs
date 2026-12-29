@@ -83,7 +83,7 @@ pub struct TextRun {
     /// run's font metrics; a `<number>` is already multiplied by this run's `font_size`.
     pub line_height: f32,
     /// The resolved `letter-spacing` in px. The PDF drawing layer
-    /// (`pdf::document::render_line`) passes it straight through as `Tc` (character spacing);
+    /// (`pdf::text::render_line`) passes it straight through as `Tc` (character spacing);
     /// it is already reflected in the width calculation during layout too.
     pub letter_spacing: f32,
     /// The resolved `word-spacing` in px. Used solely for the inter-word gap calculation

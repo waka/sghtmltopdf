@@ -1020,7 +1020,7 @@ fn collect_headings<'a>(
                 }
             }
         }
-        // The children are walked with the same structure as `pdf::document::collect_link_areas`.
+        // The children are walked with the same structure as `pdf::links::collect_link_areas`.
         match &b.content {
             LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
                 for child in children {

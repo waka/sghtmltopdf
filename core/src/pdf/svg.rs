@@ -15,7 +15,7 @@
 //!
 //! From the drawing side it is used exactly like a raster: the Form XObject svg2pdf produces
 //! is normalised by its `/Matrix` to the 1x1 unit square (as an Image XObject is), so
-//! `document::render_image`'s `cm` (`[w, 0, 0, h, x, y]`) applies unchanged.
+//! `replaced::render_image`'s `cm` (`[w, 0, 0, h, x, y]`) applies unchanged.
 //!
 //! Format sniffing ([`looks_like_svg`]) works even without the `svg` feature, because
 //! without it "we recognised an SVG but cannot draw it" is more helpful than
