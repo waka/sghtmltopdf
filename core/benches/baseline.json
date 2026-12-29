@@ -141,7 +141,7 @@
       "alloc_bytes": 36595889,
       "peak_live_bytes": 25549841,
       "pages": 1,
-      "pdf_bytes": 56125
+      "pdf_bytes": 56117
     },
     {
       "name": "engine/batch/real_invoice",
