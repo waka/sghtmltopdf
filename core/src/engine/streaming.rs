@@ -4,13 +4,15 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use super::fonts::warn_unresolved_font_families;
+use super::toc::record_streaming_headings;
 use super::{
     append_user_stylesheets, apply_content_options, apply_page_rule_settings_override,
     build_page_overlays, check_deadline, checked_page_count_add, collect_bookmarks,
     collect_headings, ensure_default_font, fonts_for_document, front_setup,
-    load_overlay_font_faces, page_rules_with_extra, pdf_title, record_streaming_headings,
-    render_standalone_document, scaled_page_settings, shrunk_setup, warn_unresolved_font_families,
-    Engine, EngineError, EngineOptions, Fonts, OverlayCache, PageValues, Pdf, TocHeading,
+    load_overlay_font_faces, page_rules_with_extra, pdf_title, render_standalone_document,
+    scaled_page_settings, shrunk_setup, Engine, EngineError, EngineOptions, Fonts, OverlayCache,
+    PageValues, Pdf, TocHeading,
 };
 use crate::fonts::{
     ensure_cjk_fallback_font, load_new_font_faces, warn_uncovered_chars, FontCollection,

@@ -246,7 +246,7 @@ pub(super) fn render_page_overlay(
     scale_to_page(content, &overlay.settings, page_settings);
     // Clip to `overlay.clip` (the margin is never grown automatically): a header to the top
     // margin, a footer to everything below the top margin, so what a footer pulls up above
-    // the bottom margin draws over the content area (see `overlay_area` in `engine.rs`).
+    // the bottom margin draws over the content area (see `overlay_area` in `engine/overlays.rs`).
     let y = overlay.settings.size.height - overlay.clip.y - overlay.clip.height;
     content.rect(overlay.clip.x, y, overlay.clip.width, overlay.clip.height);
     content.clip_nonzero();
