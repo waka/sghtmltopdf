@@ -1,0 +1,1 @@
+A float right after a forced page break, such as `break-after: page` on the block before it, now starts at the top of the new page. It kept the offset it had on the page before the break, so it was painted that far down the new page, over the text below it, while the lines beside it wrapped around the empty space at the top.

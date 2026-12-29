@@ -623,3 +623,46 @@ fn an_enclosing_fragment_is_not_stretched_to_a_float_continuing_inside_a_nested_
          ({wrap_bottom} + 2), not at the float's bottom: {section_bottom}"
     );
 }
+
+/// A float right after a forced page break starts at the top of the new page, beside the flow
+/// that wraps around it there. It used to keep the offset it had on the page before the break,
+/// so it was painted 300px down, over the text below the space kept for it.
+#[test]
+fn a_float_after_a_forced_break_starts_at_the_top_of_the_next_page() {
+    let html_src = "<header></header><aside>FLOAT</aside><main>MAIN</main>";
+    let css = "body { margin: 0; font-size: 12px; line-height: 20px; } \
+               header { height: 300px; break-after: page; } \
+               aside { float: left; width: 100px; }";
+    let dom = html::parse(html_src.as_bytes());
+    let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(css));
+    let fonts = test_fonts();
+    let mut settings = PageSettings::default();
+    settings.size.width = 400.0;
+    settings.size.height = 600.0;
+    settings.margin = Default::default();
+    let pages = paginate_document(&dom, &styles, &fonts, &settings);
+    assert_eq!(pages.len(), 2);
+
+    let root = dom.document();
+    let top_on_page_2 = |tag: &str| {
+        let node = find_tag(&dom, root, tag).expect(tag);
+        pages[1]
+            .boxes
+            .iter()
+            .find_map(|b| find_laid_out(b, node))
+            .unwrap_or_else(|| panic!("{tag} should be on page 2"))
+            .layout
+            .border_box()
+            .y
+    };
+    assert_eq!(
+        top_on_page_2("aside"),
+        0.0,
+        "the float should start at the top of page 2"
+    );
+    assert_eq!(
+        top_on_page_2("main"),
+        0.0,
+        "the flow beside it should start there too"
+    );
+}
