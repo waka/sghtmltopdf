@@ -54,6 +54,8 @@ struct Table {
     height: f32,
     /// The border-box top (from the top of the table) and height of every cell.
     cells: Vec<(f32, f32)>,
+    /// The height of every row, those without cells included.
+    rows: Vec<f32>,
     lines: Vec<(String, f32)>,
 }
 
@@ -114,6 +116,7 @@ fn table(body: &str, css: &str) -> Table {
     Table {
         height: found.layout.content.height,
         cells,
+        rows: content.rows.iter().map(|r| r.bottom - r.top).collect(),
         lines: found_lines,
     }
 }
@@ -287,6 +290,168 @@ fn a_tall_rowspan_cell_stretches_every_row_when_all_have_a_height() {
         "tr { height: 50px }",
     );
     t.assert_cells(&[(2.0, 200.0), (2.0, 99.0), (103.0, 99.0)]);
+}
+
+/// Rows of the given `height` and number of 20px lines (none: a row without a cell) under a
+/// `rowspan` cell `span` high, with the height each row should get.
+#[track_caller]
+fn assert_rows_under_a_rowspan_cell(span: u32, rows: &[(u32, usize, f32)]) {
+    let mut html = String::from("<table>");
+    let mut expected = vec![(2.0, span as f32)];
+    let mut top = 2.0;
+    for (i, &(height, lines, used)) in rows.iter().enumerate() {
+        html += &format!(r#"<tr height="{height}">"#);
+        if i == 0 {
+            html += &format!(
+                r#"<td rowspan="{}" style="height: {span}px">s</td>"#,
+                rows.len()
+            );
+        }
+        if lines > 0 {
+            html += &format!("<td>{}</td>", vec!["x"; lines].join("<br>"));
+            expected.push((top, used));
+        }
+        html += "</tr>";
+        top += used + 2.0;
+    }
+    table(&(html + "</table>"), "").assert_cells(&expected);
+}
+
+#[test]
+fn a_tall_rowspan_cell_stretches_rows_with_a_height_in_proportion_to_it() {
+    // 200px less the 2px spacing, shared 50:20. Chrome gives 141.42px and 56.58px.
+    assert_rows_under_a_rowspan_cell(
+        200,
+        &[(50, 1, 198.0 * 50.0 / 70.0), (20, 1, 198.0 * 20.0 / 70.0)],
+    );
+    // 300px less two spacings, shared 50:20:30. Chrome: 148px, 59.19px and 88.81px.
+    assert_rows_under_a_rowspan_cell(300, &[(50, 1, 148.0), (20, 1, 59.2), (30, 1, 88.8)]);
+}
+
+#[test]
+fn a_row_its_content_makes_taller_grows_in_proportion_to_the_content() {
+    // The 50px row is 80px with its four lines: 298px shared 80:20. Chrome: 238.39px, 59.61px.
+    assert_rows_under_a_rowspan_cell(300, &[(50, 4, 238.4), (20, 1, 59.6)]);
+    // A height of 0 with a 20px line: 198px shared 20:50. Chrome: 56.56px, 141.44px.
+    assert_rows_under_a_rowspan_cell(
+        200,
+        &[(0, 1, 198.0 * 20.0 / 70.0), (50, 1, 198.0 * 50.0 / 70.0)],
+    );
+}
+
+#[test]
+fn an_empty_row_with_a_height_grows_in_proportion_too() {
+    assert_rows_under_a_rowspan_cell(
+        200,
+        &[(50, 0, 198.0 * 50.0 / 70.0), (20, 1, 198.0 * 20.0 / 70.0)],
+    );
+}
+
+#[test]
+fn rows_with_nothing_to_go_by_still_make_room_for_a_rowspan_cell() {
+    // Both rows are 0px high before the `rowspan` cell, so there is no proportion to keep.
+    let t = table(
+        r#"<table><tr height="0"><td rowspan="2" style="height: 200px">s</td></tr><tr height="0"></tr></table>"#,
+        "",
+    );
+    t.assert_cells(&[(2.0, 200.0)]);
+    t.assert_height(204.0);
+}
+
+/// The heights of rows under `rowspan` cells, against what Chrome gives them (which it rounds
+/// down to 1/64px).
+#[track_caller]
+fn assert_rows_as_in_chrome(rows: &str, chrome: &[f32]) {
+    let got = table(&format!("<table>{rows}</table>"), "").rows;
+    let close =
+        got.len() == chrome.len() && got.iter().zip(chrome).all(|(a, b)| (a - b).abs() < 0.05);
+    assert!(close, "rows are {got:?}, Chrome {chrome:?}: {rows}");
+}
+
+#[test]
+fn rows_without_a_height_grow_in_proportion_to_their_content() {
+    // 298px shared 20:60.
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 300px">s</td><td>x</td></tr>
+           <tr><td>x<br>x<br>x</td></tr>"#,
+        &[74.5, 223.5],
+    );
+    // The row with a height keeps it: 346px shared 20:60.
+    assert_rows_as_in_chrome(
+        r#"<tr height="50"><td rowspan="3" style="height: 400px">s</td><td>x</td></tr>
+           <tr><td>x</td></tr>
+           <tr><td>x<br>x<br>x</td></tr>"#,
+        &[50.0, 86.5, 259.5],
+    );
+}
+
+#[test]
+fn a_row_with_only_the_rowspan_cell_leaves_the_room_to_the_rows_with_content() {
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 200px">s</td></tr><tr><td>x</td></tr>"#,
+        &[0.0, 198.0],
+    );
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 200px">s</td><td>x</td></tr><tr></tr>"#,
+        &[198.0, 0.0],
+    );
+    // Also when the row with content has a height.
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 200px">s</td></tr><tr height="50"><td>x</td></tr>"#,
+        &[0.0, 198.0],
+    );
+}
+
+#[test]
+fn the_last_row_takes_the_room_when_no_row_has_any_height() {
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="3" style="height: 200px">s</td></tr><tr></tr><tr></tr>"#,
+        &[0.0, 0.0, 196.0],
+    );
+}
+
+#[test]
+fn a_height_on_a_cell_counts_as_the_height_of_its_row() {
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 200px">s</td><td style="height: 50px">x</td></tr>
+           <tr><td>x</td></tr>"#,
+        &[50.0, 148.0],
+    );
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 200px">s</td><td style="height: 50px">x</td></tr>
+           <tr height="20"><td>x</td></tr>"#,
+        &[141.42, 56.58],
+    );
+}
+
+#[test]
+fn a_rowspan_cell_within_another_makes_its_rows_grow_first() {
+    // 100px over the first two rows (20px and 40px), then 300px over all three, whichever
+    // cell comes first in the row.
+    let short = r#"<td rowspan="2" style="height: 100px">s</td>"#;
+    let long = r#"<td rowspan="3" style="height: 300px">t</td>"#;
+    for (a, b) in [(short, long), (long, short)] {
+        assert_rows_as_in_chrome(
+            &format!("<tr>{a}{b}<td>x</td></tr><tr><td>x<br>x</td></tr><tr><td>x</td></tr>"),
+            &[81.91, 163.91, 50.19],
+        );
+    }
+}
+
+#[test]
+fn a_row_where_another_rowspan_cell_starts_takes_the_room_of_overlapping_ones() {
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="2" style="height: 150px">s</td><td>x</td></tr>
+           <tr><td rowspan="2" style="height: 200px">t</td></tr>
+           <tr><td>x</td></tr>"#,
+        &[20.0, 171.23, 26.77],
+    );
+    assert_rows_as_in_chrome(
+        r#"<tr><td rowspan="3" style="height: 300px">t</td><td>x</td></tr>
+           <tr><td rowspan="2" style="height: 150px">u</td><td>x</td></tr>
+           <tr><td>x</td></tr>"#,
+        &[20.0, 202.0, 74.0],
+    );
 }
 
 // ===== Rows without cells, used as spacers =====
