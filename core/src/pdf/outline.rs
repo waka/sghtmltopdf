@@ -9,7 +9,8 @@
 
 use pdf_writer::{Chunk, Ref, TextStr};
 
-use super::document::{to_pdf_y, DestinationScope, RefAllocator};
+use super::document::{to_pdf_y, RefAllocator};
+use super::links::DestinationScope;
 use crate::html::NodeId;
 use crate::layout::{LaidOutBox, LaidOutContent, PageSettings};
 

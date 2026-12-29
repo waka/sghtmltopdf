@@ -46,7 +46,7 @@ pub struct LaidOutBox {
     pub content: LaidOutContent,
     /// The marker (bullet or number) for `display: list-item`.
     /// It is represented as a `LineBox` holding one already-shaped `TextRun`, so
-    /// `pdf::document::render_line` is reused unchanged to draw it.
+    /// `pdf::text::render_line` is reused unchanged to draw it.
     /// When pagination splits this box across pages, it is kept only on the first fragment (`paginate.rs`).
     pub marker: Option<Box<LineBox>>,
     /// The href when this is an `<a href>` element's own box (see [`super::box_tree::LayoutBox::link`]).
@@ -1238,7 +1238,7 @@ fn layout_box_impl(
 ///
 /// The implementation reuses exactly the same shaping as an ordinary text run (`shape_run`)
 /// and returns the result as a `LineBox` with a single `runs` entry. That lets the drawing
-/// side (`pdf::document::render_line`) be reused entirely unchanged.
+/// side (`pdf::text::render_line`) be reused entirely unchanged.
 fn layout_list_marker(
     text: &str,
     style: &ComputedStyle,
@@ -1345,7 +1345,7 @@ pub(super) fn resolve_relative_offset(inset: &RelativeInset, containing_width: f
 /// Whether the combination of `style` and `border` (the computed thicknesses) actually draws
 /// anything. `true` when there is a background colour, or when any of the four edges has a
 /// positive thickness and a `border-style` other than `none` (the same condition under which
-/// `pdf::document::render_box_decoration` really draws).
+/// `pdf::decoration::render_box_decoration` really draws).
 pub(crate) fn has_visible_decoration(style: &ComputedStyle, border: &EdgeSizes) -> bool {
     if style.background_color.alpha > 0.0 {
         return true;
