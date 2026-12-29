@@ -119,3 +119,49 @@ fn a_link_reaches_a_split_element_at_the_page_it_starts_on() {
         }
     }
 }
+
+/// The page that "ZQ" is on and where it is drawn. It is absolutely positioned, so it comes
+/// after everything else of its page.
+fn place_of_overlay(html: &str, mode: &[&str]) -> (usize, String) {
+    let pdf = pdf(html, &[mode, &["--no-pdf-compression"]].concat());
+    let pages: Vec<usize> = (0..pdf.page_count())
+        .filter(|&page| pdf.page_texts()[page].contains("ZQ"))
+        .collect();
+    assert_eq!(pages.len(), 1, "{mode:?} {html}");
+    (pages[0], pdf.page_placements(pages[0]).pop().unwrap())
+}
+
+/// CSS 2.1, 10.1: an absolutely positioned box is placed in the padding box of its nearest
+/// positioned ancestor. So where it is does not depend on how much content follows.
+#[test]
+fn an_absolute_box_is_placed_in_a_split_ancestor_as_in_a_whole_one() {
+    let overlay = "<b style='position: absolute; top: 0; left: 0'>ZQ</b>";
+    // The overlay is in an element, as a flex container lays its own children out as items.
+    let documents = [
+        format!("<div style='position: relative; STYLE'><div>{overlay}TEXT</div></div>"),
+        // The ancestor has the padding of a box inside it below its own top.
+        format!(
+            "<div style='position: relative; STYLE'><div style='padding-top: 60px'>\
+             {overlay}<div style='padding-top: 10px'>TEXT</div></div></div>"
+        ),
+        // Inside other boxes, and with the overlay after the page break.
+        format!(
+            "<div style='padding: 7px'><div style='position: relative; STYLE'>\
+             <div><p>TEXT</p>{overlay}</div></div></div>"
+        ),
+        format!(
+            "<table><tr><td><div style='position: relative; STYLE'>\
+             <div>{overlay}<p>TEXT</p></div></div></td></tr></table>"
+        ),
+    ];
+    for mode in MODES {
+        for document in &documents {
+            for style in STYLES {
+                let document = format!("<p>intro</p>{}", document.replace("STYLE", style));
+                let whole = place_of_overlay(&document.replace("TEXT", "x"), mode);
+                let split = place_of_overlay(&document.replace("TEXT", &lines()), mode);
+                assert_eq!(split, whole, "{mode:?} {document}");
+            }
+        }
+    }
+}

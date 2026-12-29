@@ -65,8 +65,9 @@ pub struct FragmentationHints {
     pub orphans: u16,
     pub widows: u16,
     /// Whether something looks for the element on the pages: the outline (`bookmark-level`),
-    /// the table of contents (a heading) or a link (an `id`). Pagination then keeps a fragment
-    /// of the box on each page, even when the box has nothing to paint.
+    /// the table of contents (a heading), a link (an `id`) or an absolutely positioned box in
+    /// it (`position`). Pagination then keeps a fragment of the box on each page, even when the
+    /// box has nothing to paint.
     pub located: bool,
     /// Whether the box clips its content (`overflow` other than `visible`). What overflows it
     /// is never seen, so pagination does not count it.
@@ -171,7 +172,7 @@ impl From<&ComputedStyle> for FragmentationHints {
             break_inside: style.break_inside,
             orphans: style.orphans.try_into().unwrap_or(u16::MAX),
             widows: style.widows.try_into().unwrap_or(u16::MAX),
-            located: style.bookmark_level.is_some(),
+            located: style.bookmark_level.is_some() || style.position != Position::Static,
             clips: style.overflow.clips(),
             split,
         }

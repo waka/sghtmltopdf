@@ -35,7 +35,7 @@ pub struct LayoutBox {
     /// `inline-block` and so on, or a flex or grid item). The whole box becomes the link
     /// area. An inline `<a>` makes no box: its href is carried on its spans instead.
     pub link: Option<Rc<str>>,
-    /// See [`super::FragmentationHints::located`]. `bookmark-level` is not counted here.
+    /// See [`super::FragmentationHints::located`]. What the style says is not counted here.
     pub located: bool,
     /// Memoised measurements. See [`MeasureMemo`].
     pub measured: MeasureMemo,

@@ -1133,6 +1133,8 @@ fn place_split<T>(
     // actually landed, so that it follows along when a page break resets
     // `*cursor`.
     let mut shift_reference = container.layout.content.y - *cursor;
+    // Where the content box starts, if anything of the container stays on this page.
+    let content_top = *cursor;
 
     // A `b` that paints neither a background nor a border needs no decoration
     // fragment at all. Then there is nothing to track in `segments` and no
@@ -1407,8 +1409,13 @@ fn place_split<T>(
                 return None;
             }
             let end_index = state.get(seg.page_index).boxes.len();
-            let (top, mut bottom) =
+            let (mut top, mut bottom) =
                 extent_of(&state.get(seg.page_index).boxes[seg.start_index..end_index]);
+            // The children alone leave out the padding of a box among them that is split and
+            // has no fragment of its own.
+            if seg.page_index == first_page {
+                top = content_top;
+            }
             // The children alone leave out blank space the box still owns: a fragment that
             // continues on the next page runs to the page break, and the last one covers the
             // rest of its declared height.
