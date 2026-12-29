@@ -15,7 +15,7 @@ use crate::style::{
 
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
 use super::flex::layout_flex;
-use super::float_ctx::FloatContext;
+use super::float_ctx::{FloatContext, FIT_EPSILON};
 use super::geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
 use super::grid::{layout_grid, LaidOutGrid};
 use super::inline::{
@@ -1044,16 +1044,29 @@ fn layout_box_impl(
                     cursor_y -= prev_margin_bottom + child_margin_top - collapsed;
                 }
 
-                let child_laid = layout_box(
-                    child,
-                    styles,
-                    fonts,
-                    content_width,
-                    float_ctx,
-                    content_x,
-                    cursor_y,
-                    pos,
-                );
+                let child_laid = if keeps_clear_of_floats(child, &child_style) {
+                    layout_box_beside_floats(
+                        child,
+                        styles,
+                        fonts,
+                        content_width,
+                        float_ctx,
+                        content_x,
+                        &mut cursor_y,
+                        pos,
+                    )
+                } else {
+                    layout_box(
+                        child,
+                        styles,
+                        fonts,
+                        content_width,
+                        float_ctx,
+                        content_x,
+                        cursor_y,
+                        pos,
+                    )
+                };
                 cursor_y += child_laid.layout.margin_box_height();
                 laid_children.push(child_laid);
             }
@@ -1319,6 +1332,157 @@ fn layout_float_child(
         child_laid.layout.margin_box_height(),
     );
     child_laid
+}
+
+/// Whether the border box of `b` must not overlap a float of the formatting context `b` is in:
+/// a table, a block-level replaced element, and a box that establishes a formatting context of
+/// its own (CSS2.1 section 9.5).
+fn keeps_clear_of_floats(b: &LayoutBox, style: &ComputedStyle) -> bool {
+    matches!(
+        b.content,
+        BoxContent::Table(_) | BoxContent::Flex(_) | BoxContent::Grid(_) | BoxContent::Image(_)
+    ) || establishes_formatting_context(style)
+}
+
+/// Lay out a box that [`keeps_clear_of_floats`]: beside the floats where there is room for it,
+/// else below them. `cursor_y`, the top of its margin box, moves down with it.
+///
+/// Its margins can overlap a float; its border box cannot. A box with no width of its own takes
+/// the width that the floats leave, and an auto margin takes what is left of that, as in
+/// browsers.
+#[allow(clippy::too_many_arguments)]
+fn layout_box_beside_floats(
+    b: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    float_ctx: &mut FloatContext,
+    containing_left: f32,
+    cursor_y: &mut f32,
+    pos: &mut PosCtx,
+) -> LaidOutBox {
+    let margin_top = resolve_lpa_or_zero(box_style(b, styles).margin_top, containing_width);
+    // The top of the border box.
+    let mut y = *cursor_y + margin_top;
+    while let Some(next_y) = float_ctx.next_bottom(y) {
+        // The floats beside the box depend on its height, and the height on the width they
+        // leave. The first try is with the floats at its top edge, and each further one with
+        // those that the box of the last try reached.
+        let mut height = 0.01;
+        loop {
+            let band = float_ctx.available_band(
+                y,
+                height,
+                containing_left,
+                containing_left + containing_width,
+            );
+            let Some((x, content_width)) = place_in_band(
+                b,
+                styles,
+                fonts,
+                containing_width,
+                containing_left,
+                band,
+                pos.cb_height,
+            ) else {
+                break;
+            };
+            let floats_before = float_ctx.clone();
+            let positioned_before = pos.out.len();
+            *cursor_y = y - margin_top;
+            let laid = layout_box_impl(
+                b,
+                styles,
+                fonts,
+                containing_width,
+                content_width,
+                None,
+                false,
+                float_ctx,
+                x,
+                *cursor_y,
+                pos,
+            );
+            let laid_height = laid.layout.border_box().height;
+            let reached = floats_before.available_band(
+                y,
+                laid_height,
+                containing_left,
+                containing_left + containing_width,
+            );
+            if laid_height <= height || reached == band {
+                return laid;
+            }
+            *float_ctx = floats_before;
+            pos.out.truncate(positioned_before);
+            height = laid_height;
+        }
+        y = next_y;
+        *cursor_y = y - margin_top;
+    }
+
+    layout_box(
+        b,
+        styles,
+        fonts,
+        containing_width,
+        float_ctx,
+        containing_left,
+        *cursor_y,
+        pos,
+    )
+}
+
+/// Place a box that [`keeps_clear_of_floats`] in the `(left, width)` that the floats leave.
+/// Returns the left edge of its margin box and its content width (`None` where no float is in
+/// the way, for the normal resolution), or `None` where it does not fit.
+fn place_in_band(
+    b: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    containing_left: f32,
+    band: (f32, f32),
+    cb_height: Option<f32>,
+) -> Option<(f32, Option<f32>)> {
+    if band == (containing_left, containing_width) {
+        return Some((containing_left, None));
+    }
+    let (style, padding, border, _, content_width) =
+        resolve_box_geometry(b, styles, fonts, containing_width, None, cb_height);
+    let padding_lr = padding.left + padding.right;
+    let border_lr = border.left + border.right;
+    let margin_left = resolve_lpa_or_zero(style.margin_left, containing_width);
+    let margin_right = resolve_lpa_or_zero(style.margin_right, containing_width);
+    let left = band.0.max(containing_left + margin_left);
+    let right = (band.0 + band.1).min(containing_left + containing_width - margin_right);
+    let available = right - left - padding_lr - border_lr;
+
+    let is_auto = |value| matches!(value, LengthPercentageOrAuto::Auto);
+    let content_width = if is_auto(style.width) {
+        let width = match &b.content {
+            BoxContent::Table(table)
+                if !fills_containing_block(table) && style.table_layout != TableLayout::Fixed =>
+            {
+                shrink_to_fit_content_width(b, styles, fonts, &style, available.max(0.0))
+            }
+            _ => available.max(0.0),
+        };
+        clamp_used_width(&style, containing_width, padding_lr, border_lr, width)
+    } else {
+        content_width
+    };
+
+    let free = available - content_width;
+    if free < -FIT_EPSILON {
+        return None;
+    }
+    let border_box_left = match (is_auto(style.margin_left), is_auto(style.margin_right)) {
+        (true, true) => left + free.max(0.0) / 2.0,
+        (true, false) => left + free.max(0.0),
+        (false, _) => left,
+    };
+    Some((border_box_left - margin_left, Some(content_width)))
 }
 
 /// Resolves the visual offset `(dx, dy)` from the top/right/bottom/left of a

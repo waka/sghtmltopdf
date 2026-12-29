@@ -11,9 +11,10 @@ use std::collections::HashMap;
 use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
 use sghtmltopdf::layout::{
-    build_box_tree, layout_document, paginate_document, LaidOutBox, LaidOutContent, PageSettings,
+    build_box_tree, layout_document, paginate_document, resolve_images, LaidOutBox, LaidOutContent,
+    PageSettings,
 };
-use sghtmltopdf::pdf::encode_pdf;
+use sghtmltopdf::pdf::{encode_pdf, ImageAssetCache};
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
 
 const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
@@ -665,4 +666,160 @@ fn a_float_after_a_forced_break_starts_at_the_top_of_the_next_page() {
         0.0,
         "the flow beside it should start there too"
     );
+}
+
+/// The border box `[x, y, width, height]` of the element with `id="box"` in `body`, which is
+/// 260px wide.
+fn border_box_beside_floats(body: &str) -> [f32; 4] {
+    let css = "body { margin: 0; width: 260px } td { padding: 0 } \
+               .left { float: left; width: 80px; height: 50px } \
+               .right { float: right; width: 80px; height: 30px } \
+               img { display: block; width: 60px; height: 30px } \
+               .own { overflow: hidden; height: 30px }";
+    let dom = html::parse(body.as_bytes());
+    let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(css));
+    let fonts = test_fonts();
+    let mut tree = build_box_tree(&dom, &styles);
+    // The image fails to load: its size is that of the style.
+    let images = ImageAssetCache::new(std::path::PathBuf::from("."), false);
+    resolve_images(&mut tree, &dom, &styles, &images);
+    let laid = layout_document(&tree, &styles, &fonts, 800.0);
+    let (target, _) = html::collect_anchor_targets(&dom)
+        .into_iter()
+        .find(|(_, id)| id == "box")
+        .expect("an element with the id");
+    let layout = find_laid_out(&laid, target).expect("its box").layout;
+    let b = layout.border_box();
+    [b.x, b.y, b.width, b.height]
+}
+
+const LEFT: &str = "<div class=left></div>";
+const RIGHT: &str = "<div class=right></div>";
+
+#[test]
+fn an_image_a_table_and_a_box_with_its_own_formatting_context_go_beside_a_float() {
+    let table = "<table id=box cellspacing=0 style='width: 60px'><tr><td height=30></table>";
+    for (what, markup, width) in [
+        ("img", "<img id=box>", 60.0),
+        ("table", table, 60.0),
+        ("overflow", "<div id=box class=own></div>", 180.0),
+        (
+            "flex",
+            "<div id=box style='display: flex; height: 30px'></div>",
+            180.0,
+        ),
+        (
+            "grid",
+            "<div id=box style='display: grid; height: 30px'></div>",
+            180.0,
+        ),
+        ("nested", "<div><img id=box></div>", 60.0),
+    ] {
+        assert_eq!(
+            border_box_beside_floats(&format!("{LEFT}{markup}")),
+            [80.0, 0.0, width, 30.0],
+            "{what}"
+        );
+    }
+    // An ordinary block stays under the float: only its text goes beside it.
+    assert_eq!(
+        border_box_beside_floats(&format!("{LEFT}<div id=box style='height: 30px'></div>")),
+        [0.0, 0.0, 260.0, 30.0]
+    );
+}
+
+#[test]
+fn a_box_with_no_room_beside_a_float_goes_below_it() {
+    let own = |style: &str| format!("<div id=box class=own style='{style}'></div>");
+    for (markup, expected) in [
+        (
+            format!("{LEFT}<img id=box style='width: 181px'>"),
+            [0.0, 50.0, 181.0, 30.0],
+        ),
+        (
+            format!("{LEFT}{}", own("width: 100%")),
+            [0.0, 50.0, 260.0, 30.0],
+        ),
+        (
+            format!("{LEFT}{}", own("min-width: 200px")),
+            [0.0, 50.0, 260.0, 30.0],
+        ),
+        // There is room once the shorter float on the right ends.
+        (
+            format!("{LEFT}{RIGHT}<img id=box style='width: 130px'>"),
+            [80.0, 30.0, 130.0, 30.0],
+        ),
+        // Wider than its containing block: below the last float, where it overflows.
+        (
+            format!("{LEFT}{RIGHT}<img id=box style='width: 300px'>"),
+            [0.0, 50.0, 300.0, 30.0],
+        ),
+    ] {
+        assert_eq!(border_box_beside_floats(&markup), expected, "{markup}");
+    }
+}
+
+#[test]
+fn the_margins_of_a_box_can_overlap_a_float_and_auto_margins_share_what_it_leaves() {
+    for (style, x) in [
+        ("margin-left: 20px", 80.0),
+        ("margin-left: 90px", 90.0),
+        ("margin-left: -10px", 80.0),
+        ("margin: 0 auto", 140.0),
+        ("margin-left: auto", 200.0),
+    ] {
+        assert_eq!(
+            border_box_beside_floats(&format!("{LEFT}<img id=box style='{style}'>")),
+            [x, 0.0, 60.0, 30.0],
+            "{style}"
+        );
+    }
+    // The width that the float and the margins leave.
+    assert_eq!(
+        border_box_beside_floats(&format!(
+            "{LEFT}<div id=box class=own style='margin: 0 20px'></div>"
+        )),
+        [80.0, 0.0, 160.0, 30.0]
+    );
+}
+
+#[test]
+fn a_box_keeps_clear_of_the_floats_that_its_height_reaches() {
+    // The second float has no room beside the first, so it is below it.
+    let floats = format!("{LEFT}<div class=left style='width: 190px'></div>");
+    assert_eq!(
+        border_box_beside_floats(&format!("{floats}<img id=box>")),
+        [80.0, 0.0, 60.0, 30.0]
+    );
+    assert_eq!(
+        border_box_beside_floats(&format!("{floats}<img id=box style='height: 60px'>")),
+        [190.0, 0.0, 60.0, 60.0]
+    );
+    assert_eq!(
+        border_box_beside_floats(&format!(
+            "{floats}<img id=box style='width: 100px; height: 60px'>"
+        )),
+        [0.0, 100.0, 100.0, 60.0]
+    );
+}
+
+#[test]
+fn an_absolute_box_is_placed_once_where_its_parent_is_tried_beside_more_floats() {
+    let html = format!(
+        "{LEFT}<div class=left style='width: 190px'></div>\
+         <div style='overflow: hidden; position: relative; height: 60px'>\
+         <b style='position: absolute; top: 0; left: 0'>once</b></div>"
+    );
+    let dom = html::parse(html.as_bytes());
+    let css = "body { margin: 0; width: 260px } .left { float: left; width: 80px; height: 50px }";
+    let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(css));
+    let pages = paginate_document(&dom, &styles, &test_fonts(), &PageSettings::default());
+    let bold = find_tag(&dom, dom.document(), "b").unwrap();
+    let placed: Vec<f32> = pages
+        .iter()
+        .flat_map(|page| &page.boxes)
+        .filter_map(|b| find_laid_out(b, bold))
+        .map(|b| b.layout.content.x)
+        .collect();
+    assert_eq!(placed, [190.0]);
 }
