@@ -11,7 +11,7 @@ use crate::style::{Clear, Float};
 /// Slack (pt) allowed by the fit check in `place`. Widths that add up to exactly 100% in
 /// decimal, such as `66.66667%` + `33.33333%`, can overshoot the containing width slightly
 /// once resolved in f32, which would push the second float to the next shelf (#64).
-const FIT_EPSILON: f32 = 0.01;
+pub(super) const FIT_EPSILON: f32 = 0.01;
 
 /// One float's rectangle in absolute (within-page) coordinates. `inner_edge_x` holds only
 /// the inner boundary needed for flow-around (the right edge for a left float, the left edge for a right float).
@@ -157,6 +157,17 @@ impl FloatContext {
             .fold(containing_right, f32::min);
 
         (left_edge, (right_edge - left_edge).max(0.0))
+    }
+
+    /// The bottom edge of the first float to end below `y` (where a box that has no room at `y`
+    /// is tried next).
+    pub fn next_bottom(&self, y: f32) -> Option<f32> {
+        self.left
+            .iter()
+            .chain(&self.right)
+            .map(|e| e.bottom)
+            .filter(|&bottom| bottom > y)
+            .min_by(f32::total_cmp)
     }
 
     /// The Y after pushing down past the lowest float on the `clear` side (or `current_y` if there is none).

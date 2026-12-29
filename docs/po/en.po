@@ -5873,9 +5873,15 @@ msgid "`float`"
 msgstr "`float`"
 
 #: src/supports/properties.md:67
-msgid "`none`/`left`/`right`。`width: auto`のshrink-to-fitに対応"
+msgid ""
+"`none`/`left`/`right`。`width: auto`のshrink-to-fitに対応。表・画像・flex・"
+"grid・`overflow`が`visible`以外のブロックは、CSS2.1 §9.5のとおりfloatと重なら"
+"ず、横に収まればその横、収まらなければ下に配置する"
 msgstr ""
-"`none`, `left`, and `right`. Shrink-to-fit for `width: auto` is supported"
+"`none`, `left`, and `right`. Shrink-to-fit for `width: auto` is supported. "
+"As CSS 2.1 §9.5 says, a table, an image, a flex or grid container, and a "
+"block with an `overflow` other than `visible` do not overlap a float: they "
+"go beside it where they fit, else below it"
 
 #: src/supports/properties.md:68
 msgid "`clear`"
