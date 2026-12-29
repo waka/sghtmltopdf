@@ -1011,16 +1011,21 @@ fn the_default_output_uses_real_paper_dimensions_in_points() {
 }
 
 #[test]
-fn dpi_72_keeps_one_css_px_as_one_pt() {
-    // The escape hatch back to no px-to-pt conversion (1px = 1pt).
-    let bytes = run_cli_with(PLAIN_HTML, &["--dpi", "72"], "dpi72");
-    assert!(count_occurrences(&bytes, b"/MediaBox [0 0 793.7 1122.5]") > 0);
+fn dpi_changes_neither_the_layout_nor_the_paper() {
+    // As in wkhtmltopdf. A fixed creation date makes the bytes comparable.
+    let date = ["--creation-date", "2024-01-01T00:00:00Z"];
+    let plain = run_cli_with(PLAIN_HTML, &date, "dpi-default");
+    for dpi in ["72", "300"] {
+        let bytes = run_cli_with(PLAIN_HTML, &[&date[..], &["--dpi", dpi]].concat(), "dpi");
+        assert!(bytes == plain, "--dpi {dpi} should give the same PDF");
+    }
 }
 
 #[test]
-fn zoom_scales_the_page_geometry() {
+fn zoom_keeps_the_paper_size() {
+    // As in wkhtmltopdf, only the content is zoomed.
     let bytes = run_cli_with(PLAIN_HTML, &["--zoom", "2"], "zoom2");
-    assert!(count_occurrences(&bytes, b"/MediaBox [0 0 1190.55 1683.75]") > 0);
+    assert!(count_occurrences(&bytes, b"/MediaBox [0 0 595.275 841.875]") > 0);
 }
 
 #[test]

@@ -1,0 +1,1 @@
+`PdfOutputOptions::scale_from_dpi_and_zoom` (#215). Its `zoom` scales the paper and the margins too: set `PdfOutputOptions::zoom` to zoom the content and keep the paper. To read a CSS px at another dpi, set `scale` to `72.0 / dpi`.

@@ -2,7 +2,7 @@
 //!
 //! A type grouping the settings that change only how the PDF is written, never the layout
 //! result, so they can be carried around together. The CLI's `--title`,
-//! `--no-pdf-compression`, `--grayscale`, `--dpi` and `--zoom` all end up here.
+//! `--no-pdf-compression`, `--grayscale` and `--zoom` all end up here.
 
 /// The document metadata written to the PDF Info dictionary and the XMP metadata stream, and
 /// the language to the catalog.
@@ -93,6 +93,11 @@ pub struct PdfOutputOptions {
     pub compress: bool,
     /// The CSS px to PDF pt factor.
     pub scale: f32,
+    /// Draw the content `zoom` times larger and keep the paper size and the margins (`--zoom`),
+    /// as wkhtmltopdf does. The engine applies it to each HTML part: the documents, the cover,
+    /// the table of contents, and the header and footer HTML. Text headers and footers, `@page`
+    /// margin boxes and the header and footer lines keep their size.
+    pub zoom: f32,
     /// Convert fill and stroke colours to grayscale.
     pub grayscale: bool,
     /// Draw a rule below the header (`--header-line`).
@@ -110,6 +115,7 @@ impl Default for PdfOutputOptions {
             metadata: DocumentMetadata::default(),
             compress: true,
             scale: DEFAULT_SCALE,
+            zoom: 1.0,
             grayscale: false,
             header_line: false,
             footer_line: false,
@@ -119,10 +125,11 @@ impl Default for PdfOutputOptions {
 }
 
 impl PdfOutputOptions {
-    /// Derive the conversion factor from `--dpi` and `--zoom`.
-    ///
-    /// `dpi` is "what dpi a CSS px is read as". The default of 96dpi gives 0.75, and passing
-    /// 72 makes 1 CSS px = 1 pt.
+    /// The [`scale`](Self::scale) that reads a CSS px at `dpi` and draws everything `zoom` times
+    /// larger, the paper and the margins included.
+    #[deprecated(
+        note = "set `scale` to `72.0 / dpi`, and `zoom` to zoom the content and keep the paper"
+    )]
     pub fn scale_from_dpi_and_zoom(dpi: f32, zoom: f32) -> f32 {
         72.0 / dpi * zoom
     }
@@ -339,6 +346,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn dpi_72_keeps_one_css_px_as_one_pt() {
         assert!((PdfOutputOptions::scale_from_dpi_and_zoom(72.0, 1.0) - 1.0).abs() < 1e-6);
         assert!((PdfOutputOptions::scale_from_dpi_and_zoom(96.0, 1.0) - 0.75).abs() < 1e-6);

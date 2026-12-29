@@ -31,7 +31,7 @@ sghtmltopdfは入力を1つのHTMLに限定し、表紙・目次は`--cover <pat
 | `--collate` / `--no-collate` | ❌ 非対応 | 印刷時の丁合。PDF生成に意味を持たない |
 | `--cookie-jar <path>` | ❌ 非対応 | 認証付きフェッチはスコープ外 |
 | `--copies <number>` | ❌ 非対応 | 同上（印刷用） |
-| `-d, --dpi <dpi>` | ✅ 対応 | 既定96 |
+| `-d, --dpi <dpi>` | ✅ 対応 | 既定96。レイアウトと用紙は変わらない(wkhtmltopdfと同じ) |
 | `-H, --extended-help` | ❌ 非対応 | `--help`に一本化する |
 | `-g, --grayscale` | ✅ 対応 | |
 | `-h, --help` | ✅ 対応 | clapが生成 |

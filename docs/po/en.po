@@ -1704,8 +1704,8 @@ msgid "96"
 msgstr "96"
 
 #: src/usage/cli/reference.md:91
-msgid "CSS pxを何dpiとして解釈するか。`72`にすると1px=1pt"
-msgstr "How many dpi a CSS px stands for. At `72`, 1px equals 1pt"
+msgid "受け付けるが、レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
+msgstr "Accepted, but changes neither the layout nor the paper, as in wkhtmltopdf"
 
 #: src/usage/cli/reference.md:92
 msgid "`--zoom <FACTOR>`"
@@ -1716,8 +1716,8 @@ msgid "1.0"
 msgstr "1.0"
 
 #: src/usage/cli/reference.md:92
-msgid "拡大率。`--dpi`の係数に掛かる"
-msgstr "A scale factor, multiplied into the `--dpi` factor"
+msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
+msgstr "A scale factor for the content. The paper and the margins keep their size, as in wkhtmltopdf. The cover, the table of contents, `--header-html` and `--footer-html` are zoomed too. The `@page` margin boxes (`--header-center` and the like included) and the `--header-line` and `--footer-line` rules are not"
 
 #: src/usage/cli/reference.md:93
 msgid "`--enable-smart-shrinking` / `--disable-smart-shrinking`"
@@ -10167,8 +10167,8 @@ msgid "`-d, --dpi <dpi>`"
 msgstr "`-d, --dpi <dpi>`"
 
 #: src/migration/wkhtmltopdf-options.md:34
-msgid "既定96"
-msgstr "96 by default"
+msgid "既定96。レイアウトと用紙は変わらない(wkhtmltopdfと同じ)"
+msgstr "96 by default. Changes neither the layout nor the paper, as in wkhtmltopdf"
 
 #: src/migration/wkhtmltopdf-options.md:35
 msgid "`-H, --extended-help`"

@@ -442,8 +442,8 @@ fn overlay_area(settings: &PageSettings, top: bool) -> (PageSettings, Rect) {
 /// Lay one header/footer HTML out against the margin area and turn it into a [`PageOverlay`].
 ///
 /// Embedded images use the same layout pipeline as body images. Remote resources follow
-/// `overlay_fetcher`; local files are never read. With `smart_shrinking` it is shrunk on its
-/// own.
+/// `overlay_fetcher`; local files are never read. It is zoomed as the body is, and with
+/// `smart_shrinking` it is shrunk on its own.
 #[allow(clippy::too_many_arguments)]
 fn layout_overlay<E>(
     html: &str,
@@ -453,6 +453,7 @@ fn layout_overlay<E>(
     fetcher: &ImageFetcher,
     cache: &DocumentImageCache,
     image_cache: Option<&ImageAssetCache>,
+    zoom: f32,
     smart_shrinking: bool,
     deadline: Option<std::time::Instant>,
 ) -> Result<Option<PageOverlay>, EngineError<E>> {
@@ -469,6 +470,7 @@ fn layout_overlay<E>(
         &mut dom,
         &styles,
         &area_settings,
+        zoom,
         smart_shrinking,
         deadline,
         |dom, settings| match image_cache {
@@ -556,7 +558,7 @@ impl OverlayCache {
 }
 
 /// Build the header/footer overlays to composite onto this page, whose `settings` are those
-/// before smart shrinking.
+/// before the zoom and smart shrinking.
 #[allow(clippy::too_many_arguments)]
 fn build_page_overlays<E>(
     html: &HeaderFooterHtml,
@@ -567,6 +569,7 @@ fn build_page_overlays<E>(
     allow_remote_assets: bool,
     cached: &mut OverlayCache,
     load_images: bool,
+    zoom: f32,
     smart_shrinking: bool,
     deadline: Option<std::time::Instant>,
 ) -> Result<Vec<PageOverlay>, EngineError<E>> {
@@ -613,6 +616,7 @@ fn build_page_overlays<E>(
             fetcher,
             &cached.stylesheets,
             images.as_deref(),
+            zoom,
             smart_shrinking,
             deadline,
         )? {
@@ -998,6 +1002,7 @@ fn render_standalone_document<E>(
     html: &str,
     fonts: &FontCollection,
     settings: &PageSettings,
+    zoom: f32,
     smart_shrinking: bool,
     deadline: Option<std::time::Instant>,
 ) -> Result<StandalonePages, EngineError<E>> {
@@ -1010,6 +1015,7 @@ fn render_standalone_document<E>(
         &mut dom,
         &styles,
         settings,
+        zoom,
         smart_shrinking,
         deadline,
         |dom, settings| paginate_document(dom, &styles, fonts, settings),
@@ -1018,12 +1024,14 @@ fn render_standalone_document<E>(
 }
 
 /// Rebuild the table of contents' pages until the page count converges.
+#[allow(clippy::too_many_arguments)]
 fn build_toc_pages<E>(
     headings: &[TocHeading],
     toc: &TocSettings,
     page_offset: usize,
     fonts: &FontCollection,
     settings: &PageSettings,
+    zoom: f32,
     smart_shrinking: bool,
     deadline: Option<std::time::Instant>,
 ) -> Result<StandalonePages, EngineError<E>> {
@@ -1054,6 +1062,7 @@ fn build_toc_pages<E>(
             &mut dom,
             &styles,
             settings,
+            zoom,
             smart_shrinking,
             deadline,
             |dom, settings| paginate_document(dom, &styles, fonts, settings),
@@ -1665,6 +1674,7 @@ impl<S: Sink> Engine<S> {
             &mut dom,
             &styles,
             &page_settings,
+            options.output.zoom,
             options.smart_shrinking,
             options.deadline,
             |dom, settings| {
@@ -1710,6 +1720,7 @@ impl<S: Sink> Engine<S> {
                 html,
                 fonts,
                 &page_settings,
+                options.output.zoom,
                 options.smart_shrinking,
                 options.deadline,
             )?,
@@ -1725,6 +1736,7 @@ impl<S: Sink> Engine<S> {
                 options.page_offset,
                 fonts,
                 &page_settings,
+                options.output.zoom,
                 options.smart_shrinking,
                 options.deadline,
             )?
@@ -1853,6 +1865,7 @@ impl<S: Sink> Engine<S> {
                     options.allow_remote_assets,
                     &mut self.overlay_cache,
                     options.content.load_images,
+                    options.output.zoom,
                     options.smart_shrinking,
                     options.deadline,
                 )?;
@@ -1907,7 +1920,8 @@ impl<S: Sink> Engine<S> {
                 &self.options.toc,
                 self.options.page_offset,
                 fonts,
-                &pdf.first.settings,
+                &pdf.first.unshrunk,
+                self.options.output.zoom,
                 false,
                 self.options.deadline,
             )?;
@@ -1965,6 +1979,7 @@ impl<S: Sink> Engine<S> {
                     options.allow_remote_assets,
                     overlay_cache,
                     options.content.load_images,
+                    options.output.zoom,
                     options.smart_shrinking,
                     options.deadline,
                 )?;
@@ -1990,27 +2005,33 @@ const SMART_SHRINKING_MAX_FACTOR: f32 = 2.0;
 const SMART_SHRINKING_EPSILON: f32 = 0.01;
 
 /// Lay `dom` out on pages with `paginate`, and return them with the factor the page and its
-/// margins were made larger by: 1 without `smart_shrinking`. `deadline` is checked before each
-/// layout.
+/// margins were made larger by: `1 / zoom` without `smart_shrinking`. `deadline` is checked
+/// before each layout.
+///
+/// As in wkhtmltopdf, `--zoom` changes the size of the content and keeps the paper and the
+/// margins: a page made `1 / zoom` times larger is drawn at `zoom` times the scale.
 ///
 /// Smart shrinking lays the document out as wkhtmltopdf does (WebKit's printing): always on a
 /// page at least 1.25 times wider, drawn smaller to keep the paper size, then once more on a
 /// page as wide as its content when that is wider, at most twice as wide in all, whatever
-/// `--zoom` or `--dpi`. Content that is still wider, such as a box wider than the page area, is
-/// cut: measuring again would shrink it on every pass.
+/// `--zoom`. Content that is still wider, such as a box wider than the page area, is cut:
+/// measuring again would shrink it on every pass.
 fn paginate_shrunk<E>(
     dom: &mut Dom,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     settings: &PageSettings,
+    zoom: f32,
     smart_shrinking: bool,
     deadline: Option<std::time::Instant>,
     paginate: impl Fn(&mut Dom, &PageSettings) -> Vec<Page>,
 ) -> Result<(Vec<Page>, f32), EngineError<E>> {
     check_deadline(deadline)?;
     if !smart_shrinking {
-        return Ok((paginate(dom, settings), 1.0));
+        let factor = 1.0 / zoom;
+        let pages = paginate(dom, &scaled_page_settings(settings, factor));
+        return Ok((pages, factor));
     }
-    let factor = SMART_SHRINKING_MIN_FACTOR;
+    let factor = SMART_SHRINKING_MIN_FACTOR / zoom;
     let larger = scaled_page_settings(settings, factor);
     let pages = paginate(dom, &larger);
     let right_edge = content_right_edge(dom, &pages, styles);
@@ -2022,7 +2043,7 @@ fn paginate_shrunk<E>(
     // never held at once.
     drop(pages);
     check_deadline(deadline)?;
-    let factor = (factor * overflow).min(SMART_SHRINKING_MAX_FACTOR);
+    let factor = (SMART_SHRINKING_MIN_FACTOR * overflow).min(SMART_SHRINKING_MAX_FACTOR) / zoom;
     let pages = paginate(dom, &scaled_page_settings(settings, factor));
     Ok((pages, factor))
 }
@@ -2596,6 +2617,7 @@ mod tests {
                 false,
                 &mut cached,
                 false,
+                1.0,
                 false,
                 None,
             )
@@ -3447,6 +3469,7 @@ mod tests {
             "<p>cover</p>",
             &fonts,
             &settings,
+            1.0,
             true,
             deadline,
         );
@@ -3468,6 +3491,7 @@ mod tests {
             false,
             &mut OverlayCache::default(),
             false,
+            1.0,
             true,
             deadline,
         );
