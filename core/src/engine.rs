@@ -58,7 +58,7 @@ use page_setup::{
 use streaming::StreamingState;
 use toc::{
     build_toc_pages, checked_page_count_add, collect_bookmarks, collect_headings, write_toc_pages,
-    PageNumberPlan,
+    PageNumberPlan, TocPages,
 };
 pub use toc::{TocHeading, TocHtmlBuilder, TocSettings};
 
@@ -420,16 +420,18 @@ impl<S: Sink> Engine<S> {
             )?;
             let numbering = PageNumberPlan::new(
                 0,
-                toc.0.len(),
+                toc.pages.0.len(),
                 pdf.writer.body_page_count(),
                 self.options.page_offset,
             )?;
             if pdf.writer.body_page_count() > 0 {
                 numbering.displayed_body_page::<S::Error>(pdf.writer.body_page_count() - 1)?;
             }
-            pdf.writer.shift_deferred_page_numbers(toc.0.len()).ok_or(
-                EngineError::PageNumberOverflow("the body page number overflowed"),
-            )?;
+            pdf.writer
+                .shift_deferred_page_numbers(toc.pages.0.len())
+                .ok_or(EngineError::PageNumberOverflow(
+                    "the body page number overflowed",
+                ))?;
             pdf.writer.defer_page_overlays(false);
             // The TOC is a separate document whose `NodeId`s must not alias the body's anchors
             // or bookmarks. Like the cover, it is in the first scope. Its pages are the first

@@ -206,6 +206,9 @@ pub struct StreamingPdfWriter<S: Sink> {
     /// The settings for generating link annotations. `anchor_names`, `base_href` and
     /// `bookmarks` are those of the document being written ([`Self::begin_document`]).
     links: LinkSettings,
+    /// The headings of the document being written that link back to the table of contents,
+    /// with the `href` of the link ([`Self::add_back_links`]).
+    back_links: HashMap<NodeId, Rc<str>>,
     /// The scope of the destination names of the document being written.
     scope: DestinationScope,
     /// The positions of the anchors found on the pages written so far
@@ -338,6 +341,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             given_names: links.anchor_names.values().cloned().collect(),
             deferred_links: Vec::new(),
             links,
+            back_links: HashMap::new(),
             scope: DestinationScope::FIRST,
             destinations: Vec::new(),
             outline_entries: Vec::new(),
@@ -402,6 +406,27 @@ impl<S: Sink> StreamingPdfWriter<S> {
         }
     }
 
+    /// Make elements of the document being written, its headings, link to the destinations of
+    /// these names, which are those of the entries of the table of contents
+    /// ([`Self::name_toc_entries`]).
+    pub(crate) fn add_back_links<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = (NodeId, &'a str)>,
+    ) {
+        self.back_links.extend(
+            names
+                .into_iter()
+                .map(|(node, name)| (node, format!("#{name}").into())),
+        );
+    }
+
+    /// Give the entries of the table of contents being written destinations of these names.
+    /// They are in no document's scope: a name that starts with no scope's prefix
+    /// ([`DestinationScope`]) is not that of an `id`.
+    pub(crate) fn name_toc_entries(&mut self, names: HashMap<NodeId, String>) {
+        self.links.anchor_names.extend(names);
+    }
+
     /// Start a document: the pages written from now on belong to it, until the next call.
     ///
     /// Its pages have the size and margins, and its margin boxes the `@page` rules, of
@@ -442,6 +467,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         self.extend_anchor_names(ids);
         self.links.base_href.clone_from(&setup.base_href);
         self.links.bookmarks.clear();
+        self.back_links.clear();
         if let (Some(tagger), Some(roles)) = (&mut self.tagger, tag_roles) {
             tagger.begin_document(roles);
         }
@@ -760,7 +786,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
         let mut page_links = Vec::new();
         let mut page_anchors = Vec::new();
         for b in &page.boxes {
-            collect_link_areas(b, &document.settings, &mut page_links);
+            collect_link_areas(b, &self.back_links, &document.settings, &mut page_links);
             collect_anchor_positions(
                 b,
                 &self.links.anchor_names,
@@ -817,9 +843,10 @@ impl<S: Sink> StreamingPdfWriter<S> {
                 };
                 tagger.attach_annotation(page_id, &area.href, bounds, id)
             });
+            let scope = link_scope.filter(|_| !area.names_destination);
             // A fragment with a percent escape may name an anchor in either of two ways, and
             // the one as written wins: until it is there, a later page may still bring it.
-            let waits = link_scope.is_some_and(|scope| {
+            let waits = scope.is_some_and(|scope| {
                 internal_anchor_target(&area.href).is_some_and(|fragment| {
                     fragment.contains('%') && !self.has_anchor(scope, fragment)
                 })
@@ -827,7 +854,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             let link = DeferredLink {
                 id,
                 area: area.clone(),
-                scope: link_scope,
+                scope,
                 scale: document.scale,
                 struct_parent,
             };

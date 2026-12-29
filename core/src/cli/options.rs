@@ -408,9 +408,14 @@ pub struct ConvertArgs {
     #[arg(long, action = ArgAction::SetTrue)]
     pub disable_toc_links: bool,
 
-    /// Link headings back to the table of contents
-    #[arg(long, action = ArgAction::SetTrue)]
+    /// Link headings back to their entries in the table of contents
+    #[arg(long, action = ArgAction::SetTrue, overrides_with = "disable_toc_back_links")]
     pub enable_toc_back_links: bool,
+
+    /// Do not link headings back to the table of contents (the default). With both, the last
+    /// one wins, as in wkhtmltopdf
+    #[arg(long, action = ArgAction::SetTrue, overrides_with = "enable_toc_back_links")]
+    pub disable_toc_back_links: bool,
 
     /// Offset the page numbering start
     #[arg(long, value_name = "OFFSET", default_value_t = 0)]

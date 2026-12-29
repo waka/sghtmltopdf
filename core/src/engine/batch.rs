@@ -33,7 +33,7 @@ use super::{
     fonts_for_document, front_setup, load_overlay_font_faces, page_rules_with_extra,
     paginate_shrunk, pdf_title, render_standalone_document, scaled_page_settings, shrunk_setup,
     write_toc_pages, Engine, EngineError, EngineOptions, Fonts, PageNumberPlan, PageValues, Pdf,
-    StandalonePages, TocHeading,
+    StandalonePages, TocHeading, TocPages,
 };
 
 impl<S: Sink> Engine<S> {
@@ -116,8 +116,17 @@ impl<S: Sink> Engine<S> {
         // A table of contents over several documents is only complete after the last, so it
         // is written then, as under `Mode::Streaming`.
         let toc_at_end = options.toc.enabled && several;
+        let mut back_links = HashMap::new();
         let headings = if options.toc.enabled {
-            toc_headings(&source.dom, &pages, &mut anchor_ids, scope, pages_before)
+            let earlier = self.pdf.as_ref().map_or(0, |pdf| pdf.headings.len());
+            toc_headings(
+                &source.dom,
+                &pages,
+                &mut anchor_ids,
+                scope,
+                pages_before,
+                options.toc.back_links.then_some((earlier, &mut back_links)),
+            )
         } else {
             Vec::new()
         };
@@ -133,7 +142,7 @@ impl<S: Sink> Engine<S> {
         };
         let numbering = PageNumberPlan::new(
             front.as_ref().map_or(0, |front| front.cover.0.len()),
-            front.as_ref().map_or(0, |front| front.toc.0.len()),
+            front.as_ref().map_or(0, |front| front.toc.pages.0.len()),
             checked_page_count_add(pages_before, pages.len(), "the total page count overflowed")?,
             options.page_offset,
         )?;
@@ -191,6 +200,8 @@ impl<S: Sink> Engine<S> {
         // body's, so the body's bookmarks are registered only after them.
         pdf.writer
             .begin_document(scope, document, anchor_ids, tag_roles);
+        pdf.writer
+            .add_back_links(back_links.iter().map(|(&node, name)| (node, name.as_str())));
         pdf.writer.add_bookmarks(collect_bookmarks(
             &source.dom,
             &source.styles,
@@ -384,12 +395,16 @@ fn load_document_fonts<'a, E>(
 
 /// Collect the headings for the table of contents. A heading with no `id` is given an automatic
 /// `id`, which is added to `anchor_ids`.
+///
+/// To link the headings back to their entries, `back_links` has the number of headings in the
+/// documents before, and takes the name of each heading's entry.
 fn toc_headings(
     dom: &Dom,
     pages: &[Page],
     anchor_ids: &mut HashMap<NodeId, String>,
     scope: DestinationScope,
     pages_before: usize,
+    mut back_links: Option<(usize, &mut HashMap<NodeId, String>)>,
 ) -> Vec<TocHeading> {
     collect_headings(
         dom,
@@ -399,8 +414,13 @@ fn toc_headings(
         scope.index(),
     )
     .into_iter()
-    .map(|(_, mut heading)| {
+    .enumerate()
+    .map(|(index, (node, mut heading))| {
         heading.body_page += pages_before;
+        if let Some((earlier, names)) = &mut back_links {
+            let name = heading.set_back_anchor(*earlier + index);
+            names.insert(node, name.to_owned());
+        }
         heading
     })
     .collect()
@@ -412,7 +432,7 @@ struct FrontPages {
     /// that document, each with a factor of its own.
     setup: Rc<DocumentSetup>,
     cover: StandalonePages,
-    toc: StandalonePages,
+    toc: TocPages,
 }
 
 impl FrontPages {
@@ -453,7 +473,7 @@ impl FrontPages {
                 options.smart_shrinking,
                 options.deadline,
             )?,
-            _ => (Vec::new(), HashMap::new(), 1.0),
+            _ => TocPages::none(),
         };
         Ok(Self { setup, cover, toc })
     }
@@ -496,8 +516,8 @@ fn new_writer<S: Sink>(
 
 /// Write the cover, whose pages have no number, no margin boxes and no header or footer.
 ///
-/// Like the table of contents, it is a separate document with no anchors of its own that
-/// anything links to, and whose `NodeId`s would collide with the body's. Both are in the first
+/// Like the table of contents, it is a separate document whose `NodeId`s would collide with the
+/// body's, and it has no anchors of its own that anything links to. Both are in the first
 /// scope: their `#id` links go to the first document's destinations.
 fn write_cover_pages<S: Sink>(
     writer: &mut StreamingPdfWriter<S>,

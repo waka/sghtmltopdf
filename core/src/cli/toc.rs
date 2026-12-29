@@ -17,7 +17,7 @@ pub struct TocEntry {
     pub page: usize,
     /// The `id` of the element to link to.
     pub anchor: String,
-    /// Destination name attached to this entry itself, for `--enable-toc-back-links`.
+    /// The `id` of this entry itself, which its heading links to (`--enable-toc-back-links`).
     pub back_anchor: Option<String>,
 }
 
@@ -133,16 +133,17 @@ fn write_items(html: &mut String, entries: &[TocEntry], options: &TocOptions) {
 }
 
 fn write_entry(html: &mut String, entry: &TocEntry, options: &TocOptions) {
-    html.push_str("<li><div>");
+    match &entry.back_anchor {
+        // Not on the `<a>`: an inline element has no box to be the destination of a link.
+        Some(back) => {
+            let _ = write!(html, "<li><div id=\"{}\">", escape_html(back));
+        }
+        None => html.push_str("<li><div>"),
+    }
     let title = escape_html(&entry.title);
     if options.links {
-        let mut attrs = format!(" href=\"#{}\"", escape_html(&entry.anchor));
-        if let Some(back) = &entry.back_anchor {
-            let _ = write!(attrs, " id=\"{}\"", escape_html(back));
-        }
-        let _ = write!(html, "<a{attrs}>{title}</a>");
-    } else if let Some(back) = &entry.back_anchor {
-        let _ = write!(html, "<a id=\"{}\">{title}</a>", escape_html(back));
+        let anchor = escape_html(&entry.anchor);
+        let _ = write!(html, "<a href=\"#{anchor}\">{title}</a>");
     } else {
         html.push_str(&title);
     }

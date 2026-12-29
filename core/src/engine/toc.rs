@@ -1,11 +1,11 @@
 //! The table of contents and the bookmarks: collecting the headings, page numbers, and laying out
 //! the pages of the table of contents.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::fonts::FontCollection;
-use crate::html::{Dom, NodeData, NodeId};
+use crate::html::{collect_anchor_targets, Dom, NodeData, NodeId};
 use crate::img::DocumentImageCache;
 use crate::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings};
 use crate::pdf::{Bookmark, DestinationScope, DocumentSetup, PageRole, StreamingPdfWriter};
@@ -38,7 +38,8 @@ pub struct TocSettings {
     pub enabled: bool,
     /// The function building the table of contents' HTML from the list of headings.
     pub build_html: TocHtmlBuilder,
-    /// Whether to link headings back to the table of contents (`--enable-toc-back-links`).
+    /// Whether to link headings back to the table of contents (`--enable-toc-back-links`):
+    /// each to the element that `build_html` gives its [`TocHeading::back_anchor`].
     pub back_links: bool,
 }
 
@@ -81,6 +82,18 @@ pub struct TocHeading {
     pub anchor: String,
     /// The 0-based place of the heading's document among those of the PDF.
     pub document_index: u32,
+    /// With [`TocSettings::back_links`], the `id` to give the heading's entry, which the
+    /// heading then links to. As for any link to an `id`, the element has to have a box of its
+    /// own, which an inline one such as `<a>` does not.
+    pub back_anchor: Option<String>,
+}
+
+impl TocHeading {
+    /// Set the [`back_anchor`](Self::back_anchor) of the heading that `before` headings of the
+    /// PDF come before, and return it. It is also the name of the entry's destination.
+    pub(super) fn set_back_anchor(&mut self, before: usize) -> &str {
+        self.back_anchor.insert(format!("__sgtocback_{before}"))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,6 +283,7 @@ pub(super) fn collect_headings<'a>(
                     body_page,
                     anchor,
                     document_index,
+                    back_anchor: None,
                 },
             )
         })
@@ -390,6 +404,24 @@ pub(super) fn collect_bookmarks(
     bookmarks
 }
 
+/// The table of contents, laid out.
+pub(super) struct TocPages {
+    pub(super) pages: StandalonePages,
+    /// Its elements that the headings link back to ([`TocHeading::back_anchor`]), with that
+    /// name.
+    entries: HashMap<NodeId, String>,
+}
+
+impl TocPages {
+    /// No table of contents.
+    pub(super) fn none() -> Self {
+        Self {
+            pages: (Vec::new(), HashMap::new(), 1.0),
+            entries: HashMap::new(),
+        }
+    }
+}
+
 /// Rebuild the table of contents' pages until the page count converges.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_toc_pages<E>(
@@ -401,11 +433,15 @@ pub(super) fn build_toc_pages<E>(
     zoom: f32,
     smart_shrinking: bool,
     deadline: Option<std::time::Instant>,
-) -> Result<StandalonePages, EngineError<E>> {
+) -> Result<TocPages, EngineError<E>> {
     const MAX_ROUNDS: usize = 3;
 
     let mut toc_page_count = 1;
-    let mut result: StandalonePages = (Vec::new(), HashMap::new(), 1.0);
+    let mut result = TocPages::none();
+    let back_anchors: HashSet<&str> = headings
+        .iter()
+        .filter_map(|heading| heading.back_anchor.as_deref())
+        .collect();
 
     for round in 0..MAX_ROUNDS {
         let numbering = PageNumberPlan::new(0, toc_page_count, 0, page_offset)?;
@@ -425,6 +461,12 @@ pub(super) fn build_toc_pages<E>(
         let author =
             extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
         let styles = compute_styles(&dom, &ua, &author);
+        if !back_anchors.is_empty() {
+            result.entries = collect_anchor_targets(&dom)
+                .into_iter()
+                .filter(|(_, id)| back_anchors.contains(id.as_str()))
+                .collect();
+        }
         let (pages, factor) = paginate_shrunk(
             &mut dom,
             &styles,
@@ -437,7 +479,7 @@ pub(super) fn build_toc_pages<E>(
 
         let converged = pages.len() == toc_page_count;
         toc_page_count = pages.len().max(1);
-        result = (pages, styles, factor);
+        result.pages = (pages, styles, factor);
         if converged {
             return Ok(result);
         }
@@ -500,11 +542,12 @@ pub(super) fn record_streaming_headings<S: Sink>(
 }
 
 /// Write the pages of the table of contents, a separate document whose `NodeId`s must not alias
-/// the body's anchors or bookmarks. `front` is the setup before smart shrinking.
+/// the body's anchors or bookmarks. Its only anchors are the entries the headings link back to.
+/// `front` is the setup before smart shrinking.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_toc_pages<S: Sink>(
     writer: &mut StreamingPdfWriter<S>,
-    (pages, styles, factor): &StandalonePages,
+    toc: &TocPages,
     front: &DocumentSetup,
     numbering: &PageNumberPlan,
     total_pages: Option<usize>,
@@ -512,12 +555,14 @@ pub(super) fn write_toc_pages<S: Sink>(
     options: &EngineOptions,
     overlay_cache: &mut OverlayCache,
 ) -> Result<(), EngineError<S::Error>> {
+    let (pages, styles, factor) = &toc.pages;
     writer.begin_document(
         DestinationScope::FIRST,
         shrunk_setup(front, *factor),
         HashMap::new(),
         None,
     );
+    writer.name_toc_entries(toc.entries.clone());
     for (index, page) in pages.iter().enumerate() {
         check_deadline(options.deadline)?;
         let number = numbering.displayed_toc_page(index)?;

@@ -122,19 +122,17 @@ pub(crate) fn render_documents_with<'a, S: Sink<Error = io::Error>>(
     // Table of contents. Building the HTML lives in the CLI layer (`cli::toc`); the engine
     // just receives it as a "heading list -> HTML" function.
     let toc_options = args.toc_options();
-    let back_links = args.enable_toc_back_links;
     let toc_settings = TocSettings {
         enabled: args.toc,
         build_html: std::rc::Rc::new(move |headings: &[TocHeading]| {
             let entries: Vec<TocEntry> = headings
                 .iter()
-                .enumerate()
-                .map(|(i, h)| TocEntry {
+                .map(|h| TocEntry {
                     level: h.level,
                     title: h.title.clone(),
                     page: h.body_page,
                     anchor: h.anchor.clone(),
-                    back_anchor: back_links.then(|| format!("__sgtocback_{i}")),
+                    back_anchor: h.back_anchor.clone(),
                 })
                 .collect();
             let mut documents = Vec::new();
@@ -146,7 +144,7 @@ pub(crate) fn render_documents_with<'a, S: Sink<Error = io::Error>>(
             }
             build_toc_html_of_documents(&documents, &toc_options)
         }),
-        back_links,
+        back_links: args.enable_toc_back_links,
     };
 
     let header_footer_html = HeaderFooterHtml {
