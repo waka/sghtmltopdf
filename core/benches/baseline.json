@@ -31,7 +31,7 @@
       "alloc_bytes": 51623679,
       "peak_live_bytes": 25079442,
       "pages": 12,
-      "pdf_bytes": 95013
+      "pdf_bytes": 95365
     },
     {
       "name": "engine/batch/flexbox",
@@ -121,7 +121,7 @@
       "alloc_bytes": 41655725,
       "peak_live_bytes": 24274962,
       "pages": 7,
-      "pdf_bytes": 38686
+      "pdf_bytes": 39370
     },
     {
       "name": "engine/batch/fonts",
@@ -191,7 +191,7 @@
       "alloc_bytes": 49913062,
       "peak_live_bytes": 24450798,
       "pages": 12,
-      "pdf_bytes": 95008
+      "pdf_bytes": 95360
     },
     {
       "name": "engine/streaming/flexbox",
@@ -271,7 +271,7 @@
       "alloc_bytes": 41802107,
       "peak_live_bytes": 24082024,
       "pages": 7,
-      "pdf_bytes": 38686
+      "pdf_bytes": 39370
     },
     {
       "name": "engine/streaming/fonts",

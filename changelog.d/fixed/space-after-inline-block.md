@@ -1,0 +1,1 @@
+The whitespace after an `inline-block` or an `<img>` at the start of a line is now a space, as in browsers. It was lost, so `<img> text` and `<label style="display: inline-block">A</label> B` were drawn with no gap.
