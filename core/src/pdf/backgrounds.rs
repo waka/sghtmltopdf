@@ -15,6 +15,7 @@ use crate::style::{
 
 use super::corner_radius::{clip_to_box, has_radius, CornerRadiusPx};
 use super::document::{apply_fill_alpha, resolve_length_percentage, to_pdf_y, RenderTarget};
+use super::img::{ImageIds, PreparedImage};
 use super::replaced::render_image;
 
 pub(super) fn render_background(
@@ -53,12 +54,29 @@ pub(super) struct BackgroundImagePaint {
     pub(super) intrinsic_height: f32,
 }
 
+impl BackgroundImagePaint {
+    /// `None` when the image has no `Ref`, as it cannot be drawn.
+    pub(super) fn new(
+        image: &Rc<PreparedImage>,
+        image_ids: &HashMap<usize, ImageIds>,
+    ) -> Option<Self> {
+        let ids = image_ids.get(&(Rc::as_ptr(image) as usize))?;
+        Some(Self {
+            resource: ids.root,
+            intrinsic_width: image.width,
+            intrinsic_height: image.height,
+        })
+    }
+}
+
 /// Compute, from `background-size`/`-position`/`-repeat`, the rectangles of the image tiles
-/// that should really be drawn (in border-box-relative coordinates, in layout space). Where
-/// the intrinsic size is degenerate (contains a 0) it falls back to drawing one image plainly
-/// over the whole border box (a division-by-zero guard).
+/// that should really be drawn (in border-box-relative coordinates, in layout space). The
+/// tiles are sized and positioned from `border_box`, and repeat to cover `painting_area`: the
+/// same box, but for the canvas. Where the intrinsic size is degenerate (contains a 0) it falls
+/// back to drawing one image plainly over the whole border box (a division-by-zero guard).
 fn background_tile_rects(
     border_box: Rect,
+    painting_area: Rect,
     style: &ComputedStyle,
     intrinsic: (f32, f32),
 ) -> Vec<Rect> {
@@ -114,15 +132,15 @@ fn background_tile_rects(
     let xs = tile_starts(
         origin_x,
         draw_w,
-        border_box.x,
-        border_box.x + border_box.width,
+        painting_area.x,
+        painting_area.x + painting_area.width,
         repeat_x,
     );
     let ys = tile_starts(
         origin_y,
         draw_h,
-        border_box.y,
-        border_box.y + border_box.height,
+        painting_area.y,
+        painting_area.y + painting_area.height,
         repeat_y,
     );
 
@@ -164,7 +182,7 @@ pub(super) fn resolve_background_position_offset(
 
 /// Enumerate the tile start coordinates along one axis. With `repeat` false, or a tile width
 /// of 0 or less, only the one at `origin`. Otherwise they run from `origin` at intervals of
-/// `tile`, as many as are needed to cover `[min, max)` (the border box's extent).
+/// `tile`, as many as are needed to cover `[min, max)` (the painting area's extent).
 /// Defensively it stops past 200 tiles per axis (a failsafe against a pathologically small `background-size`).
 fn tile_starts(origin: f32, tile: f32, min: f32, max: f32, repeat: bool) -> Vec<f32> {
     if !repeat || tile <= 0.0 {
@@ -201,8 +219,42 @@ pub(super) fn render_background_image(
     settings: &PageSettings,
     paint: &BackgroundImagePaint,
 ) {
+    render_tiles(
+        content, border_box, border_box, radii, style, settings, paint,
+    );
+}
+
+/// Draw the background image of the canvas: sized and positioned from the box of the root
+/// element, `root_box`, and painted over `page_area` (CSS 2.1 section 14.2).
+pub(super) fn render_canvas_image(
+    content: &mut RenderTarget<'_>,
+    root_box: Rect,
+    page_area: Rect,
+    style: &ComputedStyle,
+    settings: &PageSettings,
+    paint: &BackgroundImagePaint,
+) {
+    let square = Default::default();
+    render_tiles(content, root_box, page_area, square, style, settings, paint);
+}
+
+fn render_tiles(
+    content: &mut RenderTarget<'_>,
+    border_box: Rect,
+    painting_area: Rect,
+    radii: (
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+        CornerRadiusPx,
+    ),
+    style: &ComputedStyle,
+    settings: &PageSettings,
+    paint: &BackgroundImagePaint,
+) {
     let rects = background_tile_rects(
         border_box,
+        painting_area,
         style,
         (paint.intrinsic_width, paint.intrinsic_height),
     );
@@ -212,14 +264,14 @@ pub(super) fn render_background_image(
 
     let fits_without_clip = rects.len() == 1
         && !has_radius(radii)
-        && rects[0].x >= border_box.x
-        && rects[0].y >= border_box.y
-        && rects[0].x + rects[0].width <= border_box.x + border_box.width
-        && rects[0].y + rects[0].height <= border_box.y + border_box.height;
+        && rects[0].x >= painting_area.x
+        && rects[0].y >= painting_area.y
+        && rects[0].x + rects[0].width <= painting_area.x + painting_area.width
+        && rects[0].y + rects[0].height <= painting_area.y + painting_area.height;
 
     if !fits_without_clip {
         content.save_state();
-        clip_to_box(content, border_box, radii, settings);
+        clip_to_box(content, painting_area, radii, settings);
     }
 
     for rect in rects {
@@ -354,7 +406,7 @@ mod tests {
             height: 60.0,
         };
         let style = ComputedStyle::default();
-        let rects = background_tile_rects(border_box, &style, (40.0, 30.0));
+        let rects = background_tile_rects(border_box, border_box, &style, (40.0, 30.0));
         // With the defaults (position: 0% 0%, size: auto auto, repeat: repeat), tiles of the
         // intrinsic size (40x30) are laid from the top left.
         assert!(rects.iter().all(|r| r.width == 40.0 && r.height == 30.0));
@@ -381,7 +433,7 @@ mod tests {
             background_repeat: BackgroundRepeat::NoRepeat,
             ..ComputedStyle::default()
         };
-        let rects = background_tile_rects(border_box, &style, (100.0, 50.0));
+        let rects = background_tile_rects(border_box, border_box, &style, (100.0, 50.0));
         assert_eq!(
             rects,
             vec![Rect {
@@ -411,7 +463,7 @@ mod tests {
             },
             ..ComputedStyle::default()
         };
-        let rects = background_tile_rects(border_box, &style, (100.0, 100.0));
+        let rects = background_tile_rects(border_box, border_box, &style, (100.0, 100.0));
         // scale = min(200/100, 100/100) = 1, so it stays 100x100 and is centred.
         assert_eq!(
             rects,
@@ -439,7 +491,7 @@ mod tests {
             ),
             ..ComputedStyle::default()
         };
-        let rects = background_tile_rects(border_box, &style, (1.0, 10.0));
+        let rects = background_tile_rects(border_box, border_box, &style, (1.0, 10.0));
         // Covering 100,000px with a 1px-wide tile would really need 100,000 of them, but it
         // stops at 200 per axis.
         assert_eq!(rects.len(), 200);

@@ -34,8 +34,9 @@ use crate::layout::{
     paginate_document, paginate_document_with_absolutes, resolve_background_images, PageSettings,
 };
 use crate::pdf::{
-    collect_tag_roles, DestinationScope, DocumentSetup, DocumentValues, ImageAssetCache,
-    LinkSettings, PageRole, PdfOutputOptions, PreparedImage, StreamingPdfWriter, SvgFontDb,
+    collect_tag_roles, propagate_body_background, CanvasBackground, DestinationScope,
+    DocumentSetup, DocumentValues, ImageAssetCache, LinkSettings, PageRole, PdfOutputOptions,
+    PreparedImage, StreamingPdfWriter, SvgFontDb,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -109,16 +110,18 @@ fn pdf_title(output: &PdfOutputOptions, first_title: &str) -> String {
     metadata.title.unwrap_or_default()
 }
 
-/// The laid-out pages of a cover or TOC, their style map and the factor of [`paginate_shrunk`].
-/// Each is an independent document, so drawing it needs its own style map.
+/// The laid-out pages of a cover or TOC, their style map, the background of their canvas and
+/// the factor of [`paginate_shrunk`]. Each is an independent document, so drawing it needs its
+/// own style map.
 type StandalonePages = (
     Vec<crate::layout::Page>,
     HashMap<NodeId, Rc<ComputedStyle>>,
+    Option<CanvasBackground>,
     f32,
 );
 
-/// Lay out an independent HTML document (a cover or TOC) into a list of pages, with the style
-/// map that drawing them needs.
+/// Lay out an independent HTML document (a cover or TOC) into a list of pages, with what
+/// drawing them needs.
 /// It fetches no remote resources and reads no local files.
 fn render_standalone_document<E>(
     html: &str,
@@ -132,7 +135,8 @@ fn render_standalone_document<E>(
     let ua = user_agent_stylesheet();
     let author =
         extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
-    let styles = compute_styles(&dom, &ua, &author);
+    let mut styles = compute_styles(&dom, &ua, &author);
+    let canvas_root = propagate_body_background(&dom, &mut styles);
     let (pages, factor) = paginate_shrunk(
         &mut dom,
         &styles,
@@ -142,7 +146,9 @@ fn render_standalone_document<E>(
         deadline,
         |dom, settings| paginate_document(dom, &styles, fonts, settings),
     )?;
-    Ok((pages, styles, factor))
+    let canvas =
+        canvas_root.and_then(|root| CanvasBackground::take(root, &mut styles, &mut HashMap::new()));
+    Ok((pages, styles, canvas, factor))
 }
 
 /// Concatenate the user-origin CSS after the UA stylesheet.
@@ -405,6 +411,7 @@ impl<S: Sink> Engine<S> {
         let author = extract_author_stylesheet(&dom, &css_fetcher, &css_cache);
         let mut styles = compute_styles(&dom, &ua, &author);
         apply_content_options(&mut styles, &options.content);
+        let canvas_root = propagate_body_background(&dom, &mut styles);
         // The candidate destinations for `<a href="#id">`.
         let mut anchor_ids: HashMap<NodeId, String> =
             collect_anchor_targets(&dom).into_iter().collect();
@@ -474,7 +481,7 @@ impl<S: Sink> Engine<S> {
         // A `background-image` is draw-time-only information that does not affect layout
         // sizing, so it can be built once from the whole document's `styles`, independently
         // of `resolve_images` (box tree construction).
-        let background_images = if options.content.load_images {
+        let mut background_images = if options.content.load_images {
             resolve_background_images(&styles, &image_cache)
         } else {
             HashMap::new()
@@ -498,6 +505,8 @@ impl<S: Sink> Engine<S> {
                 paginate_document_with_absolutes(dom, &styles, fonts, settings, &image_cache)
             },
         )?;
+        let canvas = canvas_root
+            .and_then(|root| CanvasBackground::take(root, &mut styles, &mut background_images));
 
         let pages_before = self
             .pdf
@@ -548,7 +557,7 @@ impl<S: Sink> Engine<S> {
         // PDF rather than of that document, each with a factor of its own.
         let front_setup = first_document
             .then(|| front_setup(&setup(1.0), options, &author.page_rules, &root_properties));
-        let (cover_pages, cover_styles, cover_factor) = match &options.cover_html {
+        let (cover_pages, cover_styles, cover_canvas, cover_factor) = match &options.cover_html {
             Some(html) if first_document => render_standalone_document(
                 html,
                 fonts,
@@ -557,12 +566,13 @@ impl<S: Sink> Engine<S> {
                 options.smart_shrinking,
                 options.deadline,
             )?,
-            _ => (Vec::new(), HashMap::new(), 1.0),
+            _ => (Vec::new(), HashMap::new(), None, 1.0),
         };
 
         // The table of contents shifts the body's page numbers by its own page count, so it
         // is rebuilt up to three times until the page count converges.
-        let (toc_pages, toc_styles, toc_factor) = if options.toc.enabled && !toc_at_end {
+        let (toc_pages, toc_styles, toc_canvas, toc_factor) = if options.toc.enabled && !toc_at_end
+        {
             build_toc_pages(
                 &headings,
                 &options.toc,
@@ -574,7 +584,7 @@ impl<S: Sink> Engine<S> {
                 options.deadline,
             )?
         } else {
-            (Vec::new(), HashMap::new(), 1.0)
+            (Vec::new(), HashMap::new(), None, 1.0)
         };
 
         let numbering = PageNumberPlan::new(
@@ -645,6 +655,7 @@ impl<S: Sink> Engine<S> {
                 HashMap::new(),
                 None,
             );
+            writer.set_canvas(cover_canvas);
             for page in &cover_pages {
                 // A page with no number: no margin boxes and no header/footer.
                 writer.set_next_page_role(PageRole::Cover);
@@ -660,6 +671,7 @@ impl<S: Sink> Engine<S> {
                 HashMap::new(),
                 None,
             );
+            writer.set_canvas(toc_canvas);
             for (index, page) in toc_pages.iter().enumerate() {
                 let number = numbering.displayed_toc_page(index)?;
                 if !writer.defers_page_overlays() {
@@ -696,6 +708,7 @@ impl<S: Sink> Engine<S> {
         let values = document.values.clone();
         pdf.writer
             .begin_document(scope, document, anchor_ids, tag_roles);
+        pdf.writer.set_canvas(canvas);
         pdf.writer.add_bookmarks(collect_bookmarks(
             &dom,
             &styles,
@@ -796,7 +809,7 @@ impl<S: Sink> Engine<S> {
                 std::mem::take(&mut pdf.headings)
             };
             pdf.writer.name_toc_destinations(several);
-            let (toc_pages, toc_styles, toc_factor) = build_toc_pages(
+            let (toc_pages, toc_styles, toc_canvas, toc_factor) = build_toc_pages(
                 &headings,
                 &self.options.toc,
                 self.options.page_offset,
@@ -835,6 +848,7 @@ impl<S: Sink> Engine<S> {
                 HashMap::new(),
                 None,
             );
+            pdf.writer.set_canvas(toc_canvas);
             let total = numbering.total_pages()?;
             for (index, page) in toc_pages.iter().enumerate() {
                 check_deadline(self.options.deadline)?;

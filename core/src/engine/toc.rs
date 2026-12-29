@@ -6,19 +6,13 @@ use std::rc::Rc;
 
 use crate::fonts::FontCollection;
 use crate::html::{Dom, NodeData, NodeId};
-use crate::img::DocumentImageCache;
-use crate::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings};
+use crate::layout::{LaidOutBox, LaidOutContent, PageSettings};
 use crate::pdf::{Bookmark, StreamingPdfWriter};
 use crate::sink::Sink;
-use crate::style::{
-    compute_styles, extract_author_stylesheet, user_agent_stylesheet, BookmarkLabelPart,
-    BookmarkState, ComputedStyle, Display,
-};
+use crate::style::{BookmarkLabelPart, BookmarkState, ComputedStyle, Display};
 
 use super::error::EngineError;
-use super::overlays::overlay_fetcher;
-use super::page_setup::paginate_shrunk;
-use super::StandalonePages;
+use super::{render_standalone_document, StandalonePages};
 
 /// The function building the table-of-contents HTML from the list of headings.
 ///
@@ -404,7 +398,7 @@ pub(super) fn build_toc_pages<E>(
     const MAX_ROUNDS: usize = 3;
 
     let mut toc_page_count = 1;
-    let mut result: StandalonePages = (Vec::new(), HashMap::new(), 1.0);
+    let mut result: StandalonePages = (Vec::new(), HashMap::new(), None, 1.0);
 
     for round in 0..MAX_ROUNDS {
         let numbering = PageNumberPlan::new(0, toc_page_count, 0, page_offset)?;
@@ -419,24 +413,12 @@ pub(super) fn build_toc_pages<E>(
             .collect::<Result<_, EngineError<E>>>()?;
         let html = (toc.build_html)(&numbered);
 
-        let mut dom = crate::html::parse(html.as_bytes());
-        let ua = user_agent_stylesheet();
-        let author =
-            extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
-        let styles = compute_styles(&dom, &ua, &author);
-        let (pages, factor) = paginate_shrunk(
-            &mut dom,
-            &styles,
-            settings,
-            zoom,
-            smart_shrinking,
-            deadline,
-            |dom, settings| paginate_document(dom, &styles, fonts, settings),
-        )?;
+        result =
+            render_standalone_document(&html, fonts, settings, zoom, smart_shrinking, deadline)?;
 
-        let converged = pages.len() == toc_page_count;
-        toc_page_count = pages.len().max(1);
-        result = (pages, styles, factor);
+        let page_count = result.0.len();
+        let converged = page_count == toc_page_count;
+        toc_page_count = page_count.max(1);
         if converged {
             return Ok(result);
         }

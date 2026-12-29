@@ -28,11 +28,13 @@ use crate::layout::{Page, PageSettings};
 use crate::sink::Sink;
 use crate::style::{ComputedStyle, DocumentPage, PageRule};
 
+use super::backgrounds::BackgroundImagePaint;
+use super::canvas::CanvasBackground;
 use super::color_font::{write_color_fonts, FontPlan};
 use super::document::{
     allocate_opacity_forms, alpha_gs_resource_name, collect_image_uses, collect_usage,
-    form_resource_name, render_box, write_document_info, write_resources, RefAllocator,
-    RenderTarget, ALPHA_STEPS,
+    form_resource_name, push_unique_image, render_box, write_document_info, write_resources,
+    RefAllocator, RenderTarget, ALPHA_STEPS,
 };
 use super::file_id::{id_entry, FileIdHasher};
 use super::font::{embed_font_streaming_chunks, FontUsage, StreamCompressor};
@@ -183,6 +185,8 @@ pub struct StreamingPdfWriter<S: Sink> {
     body_page_ids: Vec<Ref>,
     /// The setup of the document being written ([`Self::begin_document`]).
     document: Rc<DocumentSetup>,
+    /// The background of the canvas of the document being written ([`Self::set_canvas`]).
+    canvas: Option<CanvasBackground>,
     /// The PDF-wide map of image Refs, keyed on `Rc::as_ptr` (the identity of the decode
     /// result). Unlike fonts, images need no cross-page usage tally (subsetting), so this is
     /// filled in per page on a "write it if this is its first appearance" basis, rather than
@@ -326,6 +330,7 @@ impl<S: Sink> StreamingPdfWriter<S> {
             toc_page_ids: Vec::new(),
             body_page_ids: Vec::new(),
             document,
+            canvas: None,
             image_ids: HashMap::new(),
             earlier_images: HashMap::new(),
             document_images: Vec::new(),
@@ -446,6 +451,12 @@ impl<S: Sink> StreamingPdfWriter<S> {
             tagger.begin_document(roles);
         }
         self.document = setup;
+        self.canvas = None;
+    }
+
+    /// Paint `canvas` on each page of the document being written.
+    pub(crate) fn set_canvas(&mut self, canvas: Option<CanvasBackground>) {
+        self.canvas = canvas;
     }
 
     /// The `Ref` of the XObject that draws `image`, writing it unless the PDF has it
@@ -617,6 +628,9 @@ impl<S: Sink> StreamingPdfWriter<S> {
         // Both `<img>` itself and `background-image` are collected together at this point.
 
         let mut used_images = Vec::new();
+        if let Some(image) = self.canvas.as_ref().and_then(CanvasBackground::image) {
+            push_unique_image(&mut used_images, image);
+        }
         for b in &page.boxes {
             collect_image_uses(b, background_images, &mut used_images);
         }
@@ -670,6 +684,20 @@ impl<S: Sink> StreamingPdfWriter<S> {
             plan: &self.font_plan,
             usages: &self.usages,
         };
+        if let Some(canvas) = &self.canvas {
+            let image = canvas
+                .image()
+                .and_then(|image| BackgroundImagePaint::new(image, &self.image_ids));
+            target.as_artifact(|target| {
+                canvas.render(
+                    target,
+                    page,
+                    &document.settings,
+                    image,
+                    &self.alpha_gs_names,
+                );
+            });
+        }
         for b in &page.boxes {
             render_box(
                 &mut target,

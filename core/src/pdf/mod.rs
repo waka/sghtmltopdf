@@ -2,6 +2,7 @@
 
 mod backgrounds;
 mod borders;
+mod canvas;
 mod color_font;
 mod corner_radius;
 mod decoration;
@@ -21,6 +22,7 @@ mod tagging;
 mod text;
 mod xmp;
 
+pub(crate) use canvas::{propagate_body_background, CanvasBackground};
 pub use document::{
     encode_pdf, encode_pdf_with_anchors, encode_pdf_with_options, write_document,
     write_document_with_options,

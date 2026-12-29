@@ -486,7 +486,7 @@ impl<S: Sink> Engine<S> {
                 &root_properties,
             );
             if let Some(html) = &self.options.cover_html {
-                let (pages, styles, factor) = render_standalone_document(
+                let (pages, styles, canvas, factor) = render_standalone_document(
                     html,
                     fonts,
                     &unshrunk,
@@ -500,6 +500,7 @@ impl<S: Sink> Engine<S> {
                     HashMap::new(),
                     None,
                 );
+                writer.set_canvas(canvas);
                 for page in pages {
                     check_deadline(self.options.deadline)?;
                     writer.set_next_page_role(PageRole::Cover);
