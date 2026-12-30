@@ -4360,7 +4360,7 @@ msgid "`margin-top` / `-right` / `-bottom` / `-left`"
 msgstr ""
 
 #: src/supports/properties.md:38
-msgid "隣接兄弟間・親子間のマージン相殺に対応"
+msgid "隣接兄弟間・親子間、および空のブロックを挟んだマージン相殺に対応"
 msgstr ""
 
 #: src/supports/properties.md:39

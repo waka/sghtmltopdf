@@ -24,12 +24,11 @@ use crate::html::{
 use crate::img::{DocumentImageCache, ImageFetcher};
 use crate::layout::{
     build_box_for_element, build_box_for_inline_run, build_box_for_table_run,
-    collapse_adjacent_margins, collect_completed_subtree_roots, has_visible_decoration,
-    layout_document_from_with_absolutes, layout_out_of_flow_root, resolve_background_images,
-    resolve_border, resolve_images, resolve_lpa_or_zero, resolve_padding,
-    resolve_width_and_horizontal_margins, shift_box_y_in_place, top_level_kind, LaidOutBox,
-    LayoutBox, Page, PageSettings, PositionedBox, PositionedKind, PositionedLeftovers,
-    StreamingPaginator, TopLevelKind,
+    collect_completed_subtree_roots, has_visible_decoration, layout_document_from_with_absolutes,
+    layout_in_flow_root, layout_out_of_flow_root, resolve_background_images, resolve_border,
+    resolve_images, resolve_lpa_or_zero, resolve_padding, resolve_width_and_horizontal_margins,
+    top_level_kind, AdjoiningMargins, BlockFlow, LaidOutBox, LayoutBox, Page, PageSettings,
+    PositionedBox, PositionedKind, PositionedLeftovers, StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
     DestinationScope, DocumentSetup, DocumentValues, ImageAssetCache, LinkSettings, PageRole,
@@ -39,7 +38,7 @@ use crate::sink::Sink;
 use crate::style::{
     compute_single_element_style, compute_styles_with_parent, extract_author_stylesheet,
     needs_preceding_siblings, root_custom_properties, streaming_unsafe_selectors,
-    user_agent_stylesheet, ComputedStyle, DocumentPage, Float, LengthPercentageOrAuto, Stylesheet,
+    user_agent_stylesheet, ComputedStyle, DocumentPage, Float, Stylesheet,
 };
 
 /// Builds the one box of a run of top-level nodes.
@@ -72,14 +71,9 @@ pub(super) struct StreamingState {
     content_width: f32,
     /// `<body>`'s `margin-left` + `border-left` + `padding-left`.
     start_x: f32,
-    /// The starting Y coordinate of the next top-level element (the accumulated height so far).
-    cursor_y: f32,
-    /// The effective bottom margin of the last in-flow top-level element, which collapses with
-    /// the next one's top margin. `None` until the first one is laid out.
-    prev_margin_bottom: Option<f32>,
-    /// `<body>`'s top margin when it collapses with its first in-flow child's (no top border
-    /// or padding, and `height: auto`, as batch requires).
-    body_collapsible_margin_top: Option<f32>,
+    /// Where the next top-level element goes. The margins that its top margins join include
+    /// `<body>`'s own before the first one.
+    flow: BlockFlow,
     /// The nodes of the `fixed` boxes' subtrees, which are drawn on every page from where they
     /// appear: the per-page freeing leaves their styles and background images alone.
     pinned: HashSet<NodeId>,
@@ -157,47 +151,37 @@ fn warn_unplaced_positioned(
     }
 }
 
-/// Lay out one in-flow top-level element below the ones before it, the way the block loop of
-/// `<body>` does in batch: its top margin collapses with the previous sibling's bottom margin
-/// and, for the first one, with `<body>`'s own top margin (CSS2.1 section 8.3.1).
-fn lay_out_in_flow_item(
+/// Lay out one top-level element below the ones before it, the way the block loop of `<body>`
+/// does in batch.
+fn lay_out_item(
     state: &mut StreamingState,
     fonts: &FontCollection,
     item_box: &LayoutBox,
     item_style: Option<&ComputedStyle>,
     page_area: (f32, f32),
 ) -> (LaidOutBox, Vec<PositionedBox>) {
-    // A float takes no part in margin collapsing.
-    let in_flow = item_style.is_none_or(|s| s.float == Float::None);
-    if let (true, Some(prev_bottom)) = (in_flow, state.prev_margin_bottom) {
-        let top = item_style.map_or(0.0, |s| {
-            resolve_lpa_or_zero(s.margin_top, state.content_width)
-        });
-        state.cursor_y -= prev_bottom + top - collapse_adjacent_margins(prev_bottom, top);
+    if item_style.is_none_or(|s| s.float == Float::None) {
+        return layout_in_flow_root(
+            item_box,
+            &state.styles,
+            fonts,
+            state.content_width,
+            state.start_x,
+            &mut state.flow,
+            page_area,
+        );
     }
-    let (mut laid_out, positioned) = layout_document_from_with_absolutes(
+    // A float takes no part in margin collapsing. The next element goes below it.
+    let (laid_out, positioned) = layout_document_from_with_absolutes(
         item_box,
         &state.styles,
         fonts,
         state.content_width,
         state.start_x,
-        state.cursor_y,
+        state.flow.y(),
         page_area,
     );
-    if in_flow && state.prev_margin_bottom.is_none() {
-        if let Some(body_top) = state.body_collapsible_margin_top {
-            // Batch lifts the first child's effective top margin out of `<body>` and moves
-            // every child up by what that saves.
-            let first_top = laid_out.layout.margin.top;
-            let saved = body_top + first_top - collapse_adjacent_margins(body_top, first_top);
-            shift_box_y_in_place(&mut laid_out, saved);
-            state.cursor_y -= saved;
-        }
-    }
-    state.cursor_y += laid_out.layout.margin_box_height();
-    if in_flow {
-        state.prev_margin_bottom = Some(laid_out.layout.margin.bottom);
-    }
+    state.flow.advance(laid_out.layout.margin_box_height());
     (laid_out, positioned)
 }
 
@@ -428,10 +412,13 @@ impl<S: Sink> Engine<S> {
         let start_x = body_margin_left + body_border.left + body_padding.left;
         let body_margin_top = resolve_lpa_or_zero(body_style.margin_top, page_width);
         let start_y = body_margin_top + body_border.top + body_padding.top;
-        let body_collapsible_margin_top = (body_border.top == 0.0
-            && body_padding.top == 0.0
-            && matches!(body_style.height, LengthPercentageOrAuto::Auto))
-        .then_some(body_margin_top);
+        // With no top border or padding, `<body>`'s top margin collapses with that of its first
+        // in-flow child.
+        let start_margins = if body_border.top == 0.0 && body_padding.top == 0.0 {
+            AdjoiningMargins::new(body_margin_top)
+        } else {
+            AdjoiningMargins::default()
+        };
 
         let document = Rc::new(DocumentSetup {
             settings: page_settings,
@@ -552,9 +539,7 @@ impl<S: Sink> Engine<S> {
             body_style,
             content_width: body_content_width,
             start_x,
-            cursor_y: start_y,
-            prev_margin_bottom: None,
-            body_collapsible_margin_top,
+            flow: BlockFlow::new(start_y, start_margins),
             pinned: HashSet::new(),
             inline_run: Vec::new(),
             table_run: Vec::new(),
@@ -823,7 +808,7 @@ impl<S: Sink> Engine<S> {
             layout_out_of_flow_root(&item_box, &state.styles, fonts, page_area)
         } else {
             let (mut laid_out, positioned) =
-                lay_out_in_flow_item(state, fonts, &item_box, item_style.as_deref(), page_area);
+                lay_out_item(state, fonts, &item_box, item_style.as_deref(), page_area);
 
             // Read the TOC headings now, while the DOM still holds their text. Their page is
             // only known once the page they land on is written.
@@ -1200,7 +1185,7 @@ mod tests {
             engine.feed(html.as_bytes()).unwrap();
             let state = engine.streaming.as_ref().unwrap();
             assert_eq!(
-                state.cursor_y,
+                state.flow.y(),
                 (81 + gap) as f32,
                 "adjacent margins {bottom}px and {top}px must collapse across a hidden element"
             );

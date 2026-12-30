@@ -1226,6 +1226,8 @@ fn place_split<T>(
         height: container.layout.content.height,
     };
     let mut has_in_flow_item = false;
+    // The bottom margin of the last in-flow item, which `cursor` is below.
+    let mut last_margin = 0.0;
 
     let item_count = items.len();
     // Right after a forced break, `shift_reference` still belongs to the
@@ -1307,6 +1309,7 @@ fn place_split<T>(
             // `place_one` may have broken the page, so derive the factor again
             // from the result: the in-page coordinate of the item's bottom.
             shift_reference = item_extent(item).1 - *cursor;
+            last_margin = trailing_margin(item);
 
             let now_page = state.current_index();
             if now_page != current_page {
@@ -1338,14 +1341,15 @@ fn place_split<T>(
     // (margin box) in page coordinates. Merely adding `padding-bottom` and the
     // rest would count a `margin-bottom` collapsed with the last child twice, or
     // drop an explicit `height` larger than the content. The cursor is never
-    // pulled back above the bottom of the last item placed, so that overflowing
-    // content does not end up under a sibling.
+    // pulled back above the bottom border of the last item placed, so that
+    // overflowing content does not end up under a sibling. The margin below that
+    // border can be larger than the collapsed one, which a negative margin reduces.
     let container_bottom = container.layout.content.y
         + container.layout.content.height
         + container.layout.padding.bottom
         + container.layout.border.bottom
         + container.layout.margin.bottom;
-    *cursor = (container_bottom - shift_reference).max(*cursor);
+    *cursor = (container_bottom - shift_reference).max(*cursor - last_margin);
 
     if !needs_fragments {
         return;

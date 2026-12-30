@@ -5623,10 +5623,10 @@ msgid "`margin-top` / `-right` / `-bottom` / `-left`"
 msgstr "`margin-top`, `-right`, `-bottom`, `-left`"
 
 #: src/supports/properties.md:38
-msgid "隣接兄弟間・親子間のマージン相殺に対応"
+msgid "隣接兄弟間・親子間、および空のブロックを挟んだマージン相殺に対応"
 msgstr ""
-"Margin collapsing between adjacent siblings and between parent and child is "
-"supported"
+"Margin collapsing between adjacent siblings, between parent and child, and "
+"through empty blocks is supported"
 
 #: src/supports/properties.md:39
 msgid "`padding`"
