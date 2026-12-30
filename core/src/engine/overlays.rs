@@ -36,11 +36,11 @@ pub struct HeaderFooterHtml {
 }
 
 /// The text that stands for a page number in [`HeaderFooterHtml`] templates, and for what
-/// differs between the documents of a PDF of several (#173). An empty one of those stands
-/// for nothing.
+/// differs between the documents of a PDF of several. An empty one stands for nothing.
 ///
 /// Any other placeholder is expected to be expanded by the caller before the templates are
-/// passed in. The command uses `[page]` and `[topage]`.
+/// passed in. The command uses `[page]`, `[topage]`, `[sitepage]`, `[sitepages]`, `[title]`,
+/// `[doctitle]` and `[webpage]`.
 ///
 /// The title, PDF title and source tokens are also replaced in the text of the margin boxes
 /// of [`EngineOptions::extra_page_css`], where the page's number within its document and the
@@ -54,20 +54,15 @@ pub struct HeaderFooterPlaceholders {
     /// [`Mode::Streaming`](super::Mode::Streaming).
     pub total_pages_token: String,
     /// Replaced with the page's number within its document, from 1.
-    #[doc(hidden)]
     pub site_page_token: String,
     /// Replaced with the number of pages of the page's document.
-    #[doc(hidden)]
     pub site_pages_token: String,
     /// Replaced with the `<title>` of the page's document.
-    #[doc(hidden)]
     pub title_token: String,
     /// Replaced with the title of the PDF.
-    #[doc(hidden)]
     pub doctitle_token: String,
     /// Replaced with where the page's document came from
     /// ([`DocumentOptions::webpage`](super::DocumentOptions::webpage)).
-    #[doc(hidden)]
     pub webpage_token: String,
 }
 
@@ -86,8 +81,8 @@ impl HeaderFooterHtml {
             .into_iter()
             .flatten()
             .any(|html| {
-                html.contains(&placeholders.page_token)
-                    || html.contains(&placeholders.total_pages_token)
+                contains_token(html, &placeholders.page_token)
+                    || contains_token(html, &placeholders.total_pages_token)
                     || contains_token(html, &placeholders.site_page_token)
                     || contains_token(html, &placeholders.site_pages_token)
             })
@@ -105,28 +100,24 @@ impl HeaderFooterHtml {
     /// Whether it uses the total page count, requiring deferred overlays in streaming mode.
     #[doc(hidden)]
     pub fn uses_total_pages(&self) -> bool {
-        if self.placeholders.total_pages_token.is_empty() {
-            return false;
-        }
         [self.header.as_deref(), self.footer.as_deref()]
             .into_iter()
             .flatten()
-            .any(|html| html.contains(&self.placeholders.total_pages_token))
+            .any(|html| contains_token(html, &self.placeholders.total_pages_token))
     }
 
     fn expand(&self, template: &str, page: &PageValues<'_>) -> String {
         let number_or_empty = |n: Option<usize>| n.map(|n| n.to_string()).unwrap_or_default();
         let placeholders = &self.placeholders;
-        let numbered = template
-            .replace(&placeholders.page_token, &page.number.to_string())
-            .replace(
-                &placeholders.total_pages_token,
-                &number_or_empty(page.total),
-            );
-        // The titles come last and all at once, so nothing in one is taken for a placeholder.
+        // They are replaced all at once, so nothing in a title is taken for a placeholder.
         replace_tokens(
-            &numbered,
+            template,
             &[
+                (&placeholders.page_token, &page.number.to_string()),
+                (
+                    &placeholders.total_pages_token,
+                    &number_or_empty(page.total),
+                ),
                 (&placeholders.site_page_token, &page.at.number.to_string()),
                 (
                     &placeholders.site_pages_token,

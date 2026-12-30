@@ -436,7 +436,7 @@ pub fn encode_pdf_with_options(
         let mut page_links = Vec::new();
         let mut page_anchors = Vec::new();
         for b in &page.boxes {
-            collect_link_areas(b, settings, &mut page_links);
+            collect_link_areas(b, &HashMap::new(), settings, &mut page_links);
             collect_anchor_positions(b, &links.anchor_names, settings, &mut page_anchors);
         }
         // Drop the kinds of link that have been disabled (`--disable-external-links` and so on).
@@ -3455,7 +3455,7 @@ mod tests {
         let mut out = Vec::new();
         for page in &pages {
             for b in &page.boxes {
-                collect_link_areas(b, &settings, &mut out);
+                collect_link_areas(b, &HashMap::new(), &settings, &mut out);
             }
         }
         out
@@ -3612,7 +3612,7 @@ mod tests {
         for (i, page) in pages.iter().enumerate() {
             let mut areas = Vec::new();
             for b in &page.boxes {
-                collect_link_areas(b, &settings, &mut areas);
+                collect_link_areas(b, &HashMap::new(), &settings, &mut areas);
             }
             assert_eq!(areas.len(), 1, "page {i}: {areas:?}");
         }

@@ -78,6 +78,7 @@ const ALLOWED_QUERY_KEYS: &[&str] = &[
     "disable-dotted-lines",
     "disable-toc-links",
     "enable-toc-back-links",
+    "disable-toc-back-links",
     // Links
     "disable-external-links",
     "disable-internal-links",

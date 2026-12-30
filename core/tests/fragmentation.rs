@@ -492,3 +492,42 @@ fn a_split_block_paints_its_decoration_to_the_page_break_and_over_its_declared_h
         "the last fragment should end at the footer top {footer_top}: {last:?}"
     );
 }
+
+/// A border is drawn around the padding of the box and everything in it, so it starts above
+/// the padding of the boxes inside, whether or not these paint anything themselves.
+#[test]
+fn a_split_block_paints_its_decoration_from_its_own_top() {
+    for inner in ["", "background: #eee;"] {
+        let html_src = "<header></header><section><article><div>\
+            <p>ONE</p><p>TWO</p><p>THREE</p></div></article></section>";
+        let css = format!(
+            "body {{ margin: 0; }} header {{ height: 200px; }} \
+             section {{ border: 1px solid black; }} \
+             article {{ padding-top: 60px; {inner} }} div {{ padding-top: 10px; }} \
+             p {{ height: 150px; margin: 0; }}"
+        );
+        let dom = html::parse(html_src.as_bytes());
+        let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(&css));
+        let mut settings = PageSettings::default();
+        settings.size.width = 400.0;
+        settings.size.height = 600.0;
+        settings.margin = Default::default();
+        let pages = paginate_document(&dom, &styles, &test_fonts(), &settings);
+        assert_eq!(pages.len(), 2);
+
+        let section = find_tag(&dom, dom.document(), "section").unwrap();
+        let first = fragment_border_boxes(&pages[0], section);
+        assert_eq!(first.len(), 1, "{first:?}");
+        // From under the header to the page break.
+        assert!((first[0].y - 200.0).abs() < 0.01, "{inner:?}: {first:?}");
+        assert!(
+            (first[0].height - 400.0).abs() < 0.01,
+            "{inner:?}: {first:?}"
+        );
+        // The last paragraph and the bottom border are on the next page.
+        let last = fragment_border_boxes(&pages[1], section);
+        assert_eq!(last.len(), 1, "{last:?}");
+        assert!(last[0].y.abs() < 0.01, "{inner:?}: {last:?}");
+        assert!((last[0].height - 151.0).abs() < 0.01, "{inner:?}: {last:?}");
+    }
+}

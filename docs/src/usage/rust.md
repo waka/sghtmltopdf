@@ -31,6 +31,35 @@ HTMLは`render`に渡すReaderから読み、PDFは`render`に渡すSinkへ書�
 文字コードはブラウザと同じ順(BOM、`<meta charset>`、UTF-8)で判定します。
 `--encoding`を指定した場合はそちらを使います。
 
+### 複数のHTMLを1つのPDFへ
+
+`render_documents`は、渡した`Document`を順に1つのPDFへまとめます。
+動作はCLIで[入力を複数並べたとき](cli/reference.md#複数の入力)と同じです。
+
+```rust,noplayground
+use std::fs::File;
+use sghtmltopdf::{with_render_stack, ConvertError, Converter, Document, FileSink};
+
+let converter = Converter::from_args(["--toc", "--footer-center", "[page] / [topage]"])?;
+let sink = FileSink::create("all.pdf")?;
+with_render_stack(|| {
+    let documents = ["letter", "invoice"].into_iter().map(|dir| {
+        let html = File::open(format!("{dir}/index.html"))
+            .map_err(|e| ConvertError::Input(format!("{dir}: {e}")))?;
+        Ok(Document::new(html).with_base_dir(dir))
+    });
+    converter.render_documents(documents, sink)
+})?;
+```
+
+`Document`は前の文書を変換し終えてから1つずつ取り出すので、同時に開いておくのは1つだけです。
+`Document`の代わりに`Err`を返すと、そこで変換を中止してそのエラーを返します。
+
+| メソッド | 説明 |
+|---|---|
+| `with_base_dir` | 相対参照の基準で、`--allow-path`がなければ読める唯一のディレクトリ。既定はカレントディレクトリ。`--base-url`にディレクトリを指定した場合はそちらを使う |
+| `with_webpage` | ヘッダー・フッターの`[webpage]`に入る文字列。既定は空 |
+
 ### スタックサイズ
 
 レンダリングは文書の入れ子の深さだけ再帰します。

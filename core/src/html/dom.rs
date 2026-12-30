@@ -209,21 +209,42 @@ pub fn collect_anchor_targets(dom: &Dom) -> Vec<(NodeId, String)> {
     collect_anchor_targets_in_subtree(dom, dom.document())
 }
 
+/// The name links reach `node` by: its `id`, or the `name` of an `<a>`.
+pub(crate) fn anchor_target(dom: &Dom, node: NodeId) -> Option<&str> {
+    let NodeData::Element { name, attrs, .. } = &dom.node(node).data else {
+        return None;
+    };
+    let is_anchor_element = &*name.local == "a";
+    attrs
+        .iter()
+        .find(|attr| {
+            &*attr.name.local == "id" || (is_anchor_element && &*attr.name.local == "name")
+        })
+        .map(|attr| attr.value.trim())
+        .filter(|value| !value.is_empty())
+}
+
+/// The level of an `h1` to `h6`.
+pub(crate) fn heading_level(dom: &Dom, node: NodeId) -> Option<u8> {
+    let NodeData::Element { name, .. } = &dom.node(node).data else {
+        return None;
+    };
+    match &*name.local {
+        "h1" => Some(1),
+        "h2" => Some(2),
+        "h3" => Some(3),
+        "h4" => Some(4),
+        "h5" => Some(5),
+        "h6" => Some(6),
+        _ => None,
+    }
+}
+
 pub(crate) fn collect_anchor_targets_in_subtree(dom: &Dom, root: NodeId) -> Vec<(NodeId, String)> {
     fn walk(dom: &Dom, node: NodeId, out: &mut Vec<(NodeId, String)>) {
-        if let NodeData::Element { name, attrs, .. } = &dom.node(node).data {
-            let is_anchor_element = &*name.local == "a";
-            let target = attrs
-                .iter()
-                .find(|attr| {
-                    &*attr.name.local == "id" || (is_anchor_element && &*attr.name.local == "name")
-                })
-                .map(|attr| attr.value.trim().to_string())
-                .filter(|value| !value.is_empty());
-            if let Some(target) = target {
-                if !out.iter().any(|(_, existing)| *existing == target) {
-                    out.push((node, target));
-                }
+        if let Some(target) = anchor_target(dom, node) {
+            if !out.iter().any(|(_, existing)| existing == target) {
+                out.push((node, target.to_string()));
             }
         }
         for child in dom.children(node) {

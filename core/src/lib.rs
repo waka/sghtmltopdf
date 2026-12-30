@@ -24,10 +24,11 @@
 //! the internals; they are hidden from the documentation and may change in any release.
 
 #[cfg(feature = "cli")]
-pub use cli::{ConvertError, Converter};
+pub use cli::{ConvertError, Converter, Document};
 pub use engine::{
-    ContentOptions, Engine, EngineError, EngineOptions, FontSpec, GenericFamily, HeaderFooterHtml,
-    HeaderFooterPlaceholders, LocalAccess, Mode, TocHeading, TocHtmlBuilder, TocSettings,
+    ContentOptions, DocumentOptions, Engine, EngineError, EngineOptions, FontSpec, GenericFamily,
+    HeaderFooterHtml, HeaderFooterPlaceholders, LocalAccess, Mode, TocHeading, TocHtmlBuilder,
+    TocSettings,
 };
 pub use layout::{EdgeSizes, PageSettings, PageSize};
 pub use pdf::{DocumentMetadata, PdfOutputOptions, DEFAULT_SCALE};

@@ -15,14 +15,16 @@ wkhtmltopdf 0.12.6の`--extended-help`(公式マニュアル<https://wkhtmltopdf
 wkhtmltopdfは表紙と目次を位置引数で指定します。
 
 ```
-wkhtmltopdf cover cover.html toc page.html out.pdf          # wkhtmltopdf
-sghtmltopdf --cover cover.html --toc page.html -o out.pdf   # sghtmltopdf
+wkhtmltopdf cover cover.html toc a.html b.html out.pdf          # wkhtmltopdf
+sghtmltopdf --cover cover.html --toc a.html b.html -o out.pdf   # sghtmltopdf
 ```
 
-sghtmltopdfは入力を1つのHTMLに限定し、表紙・目次は`--cover <path>`・`--toc`オプションで指定します。
-複数HTMLの結合(wkhtmltopdfが位置引数を並べてできること)には対応していません。
+sghtmltopdfの位置引数はすべて入力HTMLで、並べた順に1つのPDFへまとめます。
+表紙・目次は`--cover <path>`・`--toc`、出力先は`-o`で指定します。
 
-そのため、位置引数由来の`--exclude-from-outline`/`--include-in-outline`(入力ページ単位で目次から除外する)も対象外です。
+オプションは全体に1組だけで、入力ごとに変えることはできません(wkhtmltopdfは入力ごとに指定できます)。
+用紙やマージンを入力ごとに変えるには、そのHTMLの`@page`に書いてください。
+`--exclude-from-outline`/`--include-in-outline`(入力ページ単位で目次から除外する)も対象外です。
 
 ## Global Options
 
@@ -92,11 +94,11 @@ PDFのアウトライン(ブックマーク)自体が非対応のため、この
 | `-n, --disable-javascript` / `--enable-javascript` | ❌ 非対応 | JS実行は設計上の非目標 |
 | `--javascript-delay <msec>` | ❌ 非対応 | 同上 |
 | `--keep-relative-links` / `--resolve-relative-links` | ✅ 対応 | リンク注釈のURL解決。`<base href>`と併せて実装 |
-| `--load-error-handling <handler>` | ✅ 対応 | `abort`/`ignore`。`skip`は入力が1つなので無し |
+| `--load-error-handling <handler>` | ✅ 対応 | `abort`/`ignore`。`skip`は無し(入力が1つでも読めなければ全体が失敗する) |
 | `--load-media-error-handling <handler>` | ✅ 対応 | 画像・フォント・CSSの取得失敗 |
 | `--disable-local-file-access` / `--enable-local-file-access` | ✅ 対応 | 既存`--allow-remote-assets`と整理 |
 | `--minimum-font-size <int>` | ✅ 対応 | |
-| `--exclude-from-outline` / `--include-in-outline` | ❌ 非対応 | 入力が1つなので意味を持たない |
+| `--exclude-from-outline` / `--include-in-outline` | ❌ 非対応 | 入力ごとのオプションは無い |
 | `--page-offset <offset>` | ✅ 対応 | ページ番号の起点 |
 | `--password` / `--username` | ❌ 非対応 | HTTP認証はスコープ外 |
 | `--disable-plugins` / `--enable-plugins` | ❌ 非対応 | プラグイン機構が無い |
@@ -130,8 +132,8 @@ JSを実行しないため、wkhtmltopdfが`--header-html`のURLにクエリ(`?p
 | `--footer-font-name` / `--footer-font-size` | ✅ 対応 | |
 | `--replace <name> <value>` | ✅ 対応 | ヘッダ/フッタ内の`[name]`を置換。sghtmltopdfのプレースホルダ方式と直接対応する |
 
-wkhtmltopdfの組み込みプレースホルダのうち、使えるのは`[page]`・`[frompage]`・`[topage]`・`[date]`・`[time]`・`[title]`/`[doctitle]`です。
-`[section]`/`[subsection]`(直近の見出し)と`[webpage]`/`[sitepage]`/`[sitepages]`(複数入力向け)は非対応です。
+wkhtmltopdfの組み込みプレースホルダのうち、使えるのは`[page]`・`[frompage]`・`[topage]`・`[date]`・`[time]`・`[title]`・`[doctitle]`・`[webpage]`・`[sitepage]`・`[sitepages]`です。
+`[section]`/`[subsection]`(直近の見出し)は非対応です。
 `--replace`で任意の名前を定義できます。
 
 ## TOC Options

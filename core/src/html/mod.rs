@@ -5,7 +5,7 @@ mod parse;
 
 mod encoding;
 
-pub(crate) use dom::collect_anchor_targets_in_subtree;
+pub(crate) use dom::{anchor_target, collect_anchor_targets_in_subtree, heading_level};
 pub use dom::{
     collect_anchor_targets, find_base_href, find_document_language, find_document_title,
     is_stylesheet_link, Children, Dom, Node, NodeData, NodeId,

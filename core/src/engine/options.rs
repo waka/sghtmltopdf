@@ -8,9 +8,8 @@ use crate::pdf::PdfOutputOptions;
 use super::overlays::HeaderFooterHtml;
 use super::toc::TocSettings;
 
-/// What one document of a PDF of several brings besides its HTML (#173), for
-/// [`Engine::begin_document`].
-#[doc(hidden)]
+/// What one document of a PDF of several brings besides its HTML, for
+/// [`Engine::begin_document`](super::Engine::begin_document).
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct DocumentOptions {
@@ -19,7 +18,8 @@ pub struct DocumentOptions {
     /// [`EngineOptions::base_dir`].
     pub base_dir: Option<PathBuf>,
     /// Where the document came from, which
-    /// [`HeaderFooterPlaceholders::webpage_token`] stands for.
+    /// [`HeaderFooterPlaceholders::webpage_token`](super::HeaderFooterPlaceholders::webpage_token)
+    /// stands for.
     pub webpage: Option<String>,
 }
 

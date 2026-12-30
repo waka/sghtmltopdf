@@ -828,13 +828,17 @@ impl<S: Sink> Engine<S> {
             // Read the TOC headings now, while the DOM still holds their text. Their page is
             // only known once the page they land on is written.
             if options.toc.enabled {
-                for (heading_node, heading) in collect_headings(
+                for (heading_node, mut heading) in collect_headings(
                     &parser.dom(),
                     [std::slice::from_ref(&laid_out)],
                     &mut anchors,
                     pdf.heading_serial,
                     state.document_index,
                 ) {
+                    if options.toc.back_links {
+                        let name = heading.set_back_anchor(pdf.heading_serial);
+                        pdf.writer.add_back_links([(heading_node, name)]);
+                    }
                     pdf.heading_serial += 1;
                     state.pending_headings.insert(heading_node, heading);
                 }

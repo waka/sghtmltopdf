@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use common::{font, Pdf};
-use sghtmltopdf::engine::{DocumentOptions, Engine, EngineOptions, FontSpec, Mode};
+use sghtmltopdf::engine::{DocumentOptions, Engine, EngineOptions, FontSpec, Mode, TocHeading};
 use sghtmltopdf::sink::MemorySink;
 
 const MODES: [Mode; 2] = [Mode::Batch, Mode::Streaming];
@@ -690,6 +690,33 @@ fn the_table_of_contents_comes_after_the_cover_and_covers_every_document() {
     }
 }
 
+/// With `TocSettings::back_links`, a heading links to the element with its `back_anchor`.
+#[test]
+fn the_headings_of_every_document_link_back_to_their_entries() {
+    let first = "<h1 id='s'>One</h1><h1>Auto</h1>";
+    let second = "<h1 id='s'>Two</h1><h1>Auto</h1>";
+    for mode in MODES {
+        let mut options = with_toc(mode);
+        options.toc.back_links = true;
+        options.toc.build_html = Rc::new(|headings| {
+            // Each entry on a page of its own.
+            let entry = |h: &TocHeading| {
+                let id = h.back_anchor.as_deref().unwrap();
+                format!("<p id='{id}' style='break-after: page'>{}</p>", h.title)
+            };
+            headings.iter().map(entry).collect()
+        });
+        let pdf = convert(options, &[doc(first), doc(second)]);
+        assert_eq!(
+            pdf.page_texts(),
+            ["One", "Auto", "Two", "Auto", "OneAuto", "TwoAuto"],
+            "{mode:?}"
+        );
+        assert_eq!(pdf.link_target_pages(4), [Some(0), Some(1)], "{mode:?}");
+        assert_eq!(pdf.link_target_pages(5), [Some(2), Some(3)], "{mode:?}");
+    }
+}
+
 #[test]
 fn page_numbers_and_totals_count_the_table_of_contents_of_several_documents() {
     for mode in MODES {
@@ -839,6 +866,21 @@ fn the_title_option_is_the_pdfs_title_and_not_a_documents() {
         assert_eq!(
             convert_pages_of(options, &[("a", ONE_PAGE), ("b", "x")]),
             ["x|Two|All", "x||All"],
+            "{mode:?}"
+        );
+    }
+}
+
+/// With no placeholder set, the header and footer are drawn as they are.
+#[test]
+fn an_empty_placeholder_stands_for_nothing() {
+    for mode in MODES {
+        let mut options = options(mode);
+        options.header_footer_html.header = Some("<div>ab</div>".to_owned());
+        options.header_footer_html.footer = Some("<div>cd</div>".to_owned());
+        assert_eq!(
+            convert_pages_of(options, &[("a", "x")]),
+            ["xabcd"],
             "{mode:?}"
         );
     }

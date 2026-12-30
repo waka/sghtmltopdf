@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::html::{Dom, NodeData, NodeId};
+use crate::html::{anchor_target, heading_level, Dom, NodeData, NodeId};
 use crate::pdf::{ImageAssetCache, PreparedImage};
 use crate::style::{
     CaptionSide, ComputedStyle, Display, Float, LengthPercentage, LengthPercentageOrAuto,
@@ -30,11 +30,13 @@ pub struct LayoutBox {
     /// embedded directly into the first `InlineSpan` of `content`, so this stays `None`
     /// (to avoid drawing it twice). Otherwise (`outside`, or an `inside` with block
     /// children) the layout layer (`block.rs`) reads this field and places it separately.
-    pub marker: Option<String>,
+    pub marker: Option<Box<str>>,
     /// The href when this box is an `<a href>` element's own box (`display: block`, `flex`,
     /// `inline-block` and so on, or a flex or grid item). The whole box becomes the link
     /// area. An inline `<a>` makes no box: its href is carried on its spans instead.
     pub link: Option<Rc<str>>,
+    /// See [`super::FragmentationHints::located`]. What the style says is not counted here.
+    pub located: bool,
     /// Memoised measurements. See [`MeasureMemo`].
     pub measured: MeasureMemo,
 }
@@ -47,6 +49,7 @@ impl LayoutBox {
             content,
             marker: None,
             link: None,
+            located: false,
             measured: MeasureMemo::default(),
         }
     }
@@ -58,6 +61,7 @@ impl LayoutBox {
             content,
             marker: None,
             link: None,
+            located: false,
             measured: MeasureMemo::default(),
         }
     }
@@ -413,6 +417,7 @@ pub(crate) fn build_box_for_element(
         return build_pseudo_element_box(styles, node);
     }
     let mut b = build_element_box(dom, styles, node)?;
+    b.located = heading_level(dom, node).is_some() || anchor_target(dom, node).is_some();
     // An inline `<a>` reaches here only as a top-level element in streaming mode. Its href is
     // already on the spans (`build_element_box`), so the area hugs the text rather than the
     // whole width of the box.
@@ -479,7 +484,7 @@ pub(crate) fn build_box_for_inline_run(
     boxes.pop()
 }
 
-/// The body of [`build_box_for_element`], everything but the link.
+/// The body of [`build_box_for_element`], everything but the link and `located`.
 fn build_element_box(
     dom: &Dom,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
@@ -897,7 +902,7 @@ fn apply_list_item_marker(
             return;
         }
     }
-    b.marker = Some(text);
+    b.marker = Some(text.into_boxed_str());
 }
 
 /// Generate the marker text from `list-style-type`. `None` means no marker

@@ -198,6 +198,9 @@ impl LinkSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct LinkArea {
     pub href: Rc<str>,
+    /// Whether what follows the `#` of `href` is the destination's name in full, and not the
+    /// `id` of an element.
+    pub names_destination: bool,
     pub x0: f32,
     pub y0: f32,
     pub x1: f32,
@@ -211,38 +214,53 @@ pub(super) struct LinkArea {
 /// gives the text runs and atomic boxes (`<img>`, `inline-block`) inside it: consecutive ones
 /// of the same link within a line are merged into one rectangle, and what wrapped onto another
 /// line becomes a separate rectangle.
-pub(super) fn collect_link_areas(b: &LaidOutBox, settings: &PageSettings, out: &mut Vec<LinkArea>) {
-    if let Some(href) = &b.link {
+///
+/// The elements of `back_links`, the headings that link back to the table of contents, give
+/// their border box too. A link inside one comes after it, so a viewer puts it on top.
+pub(super) fn collect_link_areas(
+    b: &LaidOutBox,
+    back_links: &HashMap<NodeId, Rc<str>>,
+    settings: &PageSettings,
+    out: &mut Vec<LinkArea>,
+) {
+    let back_link = b
+        .node
+        .and_then(|node| back_links.get(&node))
+        // An element can have a box inside another of its own.
+        .filter(|href| !out.iter().any(|area| area.href == **href));
+    for (href, names_destination) in [(back_link, true), (b.link.as_ref(), false)] {
         let border_box = b.layout.border_box();
-        if border_box.width > 0.0 && border_box.height > 0.0 {
-            let x0 = settings.margin.left + border_box.x;
-            out.push(LinkArea {
-                href: href.clone(),
-                x0,
-                y0: to_pdf_y(settings, border_box.y + border_box.height),
-                x1: x0 + border_box.width,
-                y1: to_pdf_y(settings, border_box.y),
-            });
-        }
+        let Some(href) = href.filter(|_| border_box.width > 0.0 && border_box.height > 0.0) else {
+            continue;
+        };
+        let x0 = settings.margin.left + border_box.x;
+        out.push(LinkArea {
+            href: href.clone(),
+            names_destination,
+            x0,
+            y0: to_pdf_y(settings, border_box.y + border_box.height),
+            x1: x0 + border_box.width,
+            y1: to_pdf_y(settings, border_box.y),
+        });
     }
     match &b.content {
         LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
             for child in children {
-                collect_link_areas(child, settings, out);
+                collect_link_areas(child, back_links, settings, out);
             }
         }
         LaidOutContent::Grid(grid) => {
             for child in grid.rows.iter().flat_map(|row| &row.items) {
-                collect_link_areas(child, settings, out);
+                collect_link_areas(child, back_links, settings, out);
             }
         }
         LaidOutContent::Table(table) => {
             if let Some(caption) = &table.caption {
-                collect_link_areas(caption, settings, out);
+                collect_link_areas(caption, back_links, settings, out);
             }
             for row in &table.rows {
                 for cell in &row.cells {
-                    collect_link_areas(cell, settings, out);
+                    collect_link_areas(cell, back_links, settings, out);
                 }
             }
         }
@@ -250,7 +268,7 @@ pub(super) fn collect_link_areas(b: &LaidOutBox, settings: &PageSettings, out: &
             for line in lines {
                 push_line_link_areas(line, settings, out);
                 for atomic in &line.atomics {
-                    collect_link_areas(&atomic.content, settings, out);
+                    collect_link_areas(&atomic.content, back_links, settings, out);
                 }
             }
         }
@@ -320,6 +338,7 @@ fn push_line_link_areas(line: &LineBox, settings: &PageSettings, out: &mut Vec<L
                 }
                 current = Some(LinkArea {
                     href: href.clone(),
+                    names_destination: false,
                     x0: piece.x0,
                     y0: piece.y0,
                     x1: piece.x1,
