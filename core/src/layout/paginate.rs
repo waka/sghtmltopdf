@@ -339,7 +339,7 @@ pub fn paginate_streaming(
     on_page: &mut dyn FnMut(Page),
 ) {
     let mut paginator = StreamingPaginator::new(page_content_height);
-    for page in paginator.push_item(root) {
+    for page in paginator.place(root) {
         on_page(page);
     }
     for page in paginator.finish() {
@@ -776,7 +776,10 @@ fn unbroken_height(b: &LaidOutBox) -> f32 {
 
 /// Whether the page must not break between two adjacent in-flow siblings.
 fn avoids_break_between(before: &LaidOutBox, after: &LaidOutBox) -> bool {
-    hints_avoid_break_between(&before.fragmentation, &after.fragmentation)
+    // A forced break on either wins over `avoid` on the other (CSS Fragmentation 3 section 3.1).
+    before.fragmentation.break_after != BreakBetween::Always
+        && after.fragmentation.break_before != BreakBetween::Always
+        && hints_avoid_break_between(&before.fragmentation, &after.fragmentation)
 }
 
 /// Whether the page must not break between two adjacent boxes or table rows with these hints:
