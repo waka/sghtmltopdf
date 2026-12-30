@@ -1,12 +1,13 @@
 //! Streaming pagination: [`StreamingPaginator`] continues pagination across top-level items
 //! added one at a time, and overlays their positioned boxes onto the pages they belong to.
 use super::super::block::{
-    shift_box_x, shift_box_y, LaidOutBox, LaidOutContent, PositionedBox, PositionedKind,
+    shift_box_x, shift_box_y, FragmentationHints, LaidOutBox, LaidOutContent, PositionedBox,
+    PositionedKind,
 };
 use super::{
     avoids_break_between, border_box_bottom, current_page_has_content,
-    find_ancestor_padding_box_origin, force_page, keep_with_next_bottom, margin_box_top, new_page,
-    place_box, Page, PaginationBuffer, PaginationState,
+    find_ancestor_padding_box_origin, force_page, margin_box_top, new_page, place_box, KeptChain,
+    Page, PaginationBuffer, PaginationState,
 };
 use crate::html::NodeId;
 use crate::style::BreakBetween;
@@ -39,6 +40,8 @@ pub struct StreamingPaginator {
     /// The items not placed yet, because the page may have to break before the first of them
     /// to keep it with what follows (see [`breaks_before_first`]).
     held: Vec<LaidOutBox>,
+    /// The hints of the in-flow item placed last.
+    last_in_flow: Option<FragmentationHints>,
     /// Whether the forced break before the first of `held`, if any, has been made.
     first_held_started: bool,
     /// How many items have been placed.
@@ -60,6 +63,7 @@ impl StreamingPaginator {
             page_height,
             pending_break_after: false,
             held: Vec::new(),
+            last_in_flow: None,
             first_held_started: false,
             placed: 0,
             ended_pages: Vec::new(),
@@ -134,8 +138,12 @@ impl StreamingPaginator {
             }
         }
 
-        // On a page that holds nothing yet, a break would gain nothing.
-        let breaks_before = if current_page_has_content(&state) {
+        // On a page that holds nothing yet, a break would gain nothing. Nor would one that parts
+        // the item from the one placed last (see `KeptChain::starting_at`).
+        let goes_on_chain = self
+            .last_in_flow
+            .is_some_and(|last| avoids_break_between(&last, &first.fragmentation));
+        let breaks_before = if current_page_has_content(&state) && !goes_on_chain {
             breaks_before_first(&self.held, self.shift_reference, self.page_height, at_end)
         } else {
             Some(false)
@@ -151,6 +159,9 @@ impl StreamingPaginator {
         let mut item = self.held.remove(0);
         self.first_held_started = false;
         self.pending_break_after = item.fragmentation.break_after == BreakBetween::Always;
+        if !item.is_float {
+            self.last_in_flow = Some(item.fragmentation);
+        }
         flushed.append(&mut self.place(&mut item));
         (true, flushed)
     }
@@ -273,7 +284,7 @@ impl StreamingPaginator {
 
 /// Whether the page breaks before the first of `held` to keep it with the items after it, as
 /// [`place_split`](super::place_split) decides it for siblings in batch: the item fits on the page, but what has
-/// to share its page (see [`keep_with_next_bottom`]) only fits on the next one. `None` while
+/// to share its page (see [`KeptChain`]) only fits on the next one. `None` while
 /// that depends on items still to come, which there are none of `at_end`.
 fn breaks_before_first(
     held: &[LaidOutBox],
@@ -286,16 +297,17 @@ fn breaks_before_first(
         return Some(false);
     }
     let top = margin_box_top(first);
-    let breaks = keep_with_next_bottom(held, 0, page_height).is_some_and(|bottom| {
-        bottom - shift_reference > page_height && bottom - top <= page_height
-    });
+    let chain = KeptChain::starting_at(held, 0, page_height);
+    let overflows = |bottom: f32| bottom - shift_reference > page_height;
+    let breaks = chain.whole.or(chain.start).is_some_and(overflows);
     if at_end || !next_item_may_be_kept(held) {
         return Some(breaks);
     }
     // Whatever the next item adds goes below the ones held. Once those are taller than a page,
-    // it can only be too much to move.
-    let too_tall = border_box_bottom(held.last()?) - top > page_height;
-    (too_tall && !breaks).then_some(false)
+    // the chain with that item does not fit one, and then only its start counts.
+    let last = held.iter().rfind(|item| !item.is_float)?;
+    let too_tall = border_box_bottom(last) - top > page_height;
+    (too_tall && chain.start.is_some_and(overflows) == breaks).then_some(breaks)
 }
 
 /// Whether the item still to come after `held` may have to share a page with the first of them:
@@ -304,7 +316,7 @@ fn next_item_may_be_kept(held: &[LaidOutBox]) -> bool {
     let mut in_flow = held.iter().filter(|item| !item.is_float).peekable();
     while let Some(item) = in_flow.next() {
         let parted = match in_flow.peek() {
-            Some(next) => !avoids_break_between(item, next),
+            Some(next) => !avoids_break_between(&item.fragmentation, &next.fragmentation),
             None => item.fragmentation.break_after == BreakBetween::Always,
         };
         if parted {

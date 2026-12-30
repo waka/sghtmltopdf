@@ -775,11 +775,11 @@ fn unbroken_height(b: &LaidOutBox) -> f32 {
 }
 
 /// Whether the page must not break between two adjacent in-flow siblings.
-fn avoids_break_between(before: &LaidOutBox, after: &LaidOutBox) -> bool {
+fn avoids_break_between(before: &FragmentationHints, after: &FragmentationHints) -> bool {
     // A forced break on either wins over `avoid` on the other (CSS Fragmentation 3 section 3.1).
-    before.fragmentation.break_after != BreakBetween::Always
-        && after.fragmentation.break_before != BreakBetween::Always
-        && hints_avoid_break_between(&before.fragmentation, &after.fragmentation)
+    before.break_after != BreakBetween::Always
+        && after.break_before != BreakBetween::Always
+        && hints_avoid_break_between(before, after)
 }
 
 /// Whether the page must not break between two adjacent boxes or table rows with these hints:
@@ -816,19 +816,77 @@ fn table_first_piece_bottom(rows: &[LaidOutTableRow], page_height: f32) -> Optio
     )
 }
 
-/// For a block child that must not be parted from the next in-flow sibling, the absolute Y of
-/// the bottom of what has to share its page: the child whole and the start of that sibling
-/// (see [`first_piece_bottom`]), continuing through any sibling that in turn avoids a break
-/// after it. `None` when the page may break after the child.
-fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) -> Option<f32> {
-    let next = (i + 1..children.len()).find(|&j| !children[j].is_float)?;
-    if !avoids_break_between(&children[i], &children[next]) {
-        return None;
+/// What has to share the page of the first of a chain of siblings, none of which may be parted
+/// from the next (see [`avoids_break_between`]). Both are absolute Ys of the bottom of it.
+#[derive(Default)]
+struct KeptChain {
+    /// The whole chain, up to the first piece of its last sibling (see [`first_piece_bottom`]).
+    /// `None` when that does not fit a page.
+    whole: Option<f32>,
+    /// What counts when the whole chain does not fit a page: as many siblings as do, or up to
+    /// the first piece of the first one the page can break inside. `None` when not even the
+    /// first piece of the second sibling fits.
+    start: Option<f32>,
+}
+
+impl KeptChain {
+    /// The chain that starts at `children[i]`. Nothing has to share the page when it may break
+    /// after that child, nor when the child goes on a chain from before it: moving it would only
+    /// part it from the sibling above instead of the one below.
+    fn starting_at(children: &[LaidOutBox], i: usize, page_height: f32) -> Self {
+        let mut chain = Self::default();
+        let first = &children[i];
+        let previous = children[..i].iter().rev().find(|b| !b.is_float);
+        let goes_on_chain =
+            previous.is_some_and(|b| avoids_break_between(&b.fragmentation, &first.fragmentation));
+        if first.is_float || goes_on_chain {
+            return chain;
+        }
+        let top = margin_box_top(first);
+        let mut start_ends = false;
+        let mut before = first;
+        for next in children[i + 1..].iter().filter(|b| !b.is_float) {
+            if !avoids_break_between(&before.fragmentation, &next.fragmentation) {
+                break;
+            }
+            let bottom = first_piece_bottom(next, page_height);
+            if bottom - top > page_height {
+                chain.whole = None;
+                break;
+            }
+            chain.whole = Some(bottom);
+            if !start_ends {
+                chain.start = Some(bottom);
+                start_ends = bottom < last_piece_bottom(next);
+            }
+            before = next;
+        }
+        chain
     }
-    Some(
-        keep_with_next_bottom(children, next, page_height)
-            .unwrap_or_else(|| first_piece_bottom(&children[next], page_height)),
-    )
+}
+
+/// For a block child that must not be parted from the next in-flow sibling, the absolute Y of
+/// the bottom of what has to share its page (see [`KeptChain`]). `None` when the page may break
+/// after the child, or moving it would not help.
+fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) -> Option<f32> {
+    let chain = KeptChain::starting_at(children, i, page_height);
+    chain.whole.or(chain.start)
+}
+
+/// The absolute Y of the bottom of the last piece of `b`: its last line or row, without the
+/// bottom padding and border around it, which are no place to break the page.
+fn last_piece_bottom(b: &LaidOutBox) -> f32 {
+    match &b.content {
+        LaidOutContent::Blocks(children) => children
+            .iter()
+            .rfind(|c| !c.is_float)
+            .map(last_piece_bottom),
+        LaidOutContent::Table(table) => table.rows.last().map(table_row_bottom),
+        LaidOutContent::Grid(grid) => grid.rows.last().map(|row| row.bottom),
+        LaidOutContent::Inline(lines) => lines.last().map(|line| line.rect.y + line.rect.height),
+        LaidOutContent::Flex(_) | LaidOutContent::Image(_) => None,
+    }
+    .unwrap_or_else(|| visible_bottom(b))
 }
 
 /// The absolute Y of the bottom of the first piece of `b` the page cannot break inside: the
