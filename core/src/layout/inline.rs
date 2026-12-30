@@ -12,7 +12,10 @@ use crate::style::{
     WordBreak,
 };
 
-use super::block::{resolve_relative_offset, LaidOutBox, LaidOutContent, PosCtx};
+use super::block::{
+    box_style, float_margin_box_width, layout_float_child, resolve_relative_offset, LaidOutBox,
+    LaidOutContent, PosCtx,
+};
 use super::box_tree::{BoxContent, InlineSpan, LayoutBox};
 use super::float_ctx::FloatContext;
 use super::geometry::Rect;
@@ -196,6 +199,100 @@ enum InlineItem<'a> {
     /// A forced break from a `<br>`. `style_index` is the `<br>` element's own style
     /// (used to compute the empty line's height).
     ForcedBreak { style_index: usize },
+    /// A float, taken out of the line. `span_index` is an index into `InlineSpan`.
+    Float { span_index: usize },
+}
+
+/// The floats around the lines of a block, and those met in its text.
+pub(super) struct InlineFloats<'a> {
+    styles: &'a HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &'a FontCollection,
+    ctx: &'a mut FloatContext,
+    /// The floats in the text, each with the number of lines that come before it.
+    pub(super) placed: Vec<(usize, LaidOutBox)>,
+    /// The floats with no room beside the line they are in. They go below it.
+    waiting: Vec<&'a LayoutBox>,
+}
+
+impl<'a> InlineFloats<'a> {
+    pub(super) fn new(
+        styles: &'a HashMap<NodeId, Rc<ComputedStyle>>,
+        fonts: &'a FontCollection,
+        ctx: &'a mut FloatContext,
+    ) -> Self {
+        Self {
+            styles,
+            fonts,
+            ctx,
+            placed: Vec::new(),
+            waiting: Vec::new(),
+        }
+    }
+
+    /// Place `float`, met in line number `line` with its top at `y`, level with that line, and
+    /// return `true`. If it is wider than `room`, what the text so far leaves of the line, or has
+    /// to `clear` another float, it waits for the end of the line. `left` and `width` are those
+    /// of the block.
+    #[allow(clippy::too_many_arguments)]
+    fn add(
+        &mut self,
+        float: &'a LayoutBox,
+        room: Option<f32>,
+        line: usize,
+        y: f32,
+        left: f32,
+        width: f32,
+        pos: &mut PosCtx,
+    ) -> bool {
+        if let Some(room) = room {
+            let clear = box_style(float, self.styles).clear;
+            let float_width = float_margin_box_width(float, self.styles, self.fonts, width, pos);
+            // A float is never placed above one that comes before it.
+            if !self.waiting.is_empty()
+                || self.ctx.clearance(clear, y) > y
+                || float_width > room + LINE_FIT_EPSILON
+            {
+                self.waiting.push(float);
+                return false;
+            }
+        }
+        let line = line + usize::from(room.is_some());
+        self.place(float, line, y, left, width, pos);
+        true
+    }
+
+    /// Place the floats that wait for the end of a line: `lines` lines are done, and the next
+    /// one is at `y`.
+    fn end_line(&mut self, lines: usize, y: f32, left: f32, width: f32, pos: &mut PosCtx) {
+        for float in std::mem::take(&mut self.waiting) {
+            self.place(float, lines, y, left, width, pos);
+        }
+    }
+
+    fn place(
+        &mut self,
+        float: &LayoutBox,
+        lines: usize,
+        y: f32,
+        left: f32,
+        width: f32,
+        pos: &mut PosCtx,
+    ) {
+        let style = box_style(float, self.styles);
+        let y = self.ctx.clearance(style.clear, y);
+        let laid = layout_float_child(
+            float,
+            &style,
+            self.styles,
+            self.fonts,
+            width,
+            self.ctx,
+            left,
+            y,
+            pos,
+        );
+        self.placed.push((lines, laid));
+    }
 }
 
 /// Break `spans` (the list of per-text-node runs) into lines fitting `available_width` and
@@ -203,7 +300,7 @@ enum InlineItem<'a> {
 /// (`<b>` and so on) or the font (CSS `font-family` fallback) changes mid-word, that word is
 /// shaped as several [`TextRun`]s.
 ///
-/// When `float_ctx` is `Some`, the float-occupied band at each line's Y position is queried
+/// When `floats` is `Some`, the float-occupied band at each line's Y position is queried
 /// as the line starts, narrowing `available_width`/`origin_x` dynamically (text flowing
 /// around floats). With `None` (no floats, or an unrelated call such as pre-measuring table
 /// column widths) the fixed `available_width`/`origin_x` are used, as before.
@@ -213,14 +310,14 @@ enum InlineItem<'a> {
 /// applies to the block container, so it is read from here rather than from the values on
 /// the inline boxes in the line.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn layout_inline_content(
-    spans: &[InlineSpan],
+pub(crate) fn layout_inline_content<'a>(
+    spans: &'a [InlineSpan],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     available_width: f32,
     origin_x: f32,
     origin_y: f32,
-    float_ctx: Option<&FloatContext>,
+    floats: Option<&mut InlineFloats<'a>>,
     container_style: Option<&ComputedStyle>,
     pos: &mut PosCtx,
 ) -> Vec<LineBox> {
@@ -231,7 +328,7 @@ pub(crate) fn layout_inline_content(
         available_width,
         origin_x,
         origin_y,
-        float_ctx,
+        floats,
         container_style,
         pos,
     );
@@ -275,14 +372,14 @@ fn apply_relative_span_offsets(lines: &mut [LineBox], spans: &[InlineSpan], avai
 
 /// The body of [`layout_inline_content`], before the relative offsets are applied.
 #[allow(clippy::too_many_arguments)]
-fn layout_inline_content_in_flow(
-    spans: &[InlineSpan],
+fn layout_inline_content_in_flow<'a>(
+    spans: &'a [InlineSpan],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     available_width: f32,
     origin_x: f32,
     origin_y: f32,
-    float_ctx: Option<&FloatContext>,
+    mut floats: Option<&mut InlineFloats<'a>>,
     container_style: Option<&ComputedStyle>,
     pos: &mut PosCtx,
 ) -> Vec<LineBox> {
@@ -330,6 +427,15 @@ fn layout_inline_content_in_flow(
             .into_iter()
             .filter(|sc| sc.atomic_span.is_none())
             .collect();
+        // Floats are kept out of such text (`box_tree::is_float_in_text`). One in text that is
+        // not `pre` as a whole goes above it.
+        if let Some(floats) = floats.as_deref_mut() {
+            for float in spans.iter().filter(|span| span.is_float) {
+                if let Some(float) = float.atomic.as_deref() {
+                    floats.add(float, None, 0, origin_y, origin_x, available_width, pos);
+                }
+            }
+        }
         return layout_pre_content(
             &chars,
             &span_styles,
@@ -338,11 +444,11 @@ fn layout_inline_content_in_flow(
             available_width,
             origin_x,
             origin_y,
-            float_ctx,
+            floats.map(|floats| &*floats.ctx),
         );
     }
 
-    let items = split_into_items(&chars);
+    let items = split_into_items(&chars, spans);
     if items.is_empty() {
         return Vec::new();
     }
@@ -390,7 +496,7 @@ fn layout_inline_content_in_flow(
                 // For an empty line, query the band first (the same procedure as an ordinary word).
                 if current_runs.is_empty() && current_atomics.is_empty() {
                     (line_left, line_available_width) =
-                        line_band(float_ctx, cursor_y, 0.0, origin_x, available_width);
+                        line_band(band_ctx(&floats), cursor_y, 0.0, origin_x, available_width);
                     if lines.is_empty() {
                         line_left += text_indent;
                         line_available_width -= text_indent;
@@ -443,9 +549,12 @@ fn layout_inline_content_in_flow(
                     );
                     word_boundaries.clear();
                     cursor_y += lines.last().expect("just pushed").rect.height;
+                    if let Some(floats) = floats.as_deref_mut() {
+                        floats.end_line(lines.len(), cursor_y, origin_x, available_width, pos);
+                    }
                     current_width = 0.0;
                     (line_left, line_available_width) = line_band(
-                        float_ctx,
+                        band_ctx(&floats),
                         cursor_y,
                         margin_box_height,
                         origin_x,
@@ -472,6 +581,49 @@ fn layout_inline_content_in_flow(
                 current_width += margin_box_width;
                 continue;
             }
+            InlineItem::Float { span_index } => {
+                // A measuring pass has no floats: `table::compute_content_width` adds their
+                // widths.
+                let (Some(floats), Some(float)) = (
+                    floats.as_deref_mut(),
+                    spans
+                        .get(span_index)
+                        .and_then(|span| span.atomic.as_deref()),
+                ) else {
+                    continue;
+                };
+                let line_is_empty = current_runs.is_empty() && current_atomics.is_empty();
+                let room = (!line_is_empty).then_some(line_available_width - current_width);
+                if floats.add(
+                    float,
+                    room,
+                    lines.len(),
+                    cursor_y,
+                    origin_x,
+                    available_width,
+                    pos,
+                ) && !line_is_empty
+                {
+                    // The float takes its room from the rest of the line, and one on the left
+                    // moves the whole line.
+                    let height = current_atomics
+                        .iter()
+                        .map(|atomic| atomic.margin_box_height)
+                        .fold(line_height_for(&current_runs), f32::max);
+                    (line_left, line_available_width) = line_band(
+                        Some(&*floats.ctx),
+                        cursor_y,
+                        height,
+                        origin_x,
+                        available_width,
+                    );
+                    if lines.is_empty() {
+                        line_left += text_indent;
+                        line_available_width -= text_indent;
+                    }
+                }
+                continue;
+            }
             InlineItem::ForcedBreak { style_index } => {
                 // A forced break settles the line regardless of the width remaining
                 // (it applies even under `white-space: nowrap`).
@@ -482,8 +634,13 @@ fn layout_inline_content_in_flow(
                 if current_runs.is_empty() && current_atomics.is_empty() {
                     // A forced break with nothing on the line (consecutive `<br>`s, or a
                     // `<br>` at the start of a paragraph) becomes an empty line with only a height.
-                    (line_left, line_available_width) =
-                        line_band(float_ctx, cursor_y, break_height, origin_x, available_width);
+                    (line_left, line_available_width) = line_band(
+                        band_ctx(&floats),
+                        cursor_y,
+                        break_height,
+                        origin_x,
+                        available_width,
+                    );
                     lines.push(finish_line(
                         Vec::new(),
                         Vec::new(),
@@ -516,14 +673,18 @@ fn layout_inline_content_in_flow(
                     );
                     word_boundaries.clear();
                     cursor_y += lines.last().expect("just pushed").rect.height;
+                    if let Some(floats) = floats.as_deref_mut() {
+                        floats.end_line(lines.len(), cursor_y, origin_x, available_width, pos);
+                    }
                     current_width = 0.0;
                 }
                 // `<br clear="left|right|all">` (the legacy presentational attribute having
                 // been converted into the `clear` property). Writing `br { clear: both }` in
                 // CSS takes the same path.
-                if let (Some(ctx), Some(clear)) =
-                    (float_ctx, span_styles.get(style_index).map(|s| s.clear))
-                {
+                if let (Some(ctx), Some(clear)) = (
+                    band_ctx(&floats),
+                    span_styles.get(style_index).map(|s| s.clear),
+                ) {
                     let cleared_y = ctx.clearance(clear, cursor_y);
                     cleared_by_trailing_break = cleared_y > cursor_y;
                     cursor_y = cleared_y;
@@ -559,7 +720,7 @@ fn layout_inline_content_in_flow(
                 // decision can be slightly inaccurate, but that is rare in business documents).
                 let hint = line_height_hint_for_chunk(&chunk);
                 (line_left, line_available_width) =
-                    line_band(float_ctx, cursor_y, hint, origin_x, available_width);
+                    line_band(band_ctx(&floats), cursor_y, hint, origin_x, available_width);
                 // `text-indent` applies only to the first physical line (CSS2.1 section 16.1).
                 if lines.is_empty() {
                     line_left += text_indent;
@@ -635,11 +796,14 @@ fn layout_inline_content_in_flow(
                 );
                 word_boundaries.clear();
                 cursor_y += lines.last().expect("just pushed").rect.height;
+                if let Some(floats) = floats.as_deref_mut() {
+                    floats.end_line(lines.len(), cursor_y, origin_x, available_width, pos);
+                }
                 current_width = 0.0;
 
                 let hint = line_height_hint_for_chunk(&chunk);
                 (line_left, line_available_width) =
-                    line_band(float_ctx, cursor_y, hint, origin_x, available_width);
+                    line_band(band_ctx(&floats), cursor_y, hint, origin_x, available_width);
 
                 // We broke, so re-evaluate this chunk as the "placed at the start of a line"
                 // case. Without that, `overflow-wrap: break-word`'s character splitting would
@@ -686,6 +850,10 @@ fn layout_inline_content_in_flow(
             line_available_width,
             &word_boundaries,
         );
+        cursor_y += lines.last().expect("just pushed").rect.height;
+        if let Some(floats) = floats {
+            floats.end_line(lines.len(), cursor_y, origin_x, available_width, pos);
+        }
     } else if cleared_by_trailing_break {
         // A trailing `<br clear>` (the old `<br clear="all">` clearfix) ends the block at the
         // float's bottom, as in browsers: a zero-height line at the cleared position.
@@ -883,6 +1051,11 @@ fn line_height_hint_for_chunk(chunk: &[TextRun]) -> f32 {
     chunk.first().map(|r| r.line_height).unwrap_or(0.0)
 }
 
+/// The floats that take room from the lines.
+fn band_ctx<'a>(floats: &'a Option<&mut InlineFloats<'_>>) -> Option<&'a FloatContext> {
+    floats.as_deref().map(|floats| &*floats.ctx)
+}
+
 /// Query the band from `y` to `y+height` if there is a `float_ctx`, and otherwise return the
 /// fixed `(origin_x, available_width)`.
 fn line_band(
@@ -954,9 +1127,11 @@ fn flatten_spans(
                 hyphen_before: hyphen_pending,
                 break_before: break_pending,
             });
-            hyphen_pending = false;
-            break_pending = false;
-            prev_is_boundary = false;
+            if !span.is_float {
+                hyphen_pending = false;
+                break_pending = false;
+                prev_is_boundary = false;
+            }
             continue;
         }
 
@@ -1045,7 +1220,7 @@ fn apply_text_transform(ch: char, transform: TextTransform, is_word_start: bool)
 /// `&nbsp;` and thin space are not word separators and are passed on to
 /// [`split_word_into_runs`] as part of the word (they do not collapse and are drawn at the
 /// font's own advance; whether a break is allowed is decided by [`is_break_boundary`]).
-fn split_into_items(chars: &[StyledChar]) -> Vec<InlineItem<'_>> {
+fn split_into_items<'a>(chars: &'a [StyledChar], spans: &[InlineSpan]) -> Vec<InlineItem<'a>> {
     let mut items = Vec::new();
     let mut word_start = 0usize;
     // Whether whitespace preceded (deciding whether to insert an inter-word space).
@@ -1059,6 +1234,12 @@ fn split_into_items(chars: &[StyledChar]) -> Vec<InlineItem<'_>> {
                     space_before: space_pending,
                 });
                 space_pending = false;
+            }
+            // The text around a float goes on as if the float were not there.
+            if spans[span_index].is_float {
+                items.push(InlineItem::Float { span_index });
+                word_start = i + 1;
+                continue;
             }
             items.push(InlineItem::Atomic {
                 span_index,
@@ -2275,6 +2456,10 @@ mod tests {
     ) -> Vec<LineBox> {
         let mut discarded = Vec::new();
         let mut pos = PosCtx::new(&mut discarded, (0.0, 0.0));
+        let mut float_ctx = float_ctx.cloned();
+        let mut floats = float_ctx
+            .as_mut()
+            .map(|ctx| InlineFloats::new(styles, fonts, ctx));
         super::layout_inline_content(
             spans,
             styles,
@@ -2282,7 +2467,7 @@ mod tests {
             available_width,
             origin_x,
             origin_y,
-            float_ctx,
+            floats.as_mut(),
             None,
             &mut pos,
         )

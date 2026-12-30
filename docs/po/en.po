@@ -5873,9 +5873,13 @@ msgid "`float`"
 msgstr "`float`"
 
 #: src/supports/properties.md:67
-msgid "`none`/`left`/`right`。`width: auto`のshrink-to-fitに対応"
+msgid ""
+"`none`/`left`/`right`。`width: auto`のshrink-to-fitに対応。文中のfloatはその"
+"行と同じ高さに置く(`white-space: pre`の文中では次の行から)"
 msgstr ""
-"`none`, `left`, and `right`. Shrink-to-fit for `width: auto` is supported"
+"`none`, `left`, and `right`. Shrink-to-fit for `width: auto` is supported. A "
+"float in a line of text is level with that line (in `white-space: pre` text, "
+"it starts on the next line)"
 
 #: src/supports/properties.md:68
 msgid "`clear`"
