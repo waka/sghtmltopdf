@@ -25,7 +25,10 @@ use crate::fonts::{FontCollection, FontView};
 use crate::html::{NodeId, StreamingParser};
 use crate::img::DocumentImageCache;
 use crate::layout::{paginate_document, PageSettings};
-use crate::pdf::{DestinationScope, DocumentSetup, PdfOutputOptions, StreamingPdfWriter};
+use crate::pdf::{
+    propagate_body_background, CanvasBackground, DestinationScope, DocumentSetup, PdfOutputOptions,
+    StreamingPdfWriter,
+};
 use crate::sink::Sink;
 use crate::style::{
     compute_styles, extract_author_stylesheet, user_agent_stylesheet, ComputedStyle, RgbaColor,
@@ -100,16 +103,18 @@ fn pdf_title(output: &PdfOutputOptions, first_title: &str) -> String {
     metadata.title.unwrap_or_default()
 }
 
-/// The laid-out pages of a cover or TOC, their style map and the factor of [`paginate_shrunk`].
-/// Each is an independent document, so drawing it needs its own style map.
+/// The laid-out pages of a cover or TOC, their style map, the background of their canvas and
+/// the factor of [`paginate_shrunk`]. Each is an independent document, so drawing it needs its
+/// own style map.
 type StandalonePages = (
     Vec<crate::layout::Page>,
     HashMap<NodeId, Rc<ComputedStyle>>,
+    Option<CanvasBackground>,
     f32,
 );
 
-/// Lay out an independent HTML document (a cover or TOC) into a list of pages, with the style
-/// map that drawing them needs.
+/// Lay out an independent HTML document (a cover or TOC) into a list of pages, with what
+/// drawing them needs.
 /// It fetches no remote resources and reads no local files.
 fn render_standalone_document<E>(
     html: &str,
@@ -123,7 +128,8 @@ fn render_standalone_document<E>(
     let ua = user_agent_stylesheet();
     let author =
         extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
-    let styles = compute_styles(&dom, &ua, &author);
+    let mut styles = compute_styles(&dom, &ua, &author);
+    let canvas_root = propagate_body_background(&dom, &mut styles);
     let (pages, factor) = paginate_shrunk(
         &mut dom,
         &styles,
@@ -133,7 +139,9 @@ fn render_standalone_document<E>(
         deadline,
         |dom, settings| paginate_document(dom, &styles, fonts, settings),
     )?;
-    Ok((pages, styles, factor))
+    let canvas =
+        canvas_root.and_then(|root| CanvasBackground::take(root, &mut styles, &mut HashMap::new()));
+    Ok((pages, styles, canvas, factor))
 }
 
 /// Concatenate the user-origin CSS after the UA stylesheet.

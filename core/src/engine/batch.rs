@@ -17,8 +17,9 @@ use crate::layout::{
     paginate_document_with_absolutes, resolve_background_images, Page, PageSettings,
 };
 use crate::pdf::{
-    collect_tag_roles, DestinationScope, DocumentSetup, DocumentValues, ImageAssetCache,
-    LinkSettings, PageRole, PreparedImage, StreamingPdfWriter, SvgFontDb, TagRole,
+    collect_tag_roles, propagate_body_background, CanvasBackground, DestinationScope,
+    DocumentSetup, DocumentValues, ImageAssetCache, LinkSettings, PageRole, PreparedImage,
+    StreamingPdfWriter, SvgFontDb, TagRole,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -83,7 +84,7 @@ impl<S: Sink> Engine<S> {
         // A `background-image` is draw-time-only information that does not affect layout
         // sizing, so it can be built once from the whole document's `styles`, independently
         // of `resolve_images` (box tree construction).
-        let background_images = if options.content.load_images {
+        let mut background_images = if options.content.load_images {
             resolve_background_images(&source.styles, &image_cache)
         } else {
             HashMap::new()
@@ -108,6 +109,9 @@ impl<S: Sink> Engine<S> {
                 paginate_document_with_absolutes(dom, styles, fonts, settings, &image_cache)
             },
         )?;
+        let canvas = source.canvas_root.and_then(|root| {
+            CanvasBackground::take(root, &mut source.styles, &mut background_images)
+        });
 
         let pages_before = self
             .pdf
@@ -191,6 +195,7 @@ impl<S: Sink> Engine<S> {
         // body's, so the body's bookmarks are registered only after them.
         pdf.writer
             .begin_document(scope, document, anchor_ids, tag_roles);
+        pdf.writer.set_canvas(canvas);
         pdf.writer.add_bookmarks(collect_bookmarks(
             &source.dom,
             &source.styles,
@@ -249,6 +254,8 @@ struct BatchSource {
     author: Stylesheet,
     css_cache: DocumentImageCache,
     styles: HashMap<NodeId, Rc<ComputedStyle>>,
+    /// The root element, where the canvas has a background ([`propagate_body_background`]).
+    canvas_root: Option<NodeId>,
     root_properties: CustomProperties,
     values: DocumentValues,
     page_rules: Vec<PageRule>,
@@ -277,6 +284,7 @@ impl BatchSource {
         );
         let mut styles = compute_styles(&dom, &ua, &author);
         apply_content_options(&mut styles, &options.content);
+        let canvas_root = propagate_body_background(&dom, &mut styles);
         let root_properties = root_custom_properties(&dom, &ua, &author);
         let title = find_document_title(&dom).unwrap_or_default();
         let values = DocumentValues {
@@ -299,6 +307,7 @@ impl BatchSource {
             author,
             css_cache,
             styles,
+            canvas_root,
             root_properties,
             values,
             page_rules,
@@ -438,7 +447,7 @@ impl FrontPages {
                 options.smart_shrinking,
                 options.deadline,
             )?,
-            None => (Vec::new(), HashMap::new(), 1.0),
+            None => (Vec::new(), HashMap::new(), None, 1.0),
         };
         // The table of contents shifts the body's page numbers by its own page count, so it
         // is rebuilt up to three times until the page count converges.
@@ -453,7 +462,7 @@ impl FrontPages {
                 options.smart_shrinking,
                 options.deadline,
             )?,
-            _ => (Vec::new(), HashMap::new(), 1.0),
+            _ => (Vec::new(), HashMap::new(), None, 1.0),
         };
         Ok(Self { setup, cover, toc })
     }
@@ -501,7 +510,7 @@ fn new_writer<S: Sink>(
 /// scope: their `#id` links go to the first document's destinations.
 fn write_cover_pages<S: Sink>(
     writer: &mut StreamingPdfWriter<S>,
-    (pages, styles, factor): &StandalonePages,
+    (pages, styles, canvas, factor): &StandalonePages,
     setup: &DocumentSetup,
     fonts: &FontCollection,
     total_pages: Option<usize>,
@@ -512,6 +521,7 @@ fn write_cover_pages<S: Sink>(
         HashMap::new(),
         None,
     );
+    writer.set_canvas(canvas.clone());
     let no_images: HashMap<NodeId, Rc<PreparedImage>> = HashMap::new();
     for page in pages {
         writer.set_next_page_role(PageRole::Cover);

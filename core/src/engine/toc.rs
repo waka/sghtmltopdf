@@ -6,21 +6,16 @@ use std::rc::Rc;
 
 use crate::fonts::FontCollection;
 use crate::html::{Dom, NodeData, NodeId};
-use crate::img::DocumentImageCache;
-use crate::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings};
+use crate::layout::{LaidOutBox, LaidOutContent, PageSettings};
 use crate::pdf::{Bookmark, DestinationScope, DocumentSetup, PageRole, StreamingPdfWriter};
 use crate::sink::Sink;
-use crate::style::{
-    compute_styles, extract_author_stylesheet, user_agent_stylesheet, BookmarkLabelPart,
-    BookmarkState, ComputedStyle, Display,
-};
+use crate::style::{BookmarkLabelPart, BookmarkState, ComputedStyle, Display};
 
-use super::check_deadline;
 use super::error::EngineError;
 use super::options::EngineOptions;
-use super::overlays::{checked_page_overlays, overlay_fetcher, toc_page_values, OverlayCache};
-use super::page_setup::{paginate_shrunk, shrunk_setup};
-use super::StandalonePages;
+use super::overlays::{checked_page_overlays, toc_page_values, OverlayCache};
+use super::page_setup::shrunk_setup;
+use super::{check_deadline, render_standalone_document, StandalonePages};
 
 /// The function building the table-of-contents HTML from the list of headings.
 ///
@@ -406,7 +401,7 @@ pub(super) fn build_toc_pages<E>(
     const MAX_ROUNDS: usize = 3;
 
     let mut toc_page_count = 1;
-    let mut result: StandalonePages = (Vec::new(), HashMap::new(), 1.0);
+    let mut result: StandalonePages = (Vec::new(), HashMap::new(), None, 1.0);
 
     for round in 0..MAX_ROUNDS {
         let numbering = PageNumberPlan::new(0, toc_page_count, 0, page_offset)?;
@@ -421,24 +416,12 @@ pub(super) fn build_toc_pages<E>(
             .collect::<Result<_, EngineError<E>>>()?;
         let html = (toc.build_html)(&numbered);
 
-        let mut dom = crate::html::parse(html.as_bytes());
-        let ua = user_agent_stylesheet();
-        let author =
-            extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
-        let styles = compute_styles(&dom, &ua, &author);
-        let (pages, factor) = paginate_shrunk(
-            &mut dom,
-            &styles,
-            settings,
-            zoom,
-            smart_shrinking,
-            deadline,
-            |dom, settings| paginate_document(dom, &styles, fonts, settings),
-        )?;
+        result =
+            render_standalone_document(&html, fonts, settings, zoom, smart_shrinking, deadline)?;
 
-        let converged = pages.len() == toc_page_count;
-        toc_page_count = pages.len().max(1);
-        result = (pages, styles, factor);
+        let page_count = result.0.len();
+        let converged = page_count == toc_page_count;
+        toc_page_count = page_count.max(1);
         if converged {
             return Ok(result);
         }
@@ -505,7 +488,7 @@ pub(super) fn record_streaming_headings<S: Sink>(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_toc_pages<S: Sink>(
     writer: &mut StreamingPdfWriter<S>,
-    (pages, styles, factor): &StandalonePages,
+    (pages, styles, canvas, factor): &StandalonePages,
     front: &DocumentSetup,
     numbering: &PageNumberPlan,
     total_pages: Option<usize>,
@@ -519,6 +502,7 @@ pub(super) fn write_toc_pages<S: Sink>(
         HashMap::new(),
         None,
     );
+    writer.set_canvas(canvas.clone());
     for (index, page) in pages.iter().enumerate() {
         check_deadline(options.deadline)?;
         let number = numbering.displayed_toc_page(index)?;

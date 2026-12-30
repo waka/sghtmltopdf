@@ -931,7 +931,7 @@ pub(super) fn form_resource_name(form_ref: Ref) -> String {
     format!("Fo{}", form_ref.get())
 }
 
-fn push_unique_image(out: &mut Vec<Rc<PreparedImage>>, image: &Rc<PreparedImage>) {
+pub(super) fn push_unique_image(out: &mut Vec<Rc<PreparedImage>>, image: &Rc<PreparedImage>) {
     if !out.iter().any(|existing| Rc::ptr_eq(existing, image)) {
         out.push(image.clone());
     }
@@ -1277,15 +1277,7 @@ fn render_box_with_style_inner(
     let background_image_paint = b
         .node
         .and_then(|n| background_images.get(&n))
-        .and_then(|image| {
-            image_ids
-                .get(&(Rc::as_ptr(image) as usize))
-                .map(|ids| BackgroundImagePaint {
-                    resource: ids.root,
-                    intrinsic_width: image.width,
-                    intrinsic_height: image.height,
-                })
-        });
+        .and_then(|image| BackgroundImagePaint::new(image, image_ids));
 
     // A page only the content reaches has nothing of the box itself.
     let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
