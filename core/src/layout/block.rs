@@ -22,7 +22,9 @@ use super::inline::{
     apply_text_overflow, clear_word_width_cache, finish_line, layout_inline_content, shape_run,
     LineBox,
 };
-use super::table::{fills_containing_block, layout_table};
+use super::table::{
+    layout_table, measure_natural_content_width, measure_preferred_width, UNCONSTRAINED_WIDTH,
+};
 
 /// The fixed gap (px) between a marker (`list-style-position: outside`) and the content edge.
 const LIST_MARKER_GAP: f32 = 8.0;
@@ -782,7 +784,13 @@ pub(super) fn shrink_to_fit_content_width(
     available_width: f32,
 ) -> f32 {
     let _ = style;
-    let natural = super::table::measure_natural_content_width(b, styles, fonts);
+    // The width is unlimited when this box is in what is being measured (an `inline-block` in a
+    // table cell, say), where the percentages on table columns count for nothing.
+    let natural = if available_width < UNCONSTRAINED_WIDTH / 2.0 {
+        measure_preferred_width(b, styles, fonts)
+    } else {
+        measure_natural_content_width(b, styles, fonts)
+    };
     if natural <= available_width {
         // The content fits, so min-content (never above natural) cannot change the result.
         return natural.max(0.0);
@@ -881,10 +889,8 @@ fn resolve_box_geometry(
         // columns need, up to the containing block (CSS2.1 17.5.2.2, "use max(MAX, CAPMIN)"
         // when that is less). The result is then handled as an explicitly given width, so an
         // auto margin takes the free space (`margin-left: auto` right-aligns the table,
-        // `margin: 0 auto` centres it). `table-layout: fixed` is left alone: it needs a
-        // `width` to be fixed (17.5.2.1), and without one keeps filling the containing block.
-        None if matches!(&b.content, BoxContent::Table(table) if !fills_containing_block(table))
-            && style.table_layout != TableLayout::Fixed
+        // `margin: 0 auto` centres it).
+        None if matches!(b.content, BoxContent::Table(_))
             && matches!(style.width, LengthPercentageOrAuto::Auto) =>
         {
             let padding_lr = padding.left + padding.right;
@@ -1105,7 +1111,12 @@ fn layout_box_impl(
                 styles,
                 fonts,
                 content_width,
-                style.table_layout,
+                // Without a `width`, browsers lay the columns out by their content (CSS2.1
+                // 17.5.2.1).
+                match style.width {
+                    LengthPercentageOrAuto::Auto => TableLayout::Auto,
+                    LengthPercentageOrAuto::LengthPercentage(_) => style.table_layout,
+                },
                 h_spacing,
                 v_spacing,
                 style.border_collapse == BorderCollapse::Collapse,

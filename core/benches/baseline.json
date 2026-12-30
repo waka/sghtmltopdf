@@ -61,7 +61,7 @@
       "alloc_bytes": 52668979,
       "peak_live_bytes": 25290866,
       "pages": 6,
-      "pdf_bytes": 66888
+      "pdf_bytes": 66894
     },
     {
       "name": "engine/batch/table_pagination",
@@ -221,7 +221,7 @@
       "alloc_bytes": 52490839,
       "peak_live_bytes": 24679866,
       "pages": 6,
-      "pdf_bytes": 66877
+      "pdf_bytes": 66890
     },
     {
       "name": "engine/streaming/table_pagination",
@@ -419,7 +419,7 @@
       "peak_rss_bytes": 462979072,
       "alloc_count": 25644993,
       "alloc_bytes": 4190338959,
-      "peak_live_bytes": 332226694,
+      "peak_live_bytes": 349788393,
       "pages": 1291,
       "pdf_bytes": 9288732
     },

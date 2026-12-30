@@ -7,9 +7,8 @@
 //!
 //! That width is decided by the caller (`resolve_box_geometry` in `block.rs`): a table with
 //! a `width` is given that width, while a `width: auto` table shrinks to its content up to the
-//! containing block (CSS2.1 17.5.2.2, see [`table_content_width`]). Only `table-layout: fixed`
-//! and a percentage `<col>` width (see [`fills_containing_block`]) with `width: auto` still fill
-//! the containing block.
+//! containing block (CSS2.1 17.5.2.2, see [`table_content_width`]). `table-layout: fixed` applies
+//! only to a table with a `width`, as in browsers (17.5.2.1).
 //!
 //! - `rowspan="0"` (HTML5's "extend to the end of the section" special value) is not supported and is treated as 1
 //! - `border-collapse: collapse` only unifies how the borders are drawn; the layout
@@ -19,6 +18,7 @@
 //! - Cell content that cannot provide a baseline for `vertical-align: baseline`
 //!   (a nested table, a replaced element) falls back to the equivalent of `bottom`
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -42,7 +42,7 @@ use super::float_ctx::FloatContext;
 use super::inline::{clear_word_width_cache, layout_inline_content, plain_text_min_content_width};
 
 /// A width that can be treated as effectively infinite, used to disable wrapping.
-const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
+pub(super) const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
 
 /// Lay the table out and return the laid-out table (caption plus rows and columns) and its
 /// overall height. `table_layout` is the computed `table-layout` of the `display: table`
@@ -140,19 +140,6 @@ pub(super) fn layout_table(
     let available_column_width =
         (containing_width - h_spacing * (column_count + 1) as f32).max(0.0);
 
-    // Resolve the column width hints from `<colgroup>`/`<col>` into used widths (px) at this
-    // point. Any beyond the column count are discarded, and any shortfall counts as unspecified.
-    let column_hints: Vec<Option<f32>> = (0..column_count)
-        .map(|i| {
-            table
-                .column_widths
-                .get(i)
-                .copied()
-                .flatten()
-                .map(|lp| resolve_lp(lp, available_column_width))
-        })
-        .collect();
-
     // `table-layout: fixed` is a fast path that looks only at `<col>` and the explicit
     // `width` settings on the first row, skipping content measurement
     // (the cell natural widths in `compute_column_widths`) entirely.
@@ -160,8 +147,9 @@ pub(super) fn layout_table(
         compute_fixed_column_widths(
             &grid,
             styles,
-            &column_hints,
+            &table.column_widths,
             column_count,
+            h_spacing,
             available_column_width,
         )
     } else {
@@ -169,8 +157,9 @@ pub(super) fn layout_table(
             &grid,
             styles,
             fonts,
-            &column_hints,
+            &table.column_widths,
             column_count,
+            h_spacing,
             available_column_width,
         )
     };
@@ -565,6 +554,13 @@ struct GridCell<'a> {
     col_end: usize,
 }
 
+impl GridCell<'_> {
+    /// The `border-spacing` between the columns the cell spans, which is part of its width.
+    fn gaps(&self, h_spacing: f32) -> f32 {
+        h_spacing * (self.col_end - self.col_start).saturating_sub(1) as f32
+    }
+}
+
 /// From `rows`, work out the grid placement accounting for rowspan/colspan occupancy (later
 /// rows skipping columns filled by a rowspan), and the resulting column count. The grid
 /// returned is a list of `GridCell` per row (the outer `Vec` is the rows, the inner one the
@@ -616,203 +612,380 @@ fn build_table_grid(rows: &[TableRow]) -> (Vec<Vec<GridCell<'_>>>, usize) {
     (grid, column_count)
 }
 
-/// Column width determination for `table-layout: fixed` (a simplified version of CSS2.1
-/// section 17.5.2.1). The `<col>` hints (`column_hints`) win outright, then the explicit
-/// `width` (px or %) on a first-row cell becomes the total width of the columns it occupies
-/// (divided evenly across them when a colspan covers several), and columns with neither
-/// share the remaining width evenly. Columns absent from the first row (when the first row's
-/// colspan sum falls short of `column_count`) are included in that even share. No content is measured at all.
+/// Column width determination for `table-layout: fixed` (CSS2.1 section 17.5.2.1). The `width`
+/// of a `<col>` (`cols`) wins, then that of a first-row cell (divided evenly over the columns
+/// when it spans several). No content is measured at all.
+///
+/// The columns fill `target`, as in Chrome. The percentages share what the lengths leave, and
+/// columns with neither get an even share of the rest. Without such columns, the lengths take
+/// the rest in proportion to their widths, or failing those the percentages do. Only lengths
+/// that add up to more make the table wider.
 fn compute_fixed_column_widths(
     grid: &[Vec<GridCell<'_>>],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
-    column_hints: &[Option<f32>],
+    cols: &[Option<LengthPercentage>],
     column_count: usize,
-    containing_width: f32,
+    h_spacing: f32,
+    target: f32,
 ) -> Vec<f32> {
-    let mut widths: Vec<Option<f32>> = vec![None; column_count];
-
-    if let Some(first_row) = grid.first() {
-        for gc in first_row {
-            if gc.col_end > gc.col_start {
-                let cell_style = box_style(&gc.cell.content, styles);
-                if let Some(resolved) = fixed_cell_width(&cell_style, containing_width) {
-                    let share = resolved / (gc.col_end - gc.col_start) as f32;
-                    for w in &mut widths[gc.col_start..gc.col_end] {
-                        *w = Some(share);
-                    }
-                }
-            }
+    let mut columns = vec![(SpecifiedWidth::Auto, 0.0f32); column_count];
+    for gc in grid.first().into_iter().flatten() {
+        let cell_style = box_style(&gc.cell.content, styles);
+        if let Some((specified, width)) = fixed_cell_width(&cell_style, target) {
+            let gaps = match specified {
+                SpecifiedWidth::Length => gc.gaps(h_spacing),
+                _ => 0.0,
+            };
+            let share = (width - gaps).max(0.0) / (gc.col_end - gc.col_start) as f32;
+            columns[gc.col_start..gc.col_end].fill((specified, share));
+        }
+    }
+    for (column, lp) in columns.iter_mut().zip(cols) {
+        if let Some(lp) = *lp {
+            *column = (SpecifiedWidth::from(lp), resolve_lp(lp, target));
         }
     }
 
-    // A `<col>` setting wins over a first-row cell.
-    for (i, hint) in column_hints.iter().enumerate().take(column_count) {
-        if let Some(hint) = hint {
-            widths[i] = Some(*hint);
-        }
-    }
-
-    let specified_sum: f32 = widths.iter().filter_map(|w| *w).sum();
-    let auto_count = widths.iter().filter(|w| w.is_none()).count();
-    let remaining = (containing_width - specified_sum).max(0.0);
-    let auto_share = if auto_count > 0 {
-        remaining / auto_count as f32
-    } else {
-        0.0
+    let sum_of = |kind: fn(SpecifiedWidth) -> bool| -> f32 {
+        let columns = columns.iter().filter(|(specified, _)| kind(*specified));
+        columns.map(|(_, width)| width).sum()
     };
-
-    widths.iter().map(|w| w.unwrap_or(auto_share)).collect()
+    let lengths = sum_of(|s| s == SpecifiedWidth::Length);
+    let percentages = sum_of(|s| matches!(s, SpecifiedWidth::Percentage(_)));
+    let auto_count = columns
+        .iter()
+        .filter(|(specified, _)| *specified == SpecifiedWidth::Auto)
+        .count();
+    let left = (target - lengths).max(0.0);
+    let (mut length_scale, mut percentage_scale, mut auto_width) = (1.0, 1.0, 0.0);
+    if percentages > left {
+        percentage_scale = left / percentages;
+    } else if auto_count > 0 {
+        auto_width = (left - percentages) / auto_count as f32;
+    } else if lengths > 0.0 {
+        length_scale = (lengths + left - percentages) / lengths;
+    } else if percentages > 0.0 {
+        percentage_scale = left / percentages;
+    } else {
+        // Every column has a `width` of 0.
+        return vec![target / column_count as f32; column_count];
+    }
+    columns
+        .iter()
+        .map(|(specified, width)| match specified {
+            SpecifiedWidth::Auto => auto_width,
+            SpecifiedWidth::Length => width * length_scale,
+            SpecifiedWidth::Percentage(_) => width * percentage_scale,
+        })
+        .collect()
 }
 
-/// Find each column's used width. The maximum per column of the "natural width" derived
-/// from the cells' content is scaled proportionally to fill the containing width exactly. When
+/// Find each column's used width: what the columns ask for (see [`measure_columns`]), fitted to
+/// the width of the table. The natural widths are scaled up proportionally to fill it. When
 /// the table has to shrink instead, the columns give up only their slack above min-content
 /// (see [`fit_columns`]).
 ///
-/// A column with a `<col>` hint (`column_hints`) is fixed at that width, and the remaining
-/// width is distributed over the unhinted columns in proportion to their natural widths.
-///
-/// Otherwise a `width` on a cell is honoured as in CSS Tables 3 section 3.9.3 (see
-/// [`distribute_with_cell_widths`]): a length makes the column's natural width that length,
+/// A `width` on a `<col>` (`cols`) or on a cell is honoured as in CSS Tables 3 section 3.9.3
+/// (see [`distribute_with_cell_widths`]): a length makes the column's natural width that length,
 /// and a percentage asks for that share of the table.
 fn compute_column_widths(
     grid: &[Vec<GridCell<'_>>],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
-    column_hints: &[Option<f32>],
+    cols: &[Option<LengthPercentage>],
     column_count: usize,
+    h_spacing: f32,
     containing_width: f32,
 ) -> Vec<f32> {
-    let natural = column_widths_by(grid, column_count, |cell| {
-        natural_cell_width(cell, styles, fonts)
-    });
-    // The min-content width of each column, found the same way. A column can never be
-    // narrower than its widest unbreakable run (CSS2.1 17.5.2.2), whatever the table width.
-    // It costs a second inline layout per cell and only matters when the table has to
-    // shrink, so it is measured on demand.
-    let min_content = || {
-        clear_word_width_cache();
-        let min_content = column_widths_by(grid, column_count, |cell| {
-            min_cell_width(cell, styles, fonts)
-        });
-        clear_word_width_cache();
-        min_content
-            .iter()
-            .zip(&natural)
-            .map(|(min, natural)| min.min(*natural))
-            .collect::<Vec<f32>>()
-    };
-
-    let has_hint = column_hints
-        .iter()
-        .take(column_count)
-        .any(|hint| hint.is_some());
-    if has_hint {
-        return distribute_with_column_hints(
-            &natural,
-            min_content,
-            column_hints,
-            column_count,
-            containing_width,
-        );
+    let columns = measure_columns(grid, styles, fonts, cols, column_count, h_spacing);
+    if columns.min_content.is_none() {
+        let min_content = || {
+            columns
+                .min_content(grid, styles, fonts, h_spacing)
+                .into_owned()
+        };
+        return fit_columns(&columns.natural, min_content, containing_width);
     }
-
-    let specified = column_specified_widths(grid, styles, column_count);
-    if specified.iter().all(|s| *s == SpecifiedWidth::Auto) {
-        return fit_columns(&natural, min_content, containing_width);
-    }
-
-    let min_content = min_content();
-    // A column with a length `width` is constrained, as in Chrome: its natural width is the
-    // largest length asked for in it (never below min-content), so a long text in a
-    // `width: 100px` cell wraps there, and the content of its cells without a `width` only
-    // counts through the column's min-content width.
-    clear_word_width_cache();
-    let lengths = column_length_widths(grid, styles, fonts, column_count);
-    clear_word_width_cache();
-    let natural: Vec<f32> = (0..column_count)
-        .map(|i| match (specified[i], lengths[i]) {
-            (SpecifiedWidth::Length, Some(length)) => length.max(min_content[i]),
-            _ => natural[i].max(min_content[i]),
-        })
-        .collect();
-    distribute_with_cell_widths(&min_content, &natural, &specified, containing_width)
+    distribute_with_cell_widths(
+        &columns.min_content(grid, styles, fonts, h_spacing),
+        &columns.natural,
+        &columns.specified,
+        containing_width,
+        true,
+    )
 }
 
-/// Per column, the largest border-box width the length `width` of its single-column cells
-/// asks for (each never below that cell's min-content width), or `None` if no cell has one.
+/// What the `<col>`s and the cells ask of each column under `table-layout: auto`.
+struct ColumnWidths {
+    specified: Vec<SpecifiedWidth>,
+    /// The max-content widths. A column with a length is constrained, as in Chrome: its natural
+    /// width is the largest length asked for in it (never below min-content), so a long text in
+    /// a `width: 100px` cell wraps there, and the content of its cells without a `width` only
+    /// counts through the column's min-content width.
+    natural: Vec<f32>,
+    /// The min-content widths. A column can never be narrower than its widest unbreakable run
+    /// (CSS2.1 17.5.2.2), whatever the table width. They cost a second inline layout per cell
+    /// and only matter when a `width` is specified or the table has to shrink, so without a
+    /// `width` this is `None` and they are measured on demand.
+    min_content: Option<Vec<f32>>,
+}
+
+impl ColumnWidths {
+    fn min_content(
+        &self,
+        grid: &[Vec<GridCell<'_>>],
+        styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+        fonts: &FontCollection,
+        h_spacing: f32,
+    ) -> Cow<'_, [f32]> {
+        if let Some(min_content) = &self.min_content {
+            return Cow::Borrowed(min_content);
+        }
+        clear_word_width_cache();
+        let mut min_content = single_column_widths(grid, self.natural.len(), |cell| {
+            min_cell_width(cell, styles, fonts)
+        });
+        for gc in spanning_cells(grid) {
+            let span = gc.col_start..gc.col_end;
+            let widened = distribute_with_cell_widths(
+                &min_content[span.clone()],
+                &self.natural[span.clone()],
+                &self.specified[span.clone()],
+                min_cell_width(gc.cell, styles, fonts) - gc.gaps(h_spacing),
+                true,
+            );
+            raise(&mut min_content[span], &widened);
+        }
+        clear_word_width_cache();
+        for (min, natural) in min_content.iter_mut().zip(&self.natural) {
+            *min = min.min(*natural);
+        }
+        Cow::Owned(min_content)
+    }
+}
+
+/// Measure the columns: first with the cells in one column, then with those that span several,
+/// the narrow spans first. What a spanning cell needs beyond its columns goes to them as extra
+/// width in the table does (see [`distribute_with_cell_widths`], CSS Tables 3 section 3.8.1).
+fn measure_columns(
+    grid: &[Vec<GridCell<'_>>],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    cols: &[Option<LengthPercentage>],
+    column_count: usize,
+    h_spacing: f32,
+) -> ColumnWidths {
+    let mut specified = column_specified_widths(grid, styles, cols, column_count);
+    let mut natural = single_column_widths(grid, column_count, |cell| {
+        natural_cell_width(cell, styles, fonts)
+    });
+    let spans = spanning_cells(grid);
+    let is_auto = |s: &SpecifiedWidth| *s == SpecifiedWidth::Auto;
+    if specified.iter().all(is_auto)
+        && spans
+            .iter()
+            .all(|gc| is_auto(&cell_specified_width(gc.cell, styles)))
+    {
+        for gc in spans {
+            let natural = &mut natural[gc.col_start..gc.col_end];
+            let width = natural_cell_width(gc.cell, styles, fonts) - gc.gaps(h_spacing);
+            if width > natural.iter().sum() {
+                natural.copy_from_slice(&fit_columns(natural, Vec::new, width));
+            }
+        }
+        return ColumnWidths {
+            specified,
+            natural,
+            min_content: None,
+        };
+    }
+
+    clear_word_width_cache();
+    let mut min_content = single_column_widths(grid, column_count, |cell| {
+        min_cell_width(cell, styles, fonts)
+    });
+    let lengths = column_length_widths(grid, styles, fonts, cols, column_count);
+    for i in 0..column_count {
+        if let (SpecifiedWidth::Length, Some(length)) = (specified[i], lengths[i]) {
+            natural[i] = length;
+        }
+        natural[i] = natural[i].max(min_content[i]);
+    }
+    for gc in spans {
+        let span = gc.col_start..gc.col_end;
+        let specified = &mut specified[span.clone()];
+        let natural = &mut natural[span.clone()];
+        let min_content = &mut min_content[span];
+        if let SpecifiedWidth::Percentage(p) = cell_specified_width(gc.cell, styles) {
+            spread_percentage(p, natural, specified);
+        }
+        let min_width = min_cell_width(gc.cell, styles, fonts);
+        // Only a length on the cell itself widens columns that have one (as in Chrome).
+        let length = cell_length_width(gc.cell, styles);
+        let width = match length {
+            Some(length) => length.max(min_width),
+            None => natural_cell_width(gc.cell, styles, fonts),
+        };
+        let gaps = gc.gaps(h_spacing);
+        let widened =
+            distribute_with_cell_widths(min_content, natural, specified, min_width - gaps, true);
+        raise(min_content, &widened);
+        raise(natural, min_content);
+        let widened = distribute_with_cell_widths(
+            min_content,
+            natural,
+            specified,
+            width - gaps,
+            length.is_some(),
+        );
+        raise(natural, &widened);
+    }
+    clear_word_width_cache();
+    limit_percentages(&mut specified);
+    ColumnWidths {
+        specified,
+        natural,
+        min_content: Some(min_content),
+    }
+}
+
+/// The cells that span several columns, those over fewer columns first.
+fn spanning_cells<'g, 'a>(grid: &'g [Vec<GridCell<'a>>]) -> Vec<&'g GridCell<'a>> {
+    let cells = grid.iter().flatten();
+    let mut spans: Vec<_> = cells.filter(|gc| gc.col_end - gc.col_start > 1).collect();
+    spans.sort_by_key(|gc| gc.col_end - gc.col_start);
+    spans
+}
+
+/// Raise each of `widths` to at least the one in `floor`.
+fn raise(widths: &mut [f32], floor: &[f32]) {
+    for (width, floor) in widths.iter_mut().zip(floor) {
+        *width = width.max(*floor);
+    }
+}
+
+/// Give what a spanning cell's percentage exceeds those of its columns to its other columns, in
+/// proportion to their natural widths.
+fn spread_percentage(p: f32, natural: &[f32], specified: &mut [SpecifiedWidth]) {
+    let is_percentage = |s: &SpecifiedWidth| matches!(s, SpecifiedWidth::Percentage(_));
+    let given: f32 = specified
+        .iter()
+        .map(|s| match s {
+            SpecifiedWidth::Percentage(p) => *p,
+            _ => 0.0,
+        })
+        .sum();
+    let others: Vec<usize> = (0..specified.len())
+        .filter(|&i| !is_percentage(&specified[i]))
+        .collect();
+    if p <= given || others.is_empty() {
+        return;
+    }
+    let total: f32 = others.iter().map(|&i| natural[i]).sum();
+    for &i in &others {
+        let share = if total > 0.0 {
+            natural[i] / total
+        } else {
+            1.0 / others.len() as f32
+        };
+        specified[i] = SpecifiedWidth::Percentage((p - given) * share);
+    }
+}
+
+/// Per column, the largest width a length on its `<col>` or the length `width` of its
+/// single-column cells asks for (a border-box width, never below that cell's min-content width),
+/// or `None` if there is none.
 fn column_length_widths(
     grid: &[Vec<GridCell<'_>>],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
+    cols: &[Option<LengthPercentage>],
     column_count: usize,
 ) -> Vec<Option<f32>> {
-    let mut widths = vec![None; column_count];
+    let mut widths: Vec<Option<f32>> = (0..column_count)
+        .map(|i| cols.get(i).copied().flatten().and_then(definite_px))
+        .collect();
     for gc in grid.iter().flatten() {
         if gc.col_end - gc.col_start != 1 {
             continue;
         }
         if let Some(width) = cell_length_width(gc.cell, styles) {
             let width = width.max(min_cell_width(gc.cell, styles, fonts));
-            let column: &mut Option<f32> = &mut widths[gc.col_start];
+            let column = &mut widths[gc.col_start];
             *column = Some(column.map_or(width, |w| w.max(width)));
         }
     }
     widths
 }
 
-/// How a column's width is specified by the `width` of its single-column cells.
+/// How a column's width is specified by the `width` of its `<col>` and its single-column cells.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum SpecifiedWidth {
     Auto,
-    /// A length on at least one cell.
+    /// A length on at least one of them.
     Length,
-    /// A percentage of the table on at least one cell (the largest wins, and a percentage
+    /// A percentage of the table on at least one of them (the largest wins, and a percentage
     /// wins over a length), as a ratio.
     Percentage(f32),
+}
+
+impl From<LengthPercentage> for SpecifiedWidth {
+    /// A `calc()` with a percentage in it counts as `auto` (CSS Tables 3 section 3.8.1).
+    fn from(lp: LengthPercentage) -> Self {
+        match lp {
+            LengthPercentage::Percentage(p) if p > 0.0 => Self::Percentage(p),
+            lp if definite_px(lp).is_some() => Self::Length,
+            _ => Self::Auto,
+        }
+    }
 }
 
 fn column_specified_widths(
     grid: &[Vec<GridCell<'_>>],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    cols: &[Option<LengthPercentage>],
     column_count: usize,
 ) -> Vec<SpecifiedWidth> {
-    let mut specified = vec![SpecifiedWidth::Auto; column_count];
+    let mut specified: Vec<SpecifiedWidth> = (0..column_count)
+        .map(|i| cols.get(i).copied().flatten())
+        .map(|lp| lp.map_or(SpecifiedWidth::Auto, SpecifiedWidth::from))
+        .collect();
     for gc in grid.iter().flatten() {
         if gc.col_end - gc.col_start != 1 {
             continue;
         }
-        let style = box_style(&gc.cell.content, styles);
-        let cell = match style.width {
-            LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Percentage(p))
-                if p > 0.0 =>
-            {
-                SpecifiedWidth::Percentage(p)
-            }
-            LengthPercentageOrAuto::LengthPercentage(lp) if definite_px(lp).is_some() => {
-                SpecifiedWidth::Length
-            }
-            _ => continue,
-        };
         let column = &mut specified[gc.col_start];
-        *column = match (*column, cell) {
+        *column = match (*column, cell_specified_width(gc.cell, styles)) {
             (SpecifiedWidth::Percentage(a), SpecifiedWidth::Percentage(b)) => {
                 SpecifiedWidth::Percentage(a.max(b))
             }
-            (SpecifiedWidth::Percentage(a), _) => SpecifiedWidth::Percentage(a),
+            (column, SpecifiedWidth::Auto) | (column @ SpecifiedWidth::Percentage(_), _) => column,
             (_, cell) => cell,
         };
     }
-    // The percentages may not add up to more than the whole table: the columns after the
-    // first that crosses 100% get what is left (CSS Tables 3 section 3.9.2).
+    specified
+}
+
+/// The percentages may not add up to more than the whole table: the columns after the first that
+/// crosses 100% get what is left (CSS Tables 3 section 3.9.2).
+fn limit_percentages(specified: &mut [SpecifiedWidth]) {
     let mut left = 1.0f32;
-    for column in &mut specified {
+    for column in specified {
         if let SpecifiedWidth::Percentage(p) = column {
             *p = p.min(left);
             left -= *p;
         }
     }
-    specified
+}
+
+fn cell_specified_width(
+    cell: &TableCell,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> SpecifiedWidth {
+    match box_style(&cell.content, styles).width {
+        LengthPercentageOrAuto::LengthPercentage(lp) => SpecifiedWidth::from(lp),
+        LengthPercentageOrAuto::Auto => SpecifiedWidth::Auto,
+    }
 }
 
 /// The border-box width a cell's length `width` asks for: `None` for `auto`, a percentage or a
@@ -843,12 +1016,13 @@ fn cell_length_width(cell: &TableCell, styles: &HashMap<NodeId, Rc<ComputedStyle
 /// min-content and the table overflows (as in [`fit_columns`]). Above the last, the extra goes
 /// to the columns with no `width` in proportion to their natural widths, or failing those to
 /// the length columns, or failing those to the percentage columns in proportion to their
-/// percentages.
+/// percentages. The length columns get none of it without `grow_lengths`.
 fn distribute_with_cell_widths(
     min_content: &[f32],
     natural: &[f32],
     specified: &[SpecifiedWidth],
     target: f32,
+    grow_lengths: bool,
 ) -> Vec<f32> {
     let percent_width = |i: usize| match specified[i] {
         SpecifiedWidth::Percentage(p) => Some((p * target).max(min_content[i])),
@@ -891,30 +1065,28 @@ fn distribute_with_cell_widths(
     }
 
     let extra = target - sum(&natural_guess);
-    let auto: Vec<usize> = (0..natural.len())
-        .filter(|&i| specified[i] == SpecifiedWidth::Auto)
-        .collect();
-    let length: Vec<usize> = (0..natural.len())
-        .filter(|&i| specified[i] == SpecifiedWidth::Length)
-        .collect();
-    let (receivers, weight): (Vec<usize>, Box<dyn Fn(usize) -> f32>) = if !auto.is_empty() {
-        (auto, Box::new(|i| natural_guess[i]))
-    } else if !length.is_empty() {
-        (length, Box::new(|i| natural_guess[i]))
-    } else {
-        (
-            (0..natural.len()).collect(),
-            Box::new(|i| match specified[i] {
-                SpecifiedWidth::Percentage(p) => p,
-                _ => 0.0,
-            }),
-        )
+    // What each column gets of it, relative to the others.
+    let weights = |of: fn(SpecifiedWidth) -> bool| -> Vec<(usize, f32)> {
+        let columns = (0..natural.len()).filter(|&i| of(specified[i]));
+        columns
+            .map(|i| match specified[i] {
+                SpecifiedWidth::Percentage(p) => (i, p),
+                _ => (i, natural_guess[i]),
+            })
+            .collect()
     };
-    let total: f32 = receivers.iter().map(|&i| weight(i)).sum();
+    let mut receivers = weights(|s| s == SpecifiedWidth::Auto);
+    if receivers.is_empty() && grow_lengths {
+        receivers = weights(|s| s == SpecifiedWidth::Length);
+    }
+    if receivers.is_empty() {
+        receivers = weights(|s| matches!(s, SpecifiedWidth::Percentage(_)));
+    }
+    let total: f32 = receivers.iter().map(|(_, weight)| weight).sum();
     let mut widths = natural_guess.clone();
-    for &i in &receivers {
+    for &(i, weight) in &receivers {
         widths[i] += if total > 0.0 {
-            extra * weight(i) / total
+            extra * weight / total
         } else {
             extra / receivers.len() as f32
         };
@@ -922,39 +1094,16 @@ fn distribute_with_cell_widths(
     widths
 }
 
-/// Per-column maximum of `cell_width` over the cells, colspan handled as for column widths
-/// throughout: colspan=1 cells first, then a spanning cell's shortfall is spread evenly over
-/// the columns it covers.
-fn column_widths_by(
+/// Per-column maximum of `cell_width` over the cells in just one column.
+fn single_column_widths(
     grid: &[Vec<GridCell<'_>>],
     column_count: usize,
     cell_width: impl Fn(&TableCell) -> f32,
 ) -> Vec<f32> {
     let mut widths = vec![0.0f32; column_count];
-
-    // Pass 1: find each column's maximum width using only the colspan=1 cells.
-    for row_cells in grid {
-        for gc in row_cells {
-            if gc.col_end - gc.col_start == 1 {
-                widths[gc.col_start] = widths[gc.col_start].max(cell_width(gc.cell));
-            }
-        }
-    }
-
-    // Pass 2: for cells spanning several columns via colspan, if the sum of the spanned
-    // columns' widths falls short of the cell's own width, distribute the shortfall evenly over them.
-    for row_cells in grid {
-        for gc in row_cells {
-            if gc.col_end - gc.col_start > 1 {
-                let span_sum: f32 = widths[gc.col_start..gc.col_end].iter().sum();
-                let cell = cell_width(gc.cell);
-                if cell > span_sum {
-                    let share = (cell - span_sum) / (gc.col_end - gc.col_start) as f32;
-                    for w in &mut widths[gc.col_start..gc.col_end] {
-                        *w += share;
-                    }
-                }
-            }
+    for gc in grid.iter().flatten() {
+        if gc.col_end - gc.col_start == 1 {
+            widths[gc.col_start] = widths[gc.col_start].max(cell_width(gc.cell));
         }
     }
     widths
@@ -996,80 +1145,21 @@ fn fit_columns(natural: &[f32], min_content: impl FnOnce() -> Vec<f32>, target: 
 /// * `width` given -> the value clamped by `min-width`/`max-width`
 /// * `width: auto` with only `min-width` given -> `min-width` becomes the column's width
 /// * neither (including a `max-width`-only setting) -> `None` (left to the even share of the remaining width)
-fn fixed_cell_width(cell_style: &ComputedStyle, containing_width: f32) -> Option<f32> {
-    match cell_style.width {
-        LengthPercentageOrAuto::LengthPercentage(lp) => Some(clamp_used_width(
-            cell_style,
-            containing_width,
-            0.0,
-            0.0,
-            resolve_lp(lp, containing_width),
-        )),
-        // The initial value of `min-width` is `0`. A 0 counts as "unspecified".
-        LengthPercentageOrAuto::Auto => {
-            let min = resolve_lp(cell_style.min_width, containing_width);
-            (min > 0.0).then_some(min)
+fn fixed_cell_width(
+    cell_style: &ComputedStyle,
+    containing_width: f32,
+) -> Option<(SpecifiedWidth, f32)> {
+    if let LengthPercentageOrAuto::LengthPercentage(lp) = cell_style.width {
+        let specified = SpecifiedWidth::from(lp);
+        if specified != SpecifiedWidth::Auto {
+            let width = resolve_lp(lp, containing_width);
+            let width = clamp_used_width(cell_style, containing_width, 0.0, 0.0, width);
+            return Some((specified, width));
         }
     }
-}
-
-/// Fix the columns that have a `<col>` hint and distribute the rest over the unhinted
-/// columns in proportion to their natural widths. When the hints add up to more than
-/// `containing_width`, only the hinted columns are scaled down proportionally to fit.
-fn distribute_with_column_hints(
-    natural: &[f32],
-    min_content: impl FnOnce() -> Vec<f32>,
-    column_hints: &[Option<f32>],
-    column_count: usize,
-    containing_width: f32,
-) -> Vec<f32> {
-    let hint_of = |i: usize| column_hints.get(i).copied().flatten();
-    let hint_sum: f32 = (0..column_count).filter_map(hint_of).sum();
-
-    if hint_sum > containing_width && hint_sum > 0.0 {
-        let scale = containing_width / hint_sum;
-        return (0..column_count)
-            .map(|i| hint_of(i).map(|w| w * scale).unwrap_or(0.0))
-            .collect();
-    }
-
-    let auto_natural_sum: f32 = (0..column_count)
-        .filter(|&i| hint_of(i).is_none())
-        .map(|i| natural[i])
-        .sum();
-    let remaining = (containing_width - hint_sum).max(0.0);
-
-    // When the unhinted columns have to shrink, they do so down to their min-content widths
-    // and no further (the same rule as [`fit_columns`]).
-    let auto_cols: Vec<usize> = (0..column_count)
-        .filter(|&i| hint_of(i).is_none())
-        .collect();
-    let shrunk = (auto_natural_sum > remaining).then(|| {
-        let n: Vec<f32> = auto_cols.iter().map(|&i| natural[i]).collect();
-        fit_columns(
-            &n,
-            || {
-                let all = min_content();
-                auto_cols.iter().map(|&i| all[i]).collect()
-            },
-            remaining,
-        )
-    });
-
-    (0..column_count)
-        .map(|i| match hint_of(i) {
-            Some(w) => w,
-            None if shrunk.is_some() => {
-                let pos = auto_cols.iter().position(|&c| c == i).unwrap_or(0);
-                shrunk.as_ref().map_or(0.0, |v| v[pos])
-            }
-            None if auto_natural_sum > 0.0 => remaining * natural[i] / auto_natural_sum,
-            None => {
-                let auto_count = (0..column_count).filter(|&i| hint_of(i).is_none()).count();
-                remaining / auto_count as f32
-            }
-        })
-        .collect()
+    // The initial value of `min-width` is `0`. A 0 counts as "unspecified".
+    let min = resolve_lp(cell_style.min_width, containing_width);
+    (min > 0.0).then_some((SpecifiedWidth::Length, min))
 }
 
 /// One cell's "natural width" (its content laid out without wrapping, plus padding and border).
@@ -1228,6 +1318,21 @@ pub(super) fn measure_natural_content_width(
     width
 }
 
+/// The max-content width of a box for its own shrink-to-fit width, where a table counts with the
+/// percentages on its columns (see [`Basis::MaxWithPercentages`]).
+pub(super) fn measure_preferred_width(
+    b: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+) -> f32 {
+    if let Some(memo) = b.measured.preferred_width() {
+        return memo;
+    }
+    let width = compute_content_width(b, styles, fonts, Basis::MaxWithPercentages);
+    b.measured.set_preferred_width(width);
+    width
+}
+
 /// The min-content width of a box: the narrowest it can get without its content overflowing,
 /// found by breaking every line at each opportunity (so the widest unbreakable run decides).
 /// It is measured with the same breakdown as [`measure_natural_content_width`], with each
@@ -1252,6 +1357,10 @@ pub(super) fn measure_min_content_width(
 enum Basis {
     /// Max-content: no line breaks except forced ones.
     Max,
+    /// [`Basis::Max`], but a table is as wide as the percentages on its columns ask for. As in
+    /// browsers, they count for the table itself and the blocks around it, but not for what a
+    /// table cell, a flex container or a grid holds: those would get as wide as the page.
+    MaxWithPercentages,
     /// Min-content: a line break at every soft break opportunity.
     Min,
 }
@@ -1264,6 +1373,7 @@ fn measure_content_width(
 ) -> f32 {
     match basis {
         Basis::Max => measure_natural_content_width(b, styles, fonts),
+        Basis::MaxWithPercentages => measure_preferred_width(b, styles, fonts),
         Basis::Min => measure_min_content_width(b, styles, fonts),
     }
 }
@@ -1274,7 +1384,15 @@ fn compute_content_width(
     fonts: &FontCollection,
     basis: Basis,
 ) -> f32 {
+    // The basis for what a cell, a flex container or a grid holds.
+    let inner_basis = match basis {
+        Basis::MaxWithPercentages => Basis::Max,
+        basis => basis,
+    };
     match &b.content {
+        BoxContent::Inline(_) if basis == Basis::MaxWithPercentages => {
+            measure_natural_content_width(b, styles, fonts)
+        }
         BoxContent::Inline(spans) => {
             if basis == Basis::Min {
                 if let Some(width) = plain_text_min_content_width(spans, styles, fonts, || {
@@ -1316,7 +1434,7 @@ fn compute_content_width(
             let items: Vec<f32> = flex
                 .items
                 .iter()
-                .map(|item| outer_content_width(item, styles, fonts, basis))
+                .map(|item| outer_content_width(item, styles, fonts, inner_basis))
                 .collect();
             match style.flex_direction {
                 FlexDirection::Row | FlexDirection::RowReverse => {
@@ -1340,7 +1458,7 @@ fn compute_content_width(
                 .chunks(columns)
                 .map(|row| {
                     row.iter()
-                        .map(|item| outer_content_width(item, styles, fonts, basis))
+                        .map(|item| outer_content_width(item, styles, fonts, inner_basis))
                         .sum::<f32>()
                         + gaps
                 })
@@ -1353,29 +1471,16 @@ fn compute_content_width(
     }
 }
 
-/// Whether a `width: auto` table still fills its containing block instead of shrinking to its
-/// content (see `resolve_box_geometry` in `block.rs`). That is the case when a `<col>` has a
-/// percentage width: it is a share of the table's own width, which is not known while the
-/// width is being found from the content, so the table keeps the width it had before the
-/// shrink-to-fit was added.
-pub(super) fn fills_containing_block(table: &TableBox) -> bool {
-    table
-        .column_widths
-        .iter()
-        .flatten()
-        .any(|lp| definite_px(*lp).is_none())
-}
-
 /// A table's intrinsic content width (CSS2.1 17.5.2.2): the columns' widths plus the
 /// `border-spacing` around and between them, but at least the caption's minimum width (CAPMIN).
 ///
-/// The columns are measured as `layout_table` sizes them, one width per column (the widest
-/// cell in it, colspan handled as in `column_widths_by`), not per row: the widest row alone
-/// would be too narrow whenever the wide cells sit in different columns on different rows. At
-/// max-content a `<col>` width in px fixes its column, as it does in the layout, and so does a
-/// length `width` on a cell, as in [`compute_column_widths`]. At min-content they do not: the
-/// layout scales such columns down when they do not fit, so the width is no floor. (A percentage `<col>` width cannot be resolved here; see
-/// [`fills_containing_block`].)
+/// The columns are measured as `layout_table` sizes them (see [`measure_columns`]), one width per
+/// column, not per row: the widest row alone would be too narrow whenever the wide cells sit in
+/// different columns on different rows. A length on a `<col>` or a cell counts at max-content
+/// only: the layout makes such columns narrower when they do not fit.
+///
+/// At max-content a percentage widens the table until that share of it holds the column, and the
+/// share the percentages leave holds the other columns (CSS Tables 3 section 3.8.1).
 fn table_content_width(
     b: &LayoutBox,
     table: &TableBox,
@@ -1394,40 +1499,56 @@ fn table_content_width(
         } else {
             style.border_spacing_horizontal.0
         };
-        let mut widths = column_widths_by(&grid, column_count, |cell| {
-            cell_content_width(cell, styles, fonts, basis)
-        });
-        if basis == Basis::Max {
-            let specified = column_specified_widths(&grid, styles, column_count);
-            if specified.contains(&SpecifiedWidth::Length) {
-                let lengths = column_length_widths(&grid, styles, fonts, column_count);
-                let min_content = column_widths_by(&grid, column_count, |cell| {
-                    min_cell_width(cell, styles, fonts)
-                });
-                for i in 0..column_count {
-                    if let (SpecifiedWidth::Length, Some(length)) = (specified[i], lengths[i]) {
-                        widths[i] = length.max(min_content[i]);
-                    }
-                }
+        let columns = measure_columns(
+            &grid,
+            styles,
+            fonts,
+            &table.column_widths,
+            column_count,
+            h_spacing,
+        );
+        let natural_width = columns.natural.iter().sum::<f32>();
+        let columns_width = match basis {
+            Basis::Min => columns
+                .min_content(&grid, styles, fonts, h_spacing)
+                .iter()
+                .sum(),
+            Basis::Max => natural_width,
+            Basis::MaxWithPercentages => {
+                natural_width.max(width_for_percentages(&columns.natural, &columns.specified))
             }
-        }
-        let sum: f32 = widths
-            .iter()
-            .enumerate()
-            .map(|(i, content)| {
-                let hint = table.column_widths.get(i).copied().flatten();
-                match basis {
-                    Basis::Max => hint.and_then(definite_px).unwrap_or(*content),
-                    Basis::Min => *content,
-                }
-            })
-            .sum();
-        sum + h_spacing * (column_count + 1) as f32
+        };
+        columns_width + h_spacing * (column_count + 1) as f32
     };
     let caption = table.caption.as_deref().map_or(0.0, |caption| {
         outer_content_width(caption, styles, fonts, Basis::Min)
     });
     columns.max(caption)
+}
+
+/// The width at which the percentages among `specified` leave every column its width in
+/// `widths` (CSS Tables 3 section 3.8.1): each percentage column needs `width / percentage`, and
+/// the others together need their sum over what the percentages leave. When they leave nothing,
+/// no width is enough, and the table gets all it can.
+fn width_for_percentages(widths: &[f32], specified: &[SpecifiedWidth]) -> f32 {
+    let (mut needed, mut others, mut left) = (0.0f32, 0.0f32, 1.0f32);
+    for (width, specified) in widths.iter().zip(specified) {
+        match specified {
+            SpecifiedWidth::Percentage(p) if *p > 0.0 => {
+                needed = needed.max(width / p);
+                left -= p;
+            }
+            SpecifiedWidth::Percentage(_) => {}
+            _ => others += width,
+        }
+    }
+    if others <= 0.0 {
+        needed
+    } else if left > 0.0001 {
+        needed.max(others / left)
+    } else {
+        UNCONSTRAINED_WIDTH
+    }
 }
 
 /// A block-level replaced element's (`<img>`) content-box contribution to an intrinsic size.
@@ -1712,31 +1833,6 @@ mod tests {
         );
     }
 
-    /// A percentage `<col>` width is a share of the table's width, which cannot be found
-    /// from the content, so such a table keeps filling the containing block.
-    #[test]
-    fn auto_width_table_with_a_percentage_col_fills_the_containing_block() {
-        let table = layout_table_html(
-            r#"<table><colgroup><col style="width: 20%"><col></colgroup>
-               <tr><td>a</td><td>b</td></tr></table>"#,
-            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
-            500.0,
-        );
-        assert!((table.layout.border_box().width - 500.0).abs() < 0.5);
-    }
-
-    /// `table-layout: fixed` needs a `width` (CSS2.1 17.5.2.1); without one it keeps filling
-    /// the containing block.
-    #[test]
-    fn auto_width_fixed_layout_table_still_fills_the_containing_block() {
-        let table = layout_table_html(
-            "<table><tr><td>a</td><td>b</td></tr></table>",
-            "body { margin: 0; } table { table-layout: fixed; border-spacing: 0; } td { padding: 0; }",
-            500.0,
-        );
-        assert!((table.layout.border_box().width - 500.0).abs() < 0.5);
-    }
-
     #[test]
     fn auto_width_table_with_auto_side_margins_is_centered() {
         let table = layout_table_html(
@@ -2001,7 +2097,7 @@ mod tests {
         // with the content length ignored entirely (short content such as row 2's "x" must
         // not change the column widths).
         let table = layout_table_html(
-            r#"<table style="table-layout: fixed;">
+            r#"<table style="table-layout: fixed; width: 100%;">
                 <tr><td style="width: 200px;">a</td><td style="width: 500px;">a much much much longer piece of text</td></tr>
                 <tr><td>x</td><td>x</td></tr>
             </table>"#,
@@ -2016,7 +2112,7 @@ mod tests {
     #[test]
     fn table_layout_fixed_distributes_remaining_width_to_auto_columns() {
         let table = layout_table_html(
-            r#"<table style="table-layout: fixed;">
+            r#"<table style="table-layout: fixed; width: 100%;">
                 <tr><td style="width: 100px;">a</td><td>b</td><td>c</td></tr>
             </table>"#,
             "body { margin: 0; }",
@@ -2032,15 +2128,19 @@ mod tests {
     #[test]
     fn table_layout_fixed_splits_a_colspan_width_evenly_across_spanned_columns() {
         let table = layout_table_html(
-            r#"<table style="table-layout: fixed;">
-                <tr><td colspan="2" style="width: 400px;">a</td></tr>
+            r#"<table style="table-layout: fixed; width: 100%;">
+                <tr><td colspan="2" style="width: 400px;">a</td><td>b</td></tr>
+                <tr><td>a</td><td>a longer text</td><td>b</td></tr>
             </table>"#,
-            "",
+            "body { margin: 0; }",
             700.0,
         );
         let widths = cell_widths(&table, 0);
-        // 400px split evenly over 2 columns = 200px each; the colspan cell itself is 400px wide.
         assert!((widths[0] - 400.0).abs() < 0.5, "widths: {widths:?}");
+        // 400px split evenly over 2 columns = 200px each.
+        let widths = cell_widths(&table, 1);
+        assert!((widths[0] - 200.0).abs() < 0.5, "widths: {widths:?}");
+        assert!((widths[1] - 200.0).abs() < 0.5, "widths: {widths:?}");
     }
 
     #[test]
@@ -2471,7 +2571,7 @@ mod tests {
                  <colgroup><col style="width: 20%;"><col></colgroup>
                  <tr><td>a</td><td>b</td></tr>
                </table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
@@ -2531,19 +2631,23 @@ mod tests {
     }
 
     #[test]
-    fn col_hints_wider_than_the_table_are_scaled_down_to_fit() {
-        // When the settings add up to more than the available width, only the specified columns are scaled down.
+    fn cols_wider_than_the_table_shrink_towards_min_content() {
+        // Both columns go the same part of the way from their min-content width to their `width`.
         let table = layout_table_html(
             r#"<table>
                  <colgroup><col style="width: 600px;"><col style="width: 200px;"></colgroup>
                  <tr><td>a</td><td>b</td></tr>
                </table>"#,
-            "body { margin: 0; } table { border-spacing: 0; }",
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
             400.0,
         );
         let widths = cell_widths(&table, 0);
-        assert!((widths[0] - 300.0).abs() < 0.5, "got {widths:?}");
-        assert!((widths[1] - 100.0).abs() < 0.5, "got {widths:?}");
+        let min = [text_width("a"), text_width("b")];
+        let part = (400.0 - min[0] - min[1]) / (800.0 - min[0] - min[1]);
+        for (i, width) in [600.0, 200.0].into_iter().enumerate() {
+            let expected = min[i] + (width - min[i]) * part;
+            assert!((widths[i] - expected).abs() < 0.5, "got {widths:?}");
+        }
     }
 
     #[test]
@@ -2553,7 +2657,7 @@ mod tests {
                  <colgroup><col style="width: 300px;"><col></colgroup>
                  <tr><td style="width: 100px;">a</td><td>b</td></tr>
                </table>"#,
-            "body { margin: 0; } table { table-layout: fixed; border-spacing: 0; }",
+            "body { margin: 0; } table { table-layout: fixed; width: 100%; border-spacing: 0; }",
             500.0,
         );
         let widths = cell_widths(&table, 0);
