@@ -24,7 +24,7 @@
 | `overflow` | ⚠️ | `visible`以外(`hidden`/`scroll`/`auto`)は区別せず一律クリップ。クリップ領域はpadding boxで、`border-radius`があればborderの太さだけ半径を小さくした角丸(padding edge)に沿う。スクロールバーの概念は無い。`overflow-x`/`overflow-y`は非対応 |
 | `opacity` | ⚠️ | `<number>`/`<percentage>`を0〜1にクランプ。PDFの透明グループ+ExtGStateで実装。要素単位の合成で、`mix-blend-mode`等のブレンドは非対応 |
 | `z-index` | ⚠️ | `auto`/`<integer>`。`position: relative`の要素にのみ効く(仕様では他のpositioned要素にも効く)。同じ親を持つ兄弟間の描画順のみを制御し、スタッキングコンテキストの分離は非対応。絶対配置要素は常に通常フローの上に描かれる |
-| `box-sizing` | ⚠️ | `content-box`/`border-box`。標準外の`padding-box`は非対応 |
+| `box-sizing` | ⚠️ | `content-box`/`border-box`。標準外の`padding-box`は非対応。`<table>`の初期スタイルはブラウザと同じく`border-box` |
 
 ## ボックスモデル
 

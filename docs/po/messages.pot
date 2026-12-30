@@ -4254,7 +4254,7 @@ msgid "`box-sizing`"
 msgstr ""
 
 #: src/supports/properties.md:27
-msgid "`content-box`/`border-box`。標準外の`padding-box`は非対応"
+msgid "`content-box`/`border-box`。標準外の`padding-box`は非対応。`<table>`の初期スタイルはブラウザと同じく`border-box`"
 msgstr ""
 
 #: src/supports/properties.md:29

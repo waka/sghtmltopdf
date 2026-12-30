@@ -5489,10 +5489,12 @@ msgid "`box-sizing`"
 msgstr "`box-sizing`"
 
 #: src/supports/properties.md:27
-msgid "`content-box`/`border-box`。標準外の`padding-box`は非対応"
+msgid ""
+"`content-box`/`border-box`。標準外の`padding-box`は非対応。`<table>`の初期ス"
+"タイルはブラウザと同じく`border-box`"
 msgstr ""
 "`content-box` and `border-box`. The non-standard `padding-box` is not "
-"supported"
+"supported. As in browsers, the default style of `<table>` is `border-box`"
 
 #: src/supports/properties.md:29
 msgid "ボックスモデル"
