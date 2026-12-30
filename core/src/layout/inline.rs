@@ -209,6 +209,9 @@ enum InlineItem<'a> {
 /// around floats). With `None` (no floats, or an unrelated call such as pre-measuring table
 /// column widths) the fixed `available_width`/`origin_x` are used, as before.
 ///
+/// `strut_style` is the computed style behind the [`Strut`] of every line (`None` in a
+/// document that has none, or a measuring pass that reads only the widths).
+///
 /// `container_style` is the computed style of the block container establishing this IFC
 /// (`None` for an anonymous box or a measuring pass). `text-align` is a property that
 /// applies to the block container, so it is read from here rather than from the values on
@@ -223,6 +226,7 @@ pub(crate) fn layout_inline_content(
     origin_y: f32,
     float_ctx: Option<&FloatContext>,
     container_style: Option<&ComputedStyle>,
+    strut_style: Option<&ComputedStyle>,
     pos: &mut PosCtx,
 ) -> Vec<LineBox> {
     let mut lines = layout_inline_content_in_flow(
@@ -234,6 +238,7 @@ pub(crate) fn layout_inline_content(
         origin_y,
         float_ctx,
         container_style,
+        strut_style,
         pos,
     );
     apply_relative_span_offsets(&mut lines, spans, available_width);
@@ -285,6 +290,7 @@ fn layout_inline_content_in_flow(
     origin_y: f32,
     float_ctx: Option<&FloatContext>,
     container_style: Option<&ComputedStyle>,
+    strut_style: Option<&ComputedStyle>,
     pos: &mut PosCtx,
 ) -> Vec<LineBox> {
     if fonts.is_empty() || spans.is_empty() {
@@ -292,6 +298,8 @@ fn layout_inline_content_in_flow(
     }
 
     let (chars, span_styles, span_links) = flatten_spans(spans, styles);
+    let strut = strut_style.and_then(|style| Strut::new(style, fonts));
+    let strut_height = strut.map_or(0.0, |strut| strut.line_height);
     // `text-align`/`text-indent`/`white-space` are represented by the computed values of the
     // first span in the IFC (a design that works around the missing box_style on an anonymous
     // box). `display: inline-block` spans are excluded, though: such a box has its own IFC
@@ -340,6 +348,7 @@ fn layout_inline_content_in_flow(
             origin_x,
             origin_y,
             float_ctx,
+            strut,
         );
     }
 
@@ -391,7 +400,7 @@ fn layout_inline_content_in_flow(
                 // For an empty line, query the band first (the same procedure as an ordinary word).
                 if current_runs.is_empty() && current_atomics.is_empty() {
                     (line_left, line_available_width) =
-                        line_band(float_ctx, cursor_y, 0.0, origin_x, available_width);
+                        line_band(float_ctx, cursor_y, strut_height, origin_x, available_width);
                     if lines.is_empty() {
                         line_left += text_indent;
                         line_available_width -= text_indent;
@@ -403,6 +412,14 @@ fn layout_inline_content_in_flow(
                 let margin_box_height = laid.layout.margin_box_height();
                 let baseline_from_bottom = match style.display {
                     Display::InlineFlex => first_baseline_from_bottom(&laid).unwrap_or(0.0),
+                    Display::InlineBlock if span.is_text_control => {
+                        first_available_font(&style, fonts).map_or(0.0, |font| {
+                            let line_height = resolve_line_height(&style, Some(font));
+                            let y = laid.layout.content.y
+                                + font.baseline_offset(style.font_size.0, line_height);
+                            margin_box_bottom(&laid) - y
+                        })
+                    }
                     Display::InlineBlock if !style.overflow.clips() => {
                         last_baseline_y(&laid, &style, styles, fonts)
                             .map_or(0.0, |y| margin_box_bottom(&laid) - y)
@@ -428,7 +445,7 @@ fn layout_inline_content_in_flow(
                     && white_space != WhiteSpace::Nowrap
                     && current_width + gap_width + margin_box_width > line_available_width
                 {
-                    let line_height = line_height_for(&current_runs);
+                    let line_height = line_height_for(&current_runs, strut);
                     lines.push(finish_line(
                         std::mem::take(&mut current_runs),
                         std::mem::take(&mut current_atomics),
@@ -436,6 +453,7 @@ fn layout_inline_content_in_flow(
                         line_left,
                         cursor_y,
                         line_height,
+                        strut,
                         fonts,
                     ));
                     apply_text_align(
@@ -482,7 +500,8 @@ fn layout_inline_content_in_flow(
                 let break_height = span_styles
                     .get(style_index)
                     .map(|style| empty_line_height(style, fonts))
-                    .unwrap_or(0.0);
+                    .unwrap_or(0.0)
+                    .max(strut_height);
                 if current_runs.is_empty() && current_atomics.is_empty() {
                     // A forced break with nothing on the line (consecutive `<br>`s, or a
                     // `<br>` at the start of a paragraph) becomes an empty line with only a height.
@@ -495,11 +514,12 @@ fn layout_inline_content_in_flow(
                         line_left,
                         cursor_y,
                         break_height,
+                        strut,
                         fonts,
                     ));
                     cursor_y += break_height;
                 } else {
-                    let line_height = line_height_for(&current_runs);
+                    let line_height = line_height_for(&current_runs, strut);
                     lines.push(finish_line(
                         std::mem::take(&mut current_runs),
                         std::mem::take(&mut current_atomics),
@@ -507,6 +527,7 @@ fn layout_inline_content_in_flow(
                         line_left,
                         cursor_y,
                         line_height,
+                        strut,
                         fonts,
                     ));
                     // A line ending in a forced break is treated like the last line and is not
@@ -561,7 +582,7 @@ fn layout_inline_content_in_flow(
                 // of this chunk's first run (the same computation as `line_height_for`)
                 // (a known simplification: with wildly mixed font sizes on one line the band
                 // decision can be slightly inaccurate, but that is rare in business documents).
-                let hint = line_height_hint_for_chunk(&chunk);
+                let hint = line_height_hint_for_chunk(&chunk).max(strut_height);
                 (line_left, line_available_width) =
                     line_band(float_ctx, cursor_y, hint, origin_x, available_width);
                 // `text-indent` applies only to the first physical line (CSS2.1 section 16.1).
@@ -618,7 +639,7 @@ fn layout_inline_content_in_flow(
                 if chunk.first().is_some_and(|run| run.hyphen_before) {
                     push_hyphen(&mut current_runs, &mut current_width, &span_styles, fonts);
                 }
-                let line_height = line_height_for(&current_runs);
+                let line_height = line_height_for(&current_runs, strut);
                 lines.push(finish_line(
                     std::mem::take(&mut current_runs),
                     std::mem::take(&mut current_atomics),
@@ -626,6 +647,7 @@ fn layout_inline_content_in_flow(
                     line_left,
                     cursor_y,
                     line_height,
+                    strut,
                     fonts,
                 ));
                 // Apply text-align to the line settled by the wrap. It is not the last line,
@@ -641,7 +663,7 @@ fn layout_inline_content_in_flow(
                 cursor_y += lines.last().expect("just pushed").rect.height;
                 current_width = 0.0;
 
-                let hint = line_height_hint_for_chunk(&chunk);
+                let hint = line_height_hint_for_chunk(&chunk).max(strut_height);
                 (line_left, line_available_width) =
                     line_band(float_ctx, cursor_y, hint, origin_x, available_width);
 
@@ -672,7 +694,7 @@ fn layout_inline_content_in_flow(
     // settled as a line (looking only at `current_runs` would throw away a whole line such as `<p><input></p>`).
 
     if !current_runs.is_empty() || !current_atomics.is_empty() {
-        let line_height = line_height_for(&current_runs);
+        let line_height = line_height_for(&current_runs, strut);
         lines.push(finish_line(
             current_runs,
             current_atomics,
@@ -680,6 +702,7 @@ fn layout_inline_content_in_flow(
             line_left,
             cursor_y,
             line_height,
+            strut,
             fonts,
         ));
         // The last line does not stretch under `justify` (per the CSS spec).
@@ -700,6 +723,7 @@ fn layout_inline_content_in_flow(
             origin_x,
             cursor_y,
             0.0,
+            strut,
             fonts,
         ));
     }
@@ -1560,6 +1584,31 @@ fn first_available_font<'a>(style: &ComputedStyle, fonts: &'a FontCollection) ->
         .and_then(|index| fonts.get(index))
 }
 
+/// The zero-width inline box that every line box starts with (CSS2.1 10.8.1), in the font and
+/// `line-height` of the block container. It keeps a line that holds only an image or smaller
+/// text as tall as a line of the block's own text.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Strut {
+    line_height: f32,
+    ascent: f32,
+    descent: f32,
+    x_height: f32,
+}
+
+impl Strut {
+    fn new(style: &ComputedStyle, fonts: &FontCollection) -> Option<Self> {
+        let font = first_available_font(style, fonts)?;
+        let font_size = style.font_size.0;
+        let units_per_em = font.units_per_em() as f32;
+        Some(Self {
+            line_height: resolve_line_height(style, Some(font)),
+            ascent: font.ascender() as f32 / units_per_em * font_size,
+            descent: -(font.descender() as f32) / units_per_em * font_size,
+            x_height: font.x_height(font_size),
+        })
+    }
+}
+
 /// The height (the used value of `line-height`) of a line with no text.
 fn empty_line_height(style: &ComputedStyle, fonts: &FontCollection) -> f32 {
     resolve_line_height(style, first_available_font(style, fonts))
@@ -1582,12 +1631,14 @@ fn layout_pre_content(
     origin_x: f32,
     origin_y: f32,
     float_ctx: Option<&FloatContext>,
+    strut: Option<Strut>,
 ) -> Vec<LineBox> {
     let text_indent = span_styles
         .first()
         .map(|s| resolve_length_percentage(s.text_indent, available_width))
         .unwrap_or(0.0);
 
+    let strut_height = strut.map_or(0.0, |strut| strut.line_height);
     let mut lines = Vec::new();
     let mut cursor_y = origin_y;
 
@@ -1605,7 +1656,8 @@ fn layout_pre_content(
             .and_then(|sc| span_styles.get(sc.style_index))
             .or_else(|| span_styles.first())
             .map(|style| empty_line_height(style, fonts))
-            .unwrap_or(0.0);
+            .unwrap_or(0.0)
+            .max(strut_height);
         let (mut line_left, _) = line_band(float_ctx, cursor_y, hint, origin_x, available_width);
         // `text-indent` applies only to the first physical line (CSS2.1 section 16.1).
         if lines.is_empty() {
@@ -1621,6 +1673,7 @@ fn layout_pre_content(
                 line_left,
                 cursor_y,
                 hint,
+                strut,
                 fonts,
             ));
             cursor_y += hint;
@@ -1637,7 +1690,7 @@ fn layout_pre_content(
             current_width += run.width;
             placed_runs.push(run);
         }
-        let line_height = line_height_for(&placed_runs);
+        let line_height = line_height_for(&placed_runs, strut);
         lines.push(finish_line(
             placed_runs,
             Vec::new(),
@@ -1645,6 +1698,7 @@ fn layout_pre_content(
             line_left,
             cursor_y,
             line_height,
+            strut,
             fonts,
         ));
         cursor_y += line_height;
@@ -1787,6 +1841,7 @@ pub fn shape_standalone_line(
         origin_x,
         origin_y,
         max_height,
+        None,
         fonts,
     )
 }
@@ -1812,9 +1867,12 @@ fn measure_space_width(fonts: &FontCollection, font_index: usize, font_size: f32
         .unwrap_or(0.0)
 }
 
-/// The line's height is based on the largest computed `line_height` among its runs.
-fn line_height_for(runs: &[TextRun]) -> f32 {
-    runs.iter().map(|r| r.line_height).fold(0.0f32, f32::max)
+/// The line's height is based on the largest computed `line_height` among its runs and the
+/// strut.
+fn line_height_for(runs: &[TextRun], strut: Option<Strut>) -> f32 {
+    runs.iter()
+        .map(|r| r.line_height)
+        .fold(strut.map_or(0.0, |strut| strut.line_height), f32::max)
 }
 
 /// Resolve the `vertical-align` of a settled line, find the line box's height and baseline
@@ -1823,6 +1881,7 @@ fn line_height_for(runs: &[TextRun]) -> f32 {
 /// `height` is the height derived from the `line-height` property (the result of
 /// `line_height_for`), used as the floor on the line box's height. In a document that does
 /// not use `vertical-align`, the height and baseline position are exactly as before.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_line(
     mut runs: Vec<TextRun>,
     mut atomics: Vec<AtomicInline>,
@@ -1830,15 +1889,19 @@ pub(super) fn finish_line(
     x: f32,
     y: f32,
     height: f32,
+    strut: Option<Strut>,
     fonts: &FontCollection,
 ) -> LineBox {
     resolve_baseline_shifts(&mut runs, fonts);
-    let middle_x_height = runs.first().map(|first| {
-        fonts
-            .get(first.font_index)
-            .map(|f| f.x_height(first.font_size))
-            .unwrap_or(first.font_size * 0.5)
-    });
+    let middle_x_height = runs
+        .first()
+        .map(|first| {
+            fonts
+                .get(first.font_index)
+                .map(|f| f.x_height(first.font_size))
+                .unwrap_or(first.font_size * 0.5)
+        })
+        .or(strut.map(|strut| strut.x_height));
     // An atomic box aligns its own baseline (`baseline_from_bottom`) to the line's. What is
     // above it takes part in the line as ascent, and what is below it as descent.
     for atomic in atomics.iter_mut() {
@@ -1848,7 +1911,7 @@ pub(super) fn finish_line(
                 height * fraction
             }
             // The same reference as a text run's `middle`: the line's first run. A line with
-            // no text has no x-height to centre on, so the box stays on the baseline there.
+            // no text uses the strut, and with no strut either the box stays on the baseline.
             VerticalAlign::Middle => middle_x_height.map_or(0.0, |x_height| {
                 let ascent = atomic.margin_box_height - atomic.baseline_from_bottom;
                 x_height / 2.0 - (ascent - atomic.baseline_from_bottom) / 2.0
@@ -1862,9 +1925,10 @@ pub(super) fn finish_line(
     // The baseline position as determined by `line-height` alone (that is, with no `vertical-align`).
     // On a single-font line it matches `Font::baseline_offset`.
     let mut baseline = 0.0f32;
-    for run in &runs {
-        let half_leading = (height - (run.ascent + run.descent)) / 2.0;
-        baseline = baseline.max(half_leading + run.ascent);
+    let extents = runs.iter().map(|run| (run.ascent, run.descent));
+    for (ascent, descent) in extents.chain(strut.map(|strut| (strut.ascent, strut.descent))) {
+        let half_leading = (height - (ascent + descent)) / 2.0;
+        baseline = baseline.max(half_leading + ascent);
     }
     let mut above = baseline;
     let mut below = height - baseline;
@@ -2347,6 +2411,7 @@ mod tests {
             origin_y,
             float_ctx,
             None,
+            None,
             &mut pos,
         )
     }
@@ -2390,7 +2455,7 @@ mod tests {
 
     fn find_inline_spans(b: &LayoutBox) -> Option<&Vec<InlineSpan>> {
         match &b.content {
-            BoxContent::Inline(spans) => Some(spans),
+            BoxContent::Inline(inline) => Some(&inline.spans),
             BoxContent::Blocks(children) => children.iter().find_map(find_inline_spans),
             BoxContent::Grid(grid) => grid.items.iter().find_map(find_inline_spans),
             BoxContent::Table(table) => table

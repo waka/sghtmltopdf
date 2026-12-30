@@ -1075,6 +1075,7 @@ fn layout_box_impl(
                 Some(&*float_ctx),
                 // An anonymous box has no style of its own (`style` holds the initial values).
                 b.node.is_some().then_some(&style),
+                spans.strut.and_then(|node| styles.get(&node)).map(|s| &**s),
                 pos,
             );
             // An inline-level `display: inline-block` box is moved to its final coordinates at
@@ -1263,6 +1264,7 @@ fn layout_list_marker(
         content_x - LIST_MARKER_GAP - width,
         content_y,
         height,
+        None,
         fonts,
     ))
 }

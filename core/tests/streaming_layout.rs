@@ -249,6 +249,16 @@ fn whitespace_between_top_level_elements_takes_no_space() {
     assert_streaming_matches_batch("<body>\n <div>a</div>\n   \n <div>b</div>\n</body>");
 }
 
+/// The lines of the anonymous block have the strut of `<body>`, so smaller text there takes as
+/// much space as a line of `<body>`.
+#[test]
+fn a_line_directly_under_body_has_the_strut_of_body() {
+    let body = "<body><small style='font-size: 8px'>a</small><div>b</div></body>";
+    let strut = assert_streaming_matches_batch(&format!("<!DOCTYPE html>{body}"));
+    let quirks = assert_streaming_matches_batch(body);
+    assert_ne!(strut[0][1], quirks[0][1]);
+}
+
 /// Text directly under `<body>` goes in an anonymous block (CSS2.1 9.2.1.1) and is drawn.
 #[test]
 fn text_directly_under_body_is_drawn() {

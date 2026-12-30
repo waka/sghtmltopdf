@@ -52,7 +52,7 @@ pub(super) struct StreamingState {
     author: Stylesheet,
     /// The persistent map accumulating the styles of every top-level element processed.
     /// One page can hold boxes from several top-level elements, so
-    /// `StreamingPdfWriter::write_page` needs all of it.
+    /// `StreamingPdfWriter::write_page` needs all of it. It also holds the style of `<body>`.
     styles: HashMap<NodeId, Rc<ComputedStyle>>,
     /// The side map letting the decoded image of an element with a `background-image` be
     /// looked up by `NodeId`. Like `styles`, it accumulates the top-level elements processed
@@ -541,10 +541,15 @@ impl<S: Sink> Engine<S> {
         // element, so it is not kept unless needed).
         let release_whole_subtree = !needs_preceding_siblings(&author);
 
+        // Inline content directly in `<body>` is in an anonymous block, whose strut has the
+        // style of `<body>`.
+        let mut styles = HashMap::from([(body, Rc::new(body_style.clone()))]);
+        apply_content_options(&mut styles, &self.options.content);
+
         Ok(StreamingState {
             ua,
             author,
-            styles: HashMap::new(),
+            styles,
             background_images: HashMap::new(),
             root_font_size,
             counters,

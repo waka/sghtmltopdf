@@ -1288,7 +1288,7 @@ fn compute_content_width(
             let mut discarded = Vec::new();
             let mut pos = PosCtx::new(&mut discarded, (0.0, 0.0));
             let lines = layout_inline_content(
-                spans.as_slice(),
+                spans,
                 styles,
                 fonts,
                 // At min-content the line box is as narrow as it can get, so every soft
@@ -1302,6 +1302,7 @@ fn compute_content_width(
                 0.0,
                 None,
                 // Not needed in a measuring pass: the width is unbounded, so `text-align` has no slack to distribute.
+                None,
                 None,
                 &mut pos,
             );
@@ -2307,7 +2308,7 @@ mod tests {
             node: Some(NodeId(0)),
             colspan,
             rowspan,
-            content: LayoutBox::anonymous(BoxContent::Inline(Vec::new())),
+            content: LayoutBox::anonymous(BoxContent::Inline(Default::default())),
         }
     }
 
@@ -2700,12 +2701,13 @@ mod tests {
         let mut discarded = Vec::new();
         let mut pos = PosCtx::new(&mut discarded, (0.0, 0.0));
         layout_inline_content(
-            spans.as_slice(),
+            spans,
             styles,
             &test_fonts(),
             0.0,
             0.0,
             0.0,
+            None,
             None,
             None,
             &mut pos,
