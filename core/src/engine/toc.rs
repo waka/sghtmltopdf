@@ -7,12 +7,15 @@ use std::rc::Rc;
 use crate::fonts::FontCollection;
 use crate::html::{Dom, NodeData, NodeId};
 use crate::layout::{LaidOutBox, LaidOutContent, PageSettings};
-use crate::pdf::{Bookmark, StreamingPdfWriter};
+use crate::pdf::{Bookmark, DestinationScope, DocumentSetup, PageRole, StreamingPdfWriter};
 use crate::sink::Sink;
 use crate::style::{BookmarkLabelPart, BookmarkState, ComputedStyle, Display};
 
 use super::error::EngineError;
-use super::{render_standalone_document, StandalonePages};
+use super::options::EngineOptions;
+use super::overlays::{checked_page_overlays, toc_page_values, OverlayCache};
+use super::page_setup::shrunk_setup;
+use super::{check_deadline, render_standalone_document, StandalonePages};
 
 /// The function building the table-of-contents HTML from the list of headings.
 ///
@@ -478,4 +481,45 @@ pub(super) fn record_streaming_headings<S: Sink>(
     for b in &page.boxes {
         walk(b, writer.body_page_count(), pending, headings);
     }
+}
+
+/// Write the pages of the table of contents, a separate document whose `NodeId`s must not alias
+/// the body's anchors or bookmarks. `front` is the setup before smart shrinking.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_toc_pages<S: Sink>(
+    writer: &mut StreamingPdfWriter<S>,
+    (pages, styles, canvas, factor): &StandalonePages,
+    front: &DocumentSetup,
+    numbering: &PageNumberPlan,
+    total_pages: Option<usize>,
+    fonts: &FontCollection,
+    options: &EngineOptions,
+    overlay_cache: &mut OverlayCache,
+) -> Result<(), EngineError<S::Error>> {
+    writer.begin_document(
+        DestinationScope::FIRST,
+        shrunk_setup(front, *factor),
+        HashMap::new(),
+        None,
+    );
+    writer.set_canvas(canvas.clone());
+    for (index, page) in pages.iter().enumerate() {
+        check_deadline(options.deadline)?;
+        let number = numbering.displayed_toc_page(index)?;
+        if !writer.defers_page_overlays() {
+            writer.set_page_overlays(checked_page_overlays(
+                options,
+                fonts,
+                &front.unshrunk,
+                &toc_page_values(number, total_pages, index, pages.len(), front),
+                overlay_cache,
+            )?);
+        }
+        writer.set_next_page_role(PageRole::Toc);
+        writer.set_next_page_number(Some(number));
+        writer
+            .write_page(page, styles, &HashMap::new(), fonts, total_pages)
+            .map_err(EngineError::Io)?;
+    }
+    Ok(())
 }
