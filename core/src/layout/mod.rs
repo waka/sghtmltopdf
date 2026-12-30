@@ -13,9 +13,10 @@ mod table;
 mod white_space;
 
 pub(crate) use block::{
-    collapse_adjacent_margins, has_visible_decoration, layout_document_from_with_absolutes,
+    has_visible_decoration, layout_document_from_with_absolutes, layout_in_flow_root,
     layout_out_of_flow_root, resolve_border, resolve_lpa_or_zero, resolve_padding,
-    resolve_width_and_horizontal_margins, shift_box_y_in_place, PositionedBox, PositionedKind,
+    resolve_width_and_horizontal_margins, AdjoiningMargins, BlockFlow, PositionedBox,
+    PositionedKind,
 };
 pub use block::{
     layout_document, layout_document_from, CollapsedBoundary, LaidOutBox, LaidOutContent,

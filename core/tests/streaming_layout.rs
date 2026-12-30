@@ -221,6 +221,13 @@ fn margins_between_top_level_elements_collapse() {
     );
     // A nested first child's margin is lifted through its parent too.
     assert_streaming_matches_batch(r#"<body><div><p>nested</p></div><p>b</p></body>"#);
+    assert_streaming_matches_batch(
+        r#"<body><div><p>a</p></div><div><h1>b</h1></div><div><p>c</p></div></body>"#,
+    );
+    // So do margins on both sides of an empty element.
+    for empty in ["<div></div>", r#"<div style="margin:30px 0 -5px"></div>"#] {
+        assert_streaming_matches_batch(&format!("<body>{empty}<p>a</p>{empty}<h1>b</h1></body>"));
+    }
 }
 
 /// With top padding `<body>`'s margin does not collapse with its first child's.

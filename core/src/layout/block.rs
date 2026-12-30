@@ -10,10 +10,12 @@ use crate::pdf::PreparedImage;
 use crate::style::{
     BorderCollapse, BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, Clear,
     ComputedStyle, Display, Float, Length, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    Overflow, Position, TableLayout,
+    Overflow, Position, TableLayout, WhiteSpace,
 };
 
-use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
+use super::box_tree::{
+    BoxContent, ImageBoxContent, InlineSpan, LayoutBox, RelativeInset, TableSection,
+};
 use super::flex::layout_flex;
 use super::float_ctx::FloatContext;
 use super::geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
@@ -23,6 +25,7 @@ use super::inline::{
     LineBox,
 };
 use super::table::{fills_containing_block, layout_table};
+use super::white_space;
 
 /// The fixed gap (px) between a marker (`list-style-position: outside`) and the content edge.
 const LIST_MARKER_GAP: f32 = 8.0;
@@ -526,11 +529,13 @@ pub(super) fn layout_box(
         None,
         None,
         false,
+        None,
         float_ctx,
         x,
         y,
         pos,
     )
+    .0
 }
 
 /// Used when the content-box width is to be given directly, without going through the
@@ -560,11 +565,13 @@ pub(super) fn layout_box_with_forced_width(
         Some(forced_content_width),
         None,
         true,
+        None,
         float_ctx,
         x,
         y,
         pos,
     )
+    .0
 }
 
 /// The height-forcing extension of `layout_box_with_forced_width`: it forces both width and
@@ -593,11 +600,13 @@ pub(super) fn layout_box_with_forced_size(
         Some(forced_content_width),
         Some(forced_content_height),
         true,
+        None,
         float_ctx,
         x,
         y,
         pos,
     )
+    .0
 }
 
 /// A wrapper specific to the measuring pass, whose result is thrown away. Used on the path
@@ -925,11 +934,12 @@ fn layout_box_impl(
     forced_content_width: Option<f32>,
     forced_content_height: Option<f32>,
     own_formatting_context: bool,
+    top_margins: Option<TopMargins>,
     float_ctx: &mut FloatContext,
     x: f32,
     y: f32,
     pos: &mut PosCtx,
-) -> LaidOutBox {
+) -> (LaidOutBox, AdjoiningMargins) {
     let (style, padding, border, mut margin, mut content_width) = resolve_box_geometry(
         b,
         styles,
@@ -939,8 +949,29 @@ fn layout_box_impl(
         pos.cb_height,
     );
 
+    // The margins that collapse with the box's own are settled before its content is laid out,
+    // so that everything in it, floats included, is placed from its final position.
+    let own_formatting_context = own_formatting_context || establishes_formatting_context(&style);
+    let top_margins = top_margins.unwrap_or_else(|| {
+        MarginSearch::new(styles, float_ctx, y).top_margins(
+            b,
+            &style,
+            containing_width,
+            own_formatting_context,
+            AdjoiningMargins::default(),
+            pos.cb_height,
+        )
+    });
+    margin.top = top_margins.margins.collapsed();
+    // The margins that the next box's top margins join.
+    let mut bottom_margins = if top_margins.through.is_some() {
+        AdjoiningMargins::default()
+    } else {
+        AdjoiningMargins::new(margin.bottom)
+    };
+
     let content_x = x + margin.left + border.left + padding.left;
-    let mut content_y = y + margin.top + border.top + padding.top;
+    let content_y = y + margin.top + border.top + padding.top;
 
     // The visual offset of `position: relative`. The contents are laid out first
     // at unoffset coordinates, and the whole box (decoration, lines, child boxes
@@ -987,9 +1018,10 @@ fn layout_box_impl(
         BoxContent::Blocks(_) | BoxContent::Inline(_) => own_definite_height,
         _ => None,
     };
-    let (mut content, content_height) = match &b.content {
+    let (content, content_height) = match &b.content {
         BoxContent::Blocks(children) => {
-            let mut cursor_y = content_y;
+            let mut flow = BlockFlow::new(content_y, AdjoiningMargins::default());
+            let mut first_children = top_margins.first_children.into_iter();
             let mut max_float_bottom = content_y;
             let mut laid_children: Vec<LaidOutBox> = Vec::with_capacity(children.len());
             for child in children {
@@ -1002,13 +1034,9 @@ fn layout_box_impl(
                     continue;
                 }
 
-                if child_style.clear != Clear::None {
-                    cursor_y = float_ctx.clearance(child_style.clear, cursor_y);
-                }
-
                 if child_style.float != Float::None {
                     // A float does not take part in the flow (CSS2.1 9.5): it is not subject
-                    // to margin collapsing and does not advance `cursor_y`. `float_ctx` is
+                    // to margin collapsing and does not advance `flow`. `float_ctx` is
                     // shared with children and grandchildren, so later normal-flow and inline
                     // content in this BFC can see it for flow-around.
                     let child_laid = layout_float_child(
@@ -1019,7 +1047,7 @@ fn layout_box_impl(
                         content_width,
                         float_ctx,
                         content_x,
-                        cursor_y,
+                        float_ctx.clearance(child_style.clear, flow.y),
                         pos,
                     );
                     let float_top = child_laid.layout.content.y
@@ -1032,36 +1060,46 @@ fn layout_box_impl(
                     continue;
                 }
 
-                let child_margin_top = resolve_lpa_or_zero(child_style.margin_top, content_width);
-
-                // Margin collapsing between adjacent siblings (CSS2.1 section 8.3.1). The
-                // previous sibling's margin-bottom and this child's margin-top are replaced by
-                // a single gap: not their sum, but "the largest positive plus the smallest
-                // negative". Floats do not take part in the flow and are excluded (we look for the previous non-float child).
-                if let Some(prev) = laid_children.iter().rev().find(|c| !c.is_float) {
-                    let prev_margin_bottom = prev.layout.margin.bottom;
-                    let collapsed = collapse_adjacent_margins(prev_margin_bottom, child_margin_top);
-                    cursor_y -= prev_margin_bottom + child_margin_top - collapsed;
-                }
-
-                let child_laid = layout_box(
+                let first_child = first_children.next().map(|first| {
+                    let child_y = y + (margin.top - first.margins.collapsed());
+                    (first, child_y)
+                });
+                laid_children.push(layout_in_flow_child(
                     child,
+                    &child_style,
+                    first_child,
                     styles,
                     fonts,
                     content_width,
                     float_ctx,
                     content_x,
-                    cursor_y,
+                    &mut flow,
                     pos,
-                );
-                cursor_y += child_laid.layout.margin_box_height();
-                laid_children.push(child_laid);
+                ));
             }
             // If a direct float child extends below the normal flow, extend the auto height
             // by that much (a shallow implementation of CSS2.1 10.6.7 that does not propagate
             // to grandchildren; a known simplification).
-            let auto_height = cursor_y.max(max_float_bottom) - content_y;
+            let grows_to_float = max_float_bottom > flow.border_edge();
+            // With nothing below the last child, its bottom margin is not part of the height:
+            // it collapses with the box's own (CSS2.1 section 8.3.1).
+            let collapses_with_last_child = !own_formatting_context
+                && matches!(style.height, LengthPercentageOrAuto::Auto)
+                && padding.bottom == 0.0
+                && border.bottom == 0.0
+                && !flow.below_clearance
+                && !grows_to_float;
+            let mut auto_height = flow.y.max(max_float_bottom) - content_y;
+            if collapses_with_last_child {
+                auto_height -= flow.margins.collapsed();
+            }
+            let auto_height = auto_height.max(0.0);
             let height = resolve_used_height(&style, &padding, &border, content_width, auto_height);
+            // A `min-height` or `max-height` that takes effect ends the box elsewhere, away from
+            // the last child's margin.
+            if collapses_with_last_child && height == auto_height {
+                bottom_margins = bottom_margins.join(flow.margins);
+            }
             (LaidOutContent::Blocks(laid_children), height)
         }
         BoxContent::Inline(spans) => {
@@ -1169,31 +1207,8 @@ fn layout_box_impl(
     pos.cb_height = saved_cb_height;
     // Reflect the height taffy settled directly in the final layout pass
     // (specific to `layout_box_with_forced_size`).
-    let mut content_height = forced_content_height.unwrap_or(content_height);
-
-    // Parent/child and empty-block margin collapsing. `layout.margin` becomes the effective
-    // (collapsed) value, and `content.y`/`content_height` are adjusted to match. Parent/child
-    // collapsing applies only to `height: auto` blocks (a known simplification).
-    //
-    // A box that establishes its own formatting context keeps its children's margins inside
-    // it, and its own top and bottom margins do not collapse together either (CSS2.1 section
-    // 8.3.1). For a flex or grid item this also keeps the height measured for taffy equal to
-    // the one the item is finally laid out at: the final pass forces the height, which turns
-    // parent/child collapsing off, so a margin lifted out while measuring would be lost and
-    // the content would overflow onto whatever follows.
-    if !own_formatting_context && !establishes_formatting_context(&style) {
-        let height_is_auto =
-            forced_content_height.is_none() && matches!(style.height, LengthPercentageOrAuto::Auto);
-        apply_margin_collapse(
-            &mut content,
-            &mut content_height,
-            &mut margin,
-            &mut content_y,
-            &border,
-            &padding,
-            height_is_auto,
-        );
-    }
+    let content_height = forced_content_height.unwrap_or(content_height);
+    margin.bottom = bottom_margins.collapsed();
 
     let marker = b.marker.as_deref().and_then(|text| {
         layout_list_marker(text, &style, fonts, content_x, content_y).map(Box::new)
@@ -1228,7 +1243,109 @@ fn layout_box_impl(
         // moving down means `-dy`.
         shift_box_y_in_place(&mut laid, -offset_y);
     }
+    (laid, bottom_margins)
+}
+
+/// Lay out `child`, an in-flow child of a block, below what `flow` holds, and move `flow` past
+/// it. `first_child` is given for a child whose top margins collapse with its parent's: those
+/// margins, and the y they leave for the child's margin box.
+#[allow(clippy::too_many_arguments)]
+fn layout_in_flow_child(
+    child: &LayoutBox,
+    child_style: &ComputedStyle,
+    first_child: Option<(TopMargins, f32)>,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    float_ctx: &mut FloatContext,
+    x: f32,
+    flow: &mut BlockFlow,
+    pos: &mut PosCtx,
+) -> LaidOutBox {
+    let in_parents_margin = first_child.is_some();
+    let (top_margins, mut y) = first_child.unwrap_or_else(|| {
+        let top_margins = MarginSearch::new(styles, float_ctx, flow.border_edge()).top_margins(
+            child,
+            child_style,
+            containing_width,
+            establishes_formatting_context(child_style),
+            flow.margins,
+            pos.cb_height,
+        );
+        let collapsed = flow.margins.join(top_margins.margins).collapsed();
+        let overlap = flow.margins.collapsed() + top_margins.margins.collapsed() - collapsed;
+        (top_margins, flow.y - overlap)
+    });
+    let margin_top = top_margins.margins.collapsed();
+    let through = top_margins.through;
+    // `clear` moves the border edge, not the margin edge, below the floats, and only where the
+    // margins do not already do so (CSS2.1 section 9.5.2).
+    let cleared = float_ctx.clearance(child_style.clear, y + margin_top);
+    let has_clearance = !in_parents_margin && cleared > y + margin_top;
+    if has_clearance {
+        y = cleared - margin_top;
+    }
+
+    let (laid, bottom_margins) = layout_box_impl(
+        child,
+        styles,
+        fonts,
+        containing_width,
+        None,
+        None,
+        false,
+        Some(top_margins),
+        float_ctx,
+        x,
+        y,
+        pos,
+    );
+    match through {
+        None => *flow = BlockFlow::new(y + laid.layout.margin_box_height(), bottom_margins),
+        // The next box joins the margins of this empty one, which start above its edge.
+        Some(margins) if has_clearance => {
+            *flow = BlockFlow::new(y + margins.collapsed(), margins);
+            flow.below_clearance = true;
+        }
+        Some(margins) if !in_parents_margin => {
+            let margins = flow.margins.join(margins);
+            *flow = BlockFlow {
+                y: flow.y + margins.collapsed() - flow.margins.collapsed(),
+                margins,
+                ..*flow
+            };
+        }
+        Some(_) => {}
+    }
     laid
+}
+
+/// [`layout_in_flow_child`] for a top-level element laid out on its own (`Mode::Streaming`).
+/// `flow` is that of `<body>`. The rest is as in [`layout_document_from_with_absolutes`].
+pub(crate) fn layout_in_flow_root(
+    root: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    start_x: f32,
+    flow: &mut BlockFlow,
+    page_size: (f32, f32),
+) -> (LaidOutBox, Vec<PositionedBox>) {
+    let mut absolutes = Vec::new();
+    let mut pos = PosCtx::new(&mut absolutes, page_size);
+    let laid = layout_in_flow_child(
+        root,
+        &box_style(root, styles),
+        None,
+        styles,
+        fonts,
+        containing_width,
+        &mut FloatContext::new(),
+        start_x,
+        flow,
+        &mut pos,
+    );
+    (laid, absolutes)
 }
 
 /// Lay out the marker of a `display: list-item` (with `list-style-position: outside`, or
@@ -1437,17 +1554,20 @@ pub(crate) fn clamp_used_width(
     .max(0.0)
 }
 
+fn has_percent(lp: LengthPercentage) -> bool {
+    match lp {
+        LengthPercentage::Length(_) => false,
+        LengthPercentage::Percentage(_) => true,
+        LengthPercentage::Calc { percent, .. } => percent != 0.0,
+    }
+}
+
 /// Resolve the percentage `height`/`min-height`/`max-height` of `style` against the height of
 /// its containing block (CSS 2.1 section 10.5), so the rest of the height logic only sees
 /// lengths. `cb_height` is `None` when that height is not specified explicitly (depends on the
 /// content): then a percentage `height` computes to `auto`, `min-height` to `0` and
 /// `max-height` to `none`. A `calc()` mixing a length and a percentage follows the same rule.
 pub(super) fn resolve_percentage_heights(style: &mut ComputedStyle, cb_height: Option<f32>) {
-    let has_percent = |lp: LengthPercentage| match lp {
-        LengthPercentage::Length(_) => false,
-        LengthPercentage::Percentage(_) => true,
-        LengthPercentage::Calc { percent, .. } => percent != 0.0,
-    };
     let resolve = |lp: LengthPercentage| -> Option<LengthPercentage> {
         if !has_percent(lp) {
             return Some(lp);
@@ -1846,93 +1966,253 @@ fn establishes_formatting_context(style: &ComputedStyle) -> bool {
         )
 }
 
-/// Apply parent/child and empty-block margin collapsing.
-///
-/// `margin` becomes the effective (collapsed) value, and `content.y` and `content_height`
-/// are adjusted to match. By storing the returned effective `margin` on the `LaidOutBox`
-/// as-is, the caller lets an ancestor's adjacent-sibling collapsing loop chain naturally into multi-level collapsing.
-fn apply_margin_collapse(
-    content: &mut LaidOutContent,
-    content_height: &mut f32,
-    margin: &mut EdgeSizes,
-    content_y: &mut f32,
-    border: &EdgeSizes,
-    padding: &EdgeSizes,
-    height_is_auto: bool,
-) {
-    // An empty block: height 0, no border or padding, no children. Its own top and bottom
-    // margins collapse into one (moved up so `margin_box_height` is that single collapsed
-    // value). It then collapses with the sibling above against that value, preventing a double margin.
-    let content_is_empty = match content {
-        LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => children.is_empty(),
-        // A `<div></div>` with no children becomes an empty `Inline`.
-        LaidOutContent::Inline(lines) => lines.is_empty(),
-        LaidOutContent::Grid(grid) => grid.rows.iter().all(|row| row.items.is_empty()),
-        LaidOutContent::Table(_) | LaidOutContent::Image(_) => false,
-    };
-    let is_empty_block = *content_height == 0.0
-        && border.top == 0.0
-        && border.bottom == 0.0
-        && padding.top == 0.0
-        && padding.bottom == 0.0
-        && content_is_empty;
-    if is_empty_block {
-        let collapsed = collapse_adjacent_margins(margin.top, margin.bottom);
-        margin.top = collapsed;
-        margin.bottom = 0.0;
-        return;
-    }
+/// Vertical margins with nothing between them, which collapse into one (CSS2.1 section 8.3.1):
+/// the largest positive one plus the most negative one. The two are kept apart, because more
+/// margins can still join.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct AdjoiningMargins {
+    positive: f32,
+    negative: f32,
+}
 
-    let LaidOutContent::Blocks(children) = content else {
-        return;
-    };
-
-    // Parent and first child: with no top boundary on the parent (no border-top or
-    // padding-top), the first non-float child's effective `margin-top` is lifted out of the parent and collapsed.
-    if border.top == 0.0 && padding.top == 0.0 && height_is_auto {
-        if let Some(first_top) = children
-            .iter()
-            .find(|c| !c.is_float)
-            .map(|c| c.layout.margin.top)
-        {
-            let effective = collapse_adjacent_margins(margin.top, first_top);
-            // Every child moves up by however much the first child's `margin-top` left the
-            // parent's content. delta <= 0.
-            let child_delta = effective - first_top - margin.top;
-            for child in children.iter_mut() {
-                shift_box_y_in_place(child, -child_delta);
-            }
-            *content_y += effective - margin.top;
-            *content_height -= first_top;
-            margin.top = effective;
+impl AdjoiningMargins {
+    pub(crate) fn new(margin: f32) -> Self {
+        Self {
+            positive: margin.max(0.0),
+            negative: margin.min(0.0),
         }
     }
 
-    // Parent and last child: with no bottom boundary on the parent (no border-bottom,
-    // padding-bottom or explicit height), the last non-float child's `margin-bottom` is
-    // lifted out of the parent and collapsed.
-    if border.bottom == 0.0 && padding.bottom == 0.0 && height_is_auto {
-        if let Some(last_bottom) = children
-            .iter()
-            .rev()
-            .find(|c| !c.is_float)
-            .map(|c| c.layout.margin.bottom)
-        {
-            let effective = collapse_adjacent_margins(margin.bottom, last_bottom);
-            // The last child's margin-bottom leaves the parent's content, so it shrinks by that much.
-            *content_height -= last_bottom;
-            margin.bottom = effective;
+    fn join(self, other: Self) -> Self {
+        Self {
+            positive: self.positive.max(other.positive),
+            negative: self.negative.min(other.negative),
         }
+    }
+
+    fn collapsed(self) -> f32 {
+        self.positive + self.negative
     }
 }
 
-/// Find the gap resulting from collapsing two adjacent margins (CSS2.1 section 8.3.1).
-/// With both non-negative it is the larger; with both negative it is the smaller (the larger
-/// in absolute value); with mixed signs it is their plain sum (the largest positive plus the smallest negative).
-pub(crate) fn collapse_adjacent_margins(a: f32, b: f32) -> f32 {
-    let positive = a.max(0.0).max(b.max(0.0));
-    let negative = a.min(0.0).min(b.min(0.0));
-    positive + negative
+/// Where the next in-flow child of a block goes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BlockFlow {
+    /// The bottom margin edge of the last child, or the top of the content before the first.
+    y: f32,
+    /// The margins above `y`, which the next child's top margins join.
+    margins: AdjoiningMargins,
+    /// Whether `margins` are those of an empty box that `clear` moved below a float. They do
+    /// not collapse with the bottom margin of the block they are in.
+    below_clearance: bool,
+}
+
+impl BlockFlow {
+    pub(crate) fn new(y: f32, margins: AdjoiningMargins) -> Self {
+        Self {
+            y,
+            margins,
+            below_clearance: false,
+        }
+    }
+
+    /// The highest y for a float that comes next.
+    pub(crate) fn y(&self) -> f32 {
+        self.y
+    }
+
+    /// Leave `height` empty.
+    pub(crate) fn advance(&mut self, height: f32) {
+        self.y += height;
+    }
+
+    /// The bottom border edge of the last child.
+    fn border_edge(&self) -> f32 {
+        self.y - self.margins.collapsed()
+    }
+}
+
+/// The margins that meet at the top of a box.
+#[derive(Debug, Default)]
+struct TopMargins {
+    /// The box's own top margin and those of the first children it collapses with, which
+    /// together put its top border edge in place.
+    margins: AdjoiningMargins,
+    /// Those first in-flow children, in order. Only the last one can have any content.
+    first_children: Vec<TopMargins>,
+    /// For an empty box with no height, where the margins above and below it meet: `margins`
+    /// and its bottom margin.
+    through: Option<AdjoiningMargins>,
+}
+
+/// Finds the margins that meet at the top of a box before it is laid out.
+struct MarginSearch<'a> {
+    styles: &'a HashMap<NodeId, Rc<ComputedStyle>>,
+    /// The floats already placed.
+    float_ctx: &'a FloatContext,
+    /// The bottom border edge of the last box above.
+    y: f32,
+    /// The sides with a float among the boxes searched so far. It goes to the top of a box
+    /// that is still to be placed, so a box with `clear` after it always has to move.
+    left_float: bool,
+    right_float: bool,
+}
+
+impl<'a> MarginSearch<'a> {
+    fn new(
+        styles: &'a HashMap<NodeId, Rc<ComputedStyle>>,
+        float_ctx: &'a FloatContext,
+        y: f32,
+    ) -> Self {
+        Self {
+            styles,
+            float_ctx,
+            y,
+            left_float: false,
+            right_float: false,
+        }
+    }
+
+    /// The margins at the top of `b`. `above` are the ones between `self.y` and the box.
+    fn top_margins(
+        &mut self,
+        b: &LayoutBox,
+        style: &ComputedStyle,
+        containing_width: f32,
+        own_formatting_context: bool,
+        above: AdjoiningMargins,
+        cb_height: Option<f32>,
+    ) -> TopMargins {
+        let mut top = TopMargins {
+            margins: AdjoiningMargins::new(resolve_lpa_or_zero(style.margin_top, containing_width)),
+            ..TopMargins::default()
+        };
+        // A box that establishes a formatting context keeps its children's margins inside it,
+        // and its own top and bottom margins do not collapse together either.
+        if own_formatting_context {
+            return top;
+        }
+        let padding = resolve_padding(style, containing_width);
+        let border = resolve_border(style);
+        let is_empty = match &b.content {
+            BoxContent::Blocks(_) if padding.top > 0.0 || border.top > 0.0 => return top,
+            BoxContent::Blocks(children) => {
+                let style = with_resolved_heights(style, cb_height);
+                let (content_width, _, _) = resolve_width_and_horizontal_margins(
+                    &style,
+                    containing_width,
+                    padding.left + padding.right,
+                    border.left + border.right,
+                );
+                let cb_height = match b.node {
+                    None => cb_height,
+                    Some(_) => resolve_definite_content_height(&style, &padding, &border),
+                };
+                self.join_first_children(&mut top, children, content_width, above, cb_height)
+            }
+            BoxContent::Inline(spans) => {
+                padding.top == 0.0 && border.top == 0.0 && !has_line(self.styles, spans)
+            }
+            BoxContent::Table(_)
+            | BoxContent::Image(_)
+            | BoxContent::Flex(_)
+            | BoxContent::Grid(_) => false,
+        };
+        if is_empty && padding.bottom == 0.0 && border.bottom == 0.0 {
+            let style = with_resolved_heights(style, cb_height);
+            // Any width does: a height that follows from it is not 0.
+            if resolve_used_height(&style, &padding, &border, 1.0, 0.0) == 0.0 {
+                let bottom = resolve_lpa_or_zero(style.margin_bottom, containing_width);
+                top.through = Some(top.margins.join(AdjoiningMargins::new(bottom)));
+            }
+        }
+        top
+    }
+
+    /// Join the margins of the first in-flow children to `top`, the margins of their parent.
+    /// Returns whether the parent holds nothing.
+    fn join_first_children(
+        &mut self,
+        top: &mut TopMargins,
+        children: &[LayoutBox],
+        content_width: f32,
+        above: AdjoiningMargins,
+        cb_height: Option<f32>,
+    ) -> bool {
+        let mut is_empty = true;
+        for child in children {
+            let style = box_style(child, self.styles);
+            if style.position.is_out_of_flow() {
+                continue;
+            }
+            match style.float {
+                Float::None => {}
+                side => {
+                    self.left_float |= side == Float::Left;
+                    self.right_float |= side == Float::Right;
+                    // The parent grows to contain the float.
+                    is_empty = false;
+                    continue;
+                }
+            }
+            let has_float_to_clear = match style.clear {
+                Clear::None => false,
+                Clear::Left => self.left_float,
+                Clear::Right => self.right_float,
+                Clear::Both => self.left_float || self.right_float,
+            };
+            if has_float_to_clear {
+                return false;
+            }
+            let child_top = self.top_margins(
+                child,
+                &style,
+                content_width,
+                establishes_formatting_context(&style),
+                above.join(top.margins),
+                cb_height,
+            );
+            let margins = top.margins.join(child_top.margins);
+            let border_top = self.y + above.join(margins).collapsed();
+            if self.float_ctx.clearance(style.clear, border_top) > border_top {
+                return false;
+            }
+            let through = child_top.through;
+            top.margins = top.margins.join(through.unwrap_or(child_top.margins));
+            top.first_children.push(child_top);
+            if through.is_none() {
+                return false;
+            }
+        }
+        is_empty
+    }
+}
+
+/// `style` with the percentages of its heights resolved ([`resolve_percentage_heights`]).
+fn with_resolved_heights(style: &ComputedStyle, cb_height: Option<f32>) -> Cow<'_, ComputedStyle> {
+    let has_percentage = matches!(style.height, LengthPercentageOrAuto::LengthPercentage(lp) if has_percent(lp))
+        || has_percent(style.min_height)
+        || matches!(style.max_height, MaxSize::LengthPercentage(lp) if has_percent(lp));
+    if !has_percentage {
+        return Cow::Borrowed(style);
+    }
+    let mut style = style.clone();
+    resolve_percentage_heights(&mut style, cb_height);
+    Cow::Owned(style)
+}
+
+/// Whether the text `spans` make at least one line.
+fn has_line(styles: &HashMap<NodeId, Rc<ComputedStyle>>, spans: &[InlineSpan]) -> bool {
+    spans.iter().any(|span| {
+        let is_preserved = || {
+            !span.text.is_empty()
+                && styles.get(&span.node).map(|s| s.white_space) == Some(WhiteSpace::Pre)
+        };
+        span.is_forced_break
+            || span.atomic.is_some()
+            || !white_space::is_collapsible_only(&span.text)
+            || is_preserved()
+    })
 }
 
 /// A simplified version of CSS2.1 section 10.3.3 (block-level, non-replaced elements).
