@@ -1,7 +1,7 @@
 //! The `Mode::Streaming` pipeline: each top-level element directly under `<body>` goes
 //! through style computation, layout, pagination, PDF writing and DOM release as soon as it
 //! is final (see the parent module's docs).
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use super::fonts::warn_unresolved_font_families;
@@ -90,10 +90,13 @@ pub(super) struct StreamingState {
     /// which share one anonymous table. While it is not empty, `inline_run` holds only the
     /// whitespace met after them.
     table_run: Vec<NodeId>,
-    /// The nodes of the inline and table runs already laid out, with the absolute index of the
+    /// The styles to free for each top-level box the paginator still holds, in document order.
+    /// They move to `finished_runs` or `finished_undecorated` once the box is placed.
+    unplaced: VecDeque<UnplacedStyles>,
+    /// The nodes of the inline and table runs already placed, with the absolute index of the
     /// page each ends on: their styles are freed once that page is written.
     finished_runs: Vec<(usize, Vec<NodeId>)>,
-    /// The top-level elements without a decoration already laid out, with the absolute index
+    /// The top-level elements without a decoration already placed, with the absolute index
     /// of the page each ends on: their own styles are freed once that page is written.
     finished_undecorated: Vec<(usize, NodeId)>,
     /// The page the document is laid out on, made larger or smaller by the zoom.
@@ -130,6 +133,17 @@ pub(super) struct StreamingState {
     pending_headings: HashMap<NodeId, TocHeading>,
     /// The cache memoising `<img>` fetch and decode results within the document.
     image_cache: ImageAssetCache,
+}
+
+/// The styles of a top-level box that no fragment on its pages leads to, so that they are freed
+/// once the page it ends on is written.
+enum UnplacedStyles {
+    /// Those of the nodes of an inline or table run.
+    Run(Vec<NodeId>),
+    /// That of an element without a decoration.
+    Undecorated(NodeId),
+    /// None: the fragments of a decorated element lead to its styles.
+    None,
 }
 
 /// Warn about the `fixed`/`absolute` boxes `Mode::Streaming` could not draw as batch does, once
@@ -558,6 +572,7 @@ impl<S: Sink> Engine<S> {
             pinned: HashSet::new(),
             inline_run: Vec::new(),
             table_run: Vec::new(),
+            unplaced: VecDeque::new(),
             finished_runs: Vec::new(),
             finished_undecorated: Vec::new(),
             page_settings,
@@ -813,7 +828,7 @@ impl<S: Sink> Engine<S> {
                 .flat_map(|&node| collect_anchor_targets_in_subtree(&dom, node))
                 .collect()
         };
-        let mut pages = Vec::new();
+        let mut laid_out_in_flow = None;
         let positioned = if item_style
             .as_ref()
             .is_some_and(|s| s.position.is_out_of_flow())
@@ -822,7 +837,7 @@ impl<S: Sink> Engine<S> {
             // takes no space, so the flow and its margins are left as they are.
             layout_out_of_flow_root(&item_box, &state.styles, fonts, page_area)
         } else {
-            let (mut laid_out, positioned) =
+            let (laid_out, positioned) =
                 lay_out_in_flow_item(state, fonts, &item_box, item_style.as_deref(), page_area);
 
             // Read the TOC headings now, while the DOM still holds their text. Their page is
@@ -839,17 +854,18 @@ impl<S: Sink> Engine<S> {
                     state.pending_headings.insert(heading_node, heading);
                 }
             }
-            let has_visible_decoration = laid_out.has_visible_decoration;
-            pages = state.paginator.push_item(&mut laid_out);
-            // A box with no decoration (a background, borders or a background-image) that is
-            // split over pages leaves no fragment of its own on them, so
-            // `collect_completed_subtree_roots` below does not find its node. One that is not
-            // split is drawn with its style (`opacity`, `transform`, `overflow` and so on), so
-            // that is freed once the page the box ends on is written.
-            if let (Some(node), false) = (own_node, has_visible_decoration) {
-                let last_page = state.paginator.current_page_index();
-                state.finished_undecorated.push((last_page, node));
-            }
+            // What `collect_completed_subtree_roots` below does not lead to is freed once the page
+            // the box ends on is written. An anonymous box never shows up there. Neither does one
+            // with no decoration (a background, borders or a background-image) that is split over
+            // pages, which leaves no fragment of its own on them. One that is not split is drawn
+            // with its style (`opacity`, `transform`, `overflow` and so on), so it is kept until
+            // then too.
+            state.unplaced.push_back(match own_node {
+                None => UnplacedStyles::Run(nodes.clone()),
+                Some(node) if !laid_out.has_visible_decoration => UnplacedStyles::Undecorated(node),
+                Some(_) => UnplacedStyles::None,
+            });
+            laid_out_in_flow = Some(laid_out);
             positioned
         };
 
@@ -861,12 +877,6 @@ impl<S: Sink> Engine<S> {
         for &node in &nodes {
             release_processed(parser.dom_mut(), node, state.release_whole_subtree);
         }
-        // An anonymous box never shows up in `collect_completed_subtree_roots`, so the styles
-        // of its run are freed once the page it ends on is written.
-        if own_node.is_none() {
-            let last_page = state.paginator.current_page_index();
-            state.finished_runs.push((last_page, nodes));
-        }
 
         // A `fixed` box is drawn on every page from here on, so its styles must outlive the
         // pages it is first drawn on. The tree links survive the release above.
@@ -875,12 +885,28 @@ impl<S: Sink> Engine<S> {
                 state.pin_subtree_styles(&parser.dom(), root);
             }
         }
-        let leftovers = state.paginator.place_positioned(&mut pages, positioned);
+        let leftovers = state.paginator.place_positioned(positioned);
         warn_unplaced_positioned(
             &leftovers,
             &mut state.warned_unplaced_fixed,
             &mut state.warned_unplaced_absolute,
         );
+        let mut pages = Vec::new();
+        if let Some(mut laid_out) = laid_out_in_flow {
+            pages = state.paginator.push_item(&mut laid_out);
+            // The paginator may hold the box until the next one, and place some held before.
+            for &last_page in state.paginator.ended_pages() {
+                match state.unplaced.pop_front() {
+                    Some(UnplacedStyles::Run(nodes)) => {
+                        state.finished_runs.push((last_page, nodes));
+                    }
+                    Some(UnplacedStyles::Undecorated(node)) => {
+                        state.finished_undecorated.push((last_page, node));
+                    }
+                    Some(UnplacedStyles::None) | None => {}
+                }
+            }
+        }
         for page in &pages {
             write_streamed_page(options, fonts, pdf, &mut self.overlay_cache, state, page)?;
         }
@@ -1180,6 +1206,42 @@ mod tests {
 
         let bytes = engine.finish().unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn streaming_mode_does_not_hold_a_document_whose_every_break_is_avoided() {
+        // Every element must stay with the next one, which a page cannot satisfy. An element
+        // waits for the next ones only as long as they may still fit a page together, so the
+        // styles held stay within the page being filled and a page of waiting elements (about
+        // 9 elements of 100px each, with their text).
+        let mut html_src = String::from(
+            "<style>.item { height: 100px; margin: 0; break-after: avoid; }</style><body>",
+        );
+        for i in 0..200 {
+            html_src.push_str(&format!(r#"<p class="item">item {i}</p>"#));
+        }
+
+        let options = EngineOptions {
+            mode: Mode::Streaming,
+            fonts: vec![font_spec()],
+            settings: PageSettings::default(),
+            ..EngineOptions::default()
+        };
+        let mut engine = Engine::new(options, MemorySink::new());
+        engine.feed(html_src.as_bytes()).unwrap();
+
+        let state = engine
+            .streaming
+            .as_ref()
+            .expect("<body> should have been detected by now");
+        assert!(
+            state.styles.len() < 50 && state.unplaced.len() < 15,
+            "expected about a page of elements to wait, but {} do, and the styles map grew to \
+             {} entries",
+            state.unplaced.len(),
+            state.styles.len()
+        );
+        engine.finish().unwrap();
     }
 
     #[test]

@@ -358,3 +358,426 @@ fn table_boxes_directly_under_body_are_drawn_where_batch_draws_them() {
         );
     }
 }
+
+// ---- break-after: avoid / break-before: avoid between the children of <body> ----
+
+/// The filled rectangles of a page, in drawing order: the colour, the top and the bottom (px
+/// from the top of the page).
+type PageRects = Vec<(&'static str, f32, f32)>;
+
+const KEEP_PAGE_HEIGHT: f32 = 600.0;
+
+/// Render `body` on 400x600 pages with no margin, and return the boxes of the classes below on
+/// every page. `h` avoids a break after it, `n` one before it. `b` is not split.
+fn keep_rects(body: &str, mode: Mode) -> Vec<PageRects> {
+    const COLORS: [(&str, &str); 5] = [
+        ("0 0 1 rg", "filler"),
+        ("1 0 0 rg", "h"),
+        ("0 1 0 rg", "b"),
+        ("0 1 1 rg", "n"),
+        ("1 0 1 rg", "pos"),
+    ];
+    let html = format!(
+        "<style>@page {{ size: 400px {KEEP_PAGE_HEIGHT}px; margin: 0 }} \
+         body {{ margin: 0; line-height: 20px; font-size: 12px }} \
+         .filler {{ background: #00f }} \
+         .h {{ background: #f00; height: 20px; break-after: avoid }} \
+         .b {{ background: #0f0; break-inside: avoid }} \
+         .n {{ background: #0ff; break-before: avoid; break-inside: avoid }} \
+         .pos {{ background: #f0f; position: absolute; left: 0; width: 10px; height: 10px }} \
+         </style><body>{body}</body>"
+    );
+    let pdf = render(&html, mode);
+    let pdf = String::from_utf8_lossy(&pdf);
+    pdf.split("stream\n")
+        .skip(1)
+        .map(|s| s.split("endstream").next().unwrap())
+        .filter(|s| s.starts_with("0.75 0 0 0.75 0 0 cm"))
+        .map(|stream| {
+            let mut rects = Vec::new();
+            let mut color = None;
+            for line in stream.lines() {
+                if line.ends_with(" rg") {
+                    color = COLORS.iter().find(|(op, _)| *op == line);
+                } else if let (Some((_, class)), Some(args)) = (color, line.strip_suffix(" re")) {
+                    let args: Vec<f32> = args.split(' ').map(|a| a.parse().unwrap()).collect();
+                    let bottom = KEEP_PAGE_HEIGHT - args[1];
+                    rects.push((*class, bottom - args[3], bottom));
+                }
+            }
+            rects
+        })
+        .collect()
+}
+
+/// Check that both modes draw `body` as `expected` says.
+#[track_caller]
+fn assert_kept(body: &str, expected: &[PageRects]) {
+    assert_eq!(keep_rects(body, Mode::Batch), expected, "batch: {body}");
+    assert_eq!(
+        keep_rects(body, Mode::Streaming),
+        expected,
+        "streaming: {body}"
+    );
+}
+
+const FILLER: &str = r#"<div class="filler" style="height:500px"></div>"#;
+
+/// The page does not break between two siblings when either side of the break says `avoid` (CSS
+/// Fragmentation 3 section 3.1), so the upper one moves on with the lower one. Chrome prints
+/// these the same way.
+#[test]
+fn a_top_level_element_moves_to_the_next_page_with_the_one_it_avoids_a_break_with() {
+    assert_kept(
+        &format!(r#"{FILLER}<div class="h"></div><div class="b" style="height:308px"></div>"#),
+        &[
+            vec![("filler", 0.0, 500.0)],
+            vec![("h", 0.0, 20.0), ("b", 20.0, 328.0)],
+        ],
+    );
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="b" style="height:20px"></div><div class="n" style="height:308px"></div>"#
+        ),
+        &[
+            vec![("filler", 0.0, 500.0)],
+            vec![("b", 0.0, 20.0), ("n", 20.0, 328.0)],
+        ],
+    );
+}
+
+/// Every break in a run of siblings is avoided, so the whole run moves on. Chrome prints this
+/// the same way.
+#[test]
+fn a_chain_of_top_level_elements_moves_to_the_next_page_together() {
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="h"></div><div class="h"></div>
+               <div class="b" style="height:20px"></div><div class="n" style="height:308px"></div>
+               <div class="b" style="height:50px"></div>"#
+        ),
+        &[
+            vec![("filler", 0.0, 500.0)],
+            vec![
+                ("h", 0.0, 20.0),
+                ("h", 20.0, 40.0),
+                ("b", 40.0, 60.0),
+                ("n", 60.0, 368.0),
+                ("b", 368.0, 418.0),
+            ],
+        ],
+    );
+}
+
+/// Nothing overflows, so nothing moves: the three fill the page exactly.
+#[test]
+fn a_top_level_element_stays_when_the_next_one_fits_below_it() {
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="h"></div><div class="b" style="height:80px"></div>
+               <div class="b" style="height:30px"></div>"#
+        ),
+        &[
+            vec![
+                ("filler", 0.0, 500.0),
+                ("h", 500.0, 520.0),
+                ("b", 520.0, 600.0),
+            ],
+            vec![("b", 0.0, 30.0)],
+        ],
+    );
+}
+
+/// No break satisfies a pair taller than a page, so `avoid` gives way (CSS Fragmentation 3
+/// section 4.4), and the element stays where it fits, as docs/src/supports/pagination.md says.
+#[test]
+fn a_top_level_element_stays_when_the_pair_does_not_fit_a_page() {
+    assert_kept(
+        &format!(r#"{FILLER}<div class="h"></div><div class="b" style="height:590px"></div>"#),
+        &[
+            vec![("filler", 0.0, 500.0), ("h", 500.0, 520.0)],
+            vec![("b", 0.0, 590.0)],
+        ],
+    );
+}
+
+/// `avoid` has nothing to avoid at the end of the document. The held element is still drawn.
+#[test]
+fn a_last_top_level_element_that_avoids_a_break_after_it_is_drawn() {
+    assert_kept(
+        &format!(r#"{FILLER}<div class="h"></div><div class="h"></div>"#),
+        &[vec![
+            ("filler", 0.0, 500.0),
+            ("h", 500.0, 520.0),
+            ("h", 520.0, 540.0),
+        ]],
+    );
+}
+
+/// A forced break wins over `avoid` at the same place (CSS Fragmentation 3 section 3.1), so
+/// there is nothing to keep together, and the element stays where it fits. Chrome prints these
+/// the same way.
+#[test]
+fn a_forced_break_between_top_level_elements_wins_over_avoid() {
+    let expected = |upper, lower| {
+        [
+            vec![("filler", 0.0, 500.0), (upper, 500.0, 520.0)],
+            vec![(lower, 0.0, 308.0)],
+        ]
+    };
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="h"></div>
+               <div class="b" style="height:308px;break-before:page"></div>"#
+        ),
+        &expected("h", "b"),
+    );
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="b" style="height:20px;break-after:page"></div>
+               <div class="n" style="height:308px"></div>"#
+        ),
+        &expected("b", "n"),
+    );
+}
+
+/// A forced break before the element puts it at the top of a page, where it stays.
+#[test]
+fn a_forced_break_before_a_kept_top_level_element_is_taken_once() {
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="h" style="break-before:page"></div>
+               <div class="b" style="height:570px"></div><div class="b" style="height:40px"></div>"#
+        ),
+        &[
+            vec![("filler", 0.0, 500.0)],
+            vec![("h", 0.0, 20.0), ("b", 20.0, 590.0)],
+            vec![("b", 0.0, 40.0)],
+        ],
+    );
+}
+
+/// What follows the element may be split, and then only its start has to share the page: here
+/// 2 lines of 20px (the initial value of `orphans`). What generates no box in between does not
+/// matter, and text directly under `<body>` is a sibling in an anonymous block.
+#[test]
+fn a_top_level_element_is_kept_with_the_first_lines_of_the_next_one() {
+    let lines = "line<br>line<br>line<br>line<br>line<br>line";
+    for next in [
+        format!("<p style=\"margin:0\">{lines}</p>"),
+        format!("\n<!-- c --><p style=\"display:none\">x</p>\n<p style=\"margin:0\">{lines}</p>"),
+        lines.to_string(),
+    ] {
+        // 40px are left below the heading in the first, and 30px in the second.
+        for (filler, page) in [(540, 0), (550, 1)] {
+            let body = format!(
+                r#"<div class="filler" style="height:{filler}px"></div><div class="h"></div>{next}"#
+            );
+            for mode in [Mode::Batch, Mode::Streaming] {
+                let pages = keep_rects(&body, mode);
+                let found = pages
+                    .iter()
+                    .position(|rects| rects.iter().any(|(class, ..)| *class == "h"));
+                assert_eq!(found, Some(page), "{mode:?}: {body}");
+            }
+        }
+    }
+}
+
+/// An `absolute` box goes with the element that holds it, wherever that ends up, and one whose
+/// containing block is the page stays on the first page (CSS 2.1 section 10.1). They are
+/// painted in document order above the flow (Appendix E).
+#[test]
+fn the_positioned_boxes_of_a_kept_top_level_element_move_with_it() {
+    assert_kept(
+        &format!(
+            r#"{FILLER}<div class="h" style="position:relative"><div class="pos" style="top:5px"></div></div>
+               <div class="pos" style="top:70px"></div>
+               <div class="b" style="position:relative;height:308px"><div class="pos" style="top:100px"></div></div>"#
+        ),
+        &[
+            vec![("filler", 0.0, 500.0), ("pos", 70.0, 80.0)],
+            vec![
+                ("h", 0.0, 20.0),
+                ("b", 20.0, 328.0),
+                ("pos", 5.0, 15.0),
+                ("pos", 120.0, 130.0),
+            ],
+        ],
+    );
+}
+
+/// A `fixed` box repeats on every page (CSS 2.1 section 9.6.1), also when the element that holds
+/// it, or the one before it, waits for the next one.
+#[test]
+fn a_fixed_box_met_while_a_top_level_element_is_kept_repeats_on_every_page() {
+    let fixed = r#"<div class="pos" style="position:fixed;top:70px"></div>"#;
+    let expected = [
+        vec![("filler", 0.0, 500.0), ("pos", 70.0, 80.0)],
+        vec![("h", 0.0, 20.0), ("b", 20.0, 328.0), ("pos", 70.0, 80.0)],
+    ];
+    let next = r#"<div class="b" style="height:308px"></div>"#;
+    assert_kept(
+        &format!(r#"{FILLER}<div class="h">{fixed}</div>{next}"#),
+        &expected,
+    );
+    assert_kept(
+        &format!(r#"{FILLER}<div class="h"></div>{fixed}{next}"#),
+        &expected,
+    );
+}
+
+/// A `b` box for each of `rows` rows of 20px, in an element that can be split between them.
+fn keep_rows(rows: usize) -> String {
+    let row = r#"<tr><td class="b" style="height:20px;padding:0"></td></tr>"#;
+    format!(
+        r#"<table style="border-spacing:0;width:100%">{}</table>"#,
+        row.repeat(rows)
+    )
+}
+
+/// `count` boxes of `class` below each other, `height` px each, the first at `top`.
+fn stacked(class: &'static str, top: f32, height: f32, count: usize) -> PageRects {
+    (0..count)
+        .map(|i| {
+            let top = top + i as f32 * height;
+            (class, top, top + height)
+        })
+        .collect()
+}
+
+/// A long sibling is split, so only its first row has to follow the heading, also when what
+/// comes after it avoids a break too (CSS Fragmentation 3 section 4.4: the page breaks where no
+/// `avoid` forbids it, before the heading and between the rows). Chrome prints these the same
+/// way.
+#[test]
+fn a_top_level_element_moves_with_the_start_of_a_long_one_in_a_longer_chain() {
+    let pages = |filler: f32| {
+        [
+            vec![("filler", 0.0, filler)],
+            [vec![("h", 0.0, 20.0)], stacked("b", 20.0, 20.0, 29)].concat(),
+            stacked("b", 0.0, 20.0, 30),
+            vec![("b", 0.0, 20.0), ("n", 20.0, 40.0)],
+        ]
+    };
+    let rows = keep_rows(60);
+    let last = r#"<div class="n" style="height:20px"></div>"#;
+    let filler = r#"<div class="filler" style="height:570px"></div>"#;
+    assert_kept(
+        &format!(r#"{filler}<div class="h"></div>{rows}{last}"#),
+        &pages(570.0),
+    );
+    // The same chain among the children of an element.
+    assert_kept(
+        &format!(r#"{filler}<div><div class="h"></div>{rows}{last}</div>"#),
+        &pages(570.0),
+    );
+    // One row fits below the heading, so nothing has to move.
+    assert_kept(
+        &format!(
+            r#"<div class="filler" style="height:560px"></div><div class="h"></div>{rows}{last}"#
+        ),
+        &[
+            vec![
+                ("filler", 0.0, 560.0),
+                ("h", 560.0, 580.0),
+                ("b", 580.0, 600.0),
+            ],
+            stacked("b", 0.0, 20.0, 30),
+            [stacked("b", 0.0, 20.0, 29), vec![("n", 580.0, 600.0)]].concat(),
+        ],
+    );
+}
+
+/// No page holds the chain, so one break in it cannot be avoided. The page breaks before the
+/// chain, and then only where a page is full. Chrome prints these the same way.
+#[test]
+fn a_chain_of_short_top_level_elements_longer_than_a_page_breaks_where_a_page_is_full() {
+    let heads = r#"<div class="h"></div>"#.repeat(40);
+    let last = r#"<div class="b" style="height:20px"></div>"#;
+    let rest = || {
+        [
+            stacked("h", 0.0, 20.0, 30),
+            [stacked("h", 0.0, 20.0, 10), vec![("b", 200.0, 220.0)]].concat(),
+        ]
+    };
+    assert_kept(&format!("{heads}{last}"), &rest());
+    // Below a filler, whether 5 elements of the chain fit there or only one.
+    for filler in [500, 570] {
+        assert_kept(
+            &format!(r#"<div class="filler" style="height:{filler}px"></div>{heads}{last}"#),
+            &[vec![vec![("filler", 0.0, filler as f32)]], rest().to_vec()].concat(),
+        );
+    }
+}
+
+/// The padding below the only child of an element is no place to break the page, so the
+/// elements count whole. Chrome prints this the same way.
+#[test]
+fn a_chain_of_elements_with_padding_longer_than_a_page_breaks_where_a_page_is_full() {
+    let item = r#"<div style="padding:5px 0;break-after:avoid"><div class="b" style="height:20px"></div></div>"#;
+    let page: PageRects = (0..20)
+        .map(|i| ("b", i as f32 * 30.0 + 5.0, i as f32 * 30.0 + 25.0))
+        .collect();
+    assert_kept(
+        &format!("{FILLER}{}", item.repeat(40)),
+        &[vec![("filler", 0.0, 500.0)], page.clone(), page],
+    );
+}
+
+/// The heading and the table fit on the page, and the element after them does not. Moving the
+/// table to that element would part it from the heading, which `break-after: avoid` on the
+/// heading rules out. (Chrome keeps the heading there too, and moves the last row on.)
+#[test]
+fn a_top_level_element_does_not_leave_the_one_before_it_to_stay_with_the_next() {
+    assert_kept(
+        &format!(
+            r#"<div class="filler" style="height:10px"></div><div class="h"></div>{}
+               <div class="n" style="height:30px"></div>"#,
+            keep_rows(28)
+        ),
+        &[
+            [
+                vec![("filler", 0.0, 10.0), ("h", 10.0, 30.0)],
+                stacked("b", 30.0, 20.0, 28),
+            ]
+            .concat(),
+            vec![("n", 0.0, 30.0)],
+        ],
+    );
+}
+
+/// What a long chain needs is known only once it has outgrown a page: until then all of it
+/// might still move together. A table that fits below the heading stays, whatever comes later.
+#[test]
+fn a_chain_that_outgrows_a_page_stays_where_its_start_fits() {
+    let chain = |last: u32| {
+        format!(
+            r#"{FILLER}<div class="h"></div>{}<div class="n" style="height:100px"></div>
+               <div class="n" style="height:{last}px"></div>"#,
+            keep_rows(3)
+        )
+    };
+    let start = [vec![("h", 0.0, 20.0)], stacked("b", 20.0, 20.0, 3)].concat();
+    // All of it fits a page.
+    assert_kept(
+        &chain(420),
+        &[
+            vec![("filler", 0.0, 500.0)],
+            [start, vec![("n", 80.0, 180.0), ("n", 180.0, 600.0)]].concat(),
+        ],
+    );
+    // It does not, and the heading can stay with the first row. (Chrome keeps it there too, and
+    // moves the last row on.)
+    assert_kept(
+        &chain(440),
+        &[
+            [
+                vec![("filler", 0.0, 500.0), ("h", 500.0, 520.0)],
+                stacked("b", 520.0, 20.0, 3),
+            ]
+            .concat(),
+            vec![("n", 0.0, 100.0), ("n", 100.0, 540.0)],
+        ],
+    );
+}

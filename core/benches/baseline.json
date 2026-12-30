@@ -301,7 +301,7 @@
       "alloc_bytes": 58771517,
       "peak_live_bytes": 24403836,
       "pages": 20,
-      "pdf_bytes": 153090
+      "pdf_bytes": 153209
     },
     {
       "name": "scale/paragraphs/batch/1000",
@@ -481,7 +481,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 153090
+      "pdf_bytes": 153209
     },
     {
       "name": "cli/report_toc",
