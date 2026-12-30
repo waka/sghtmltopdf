@@ -4689,7 +4689,7 @@ msgstr ""
 
 #: src/supports/properties.md:94
 msgid ""
-"`normal`/`<number>`/`<length>`/`<percentage>`。`normal`はフォント自身の推奨行送り(アセント+ディセント+行間)から求めるため、フォントによって値が変わる"
+"`normal`/`<number>`/`<length>`/`<percentage>`。`normal`はフォント自身の推奨行送り(アセント+ディセント+行間)から求めるため、フォントによって値が変わる。どの行も、画像や小さい文字だけの行を含めて、ブロック自身の文字の行より低くならない(DOCTYPEが無い文書などの後方互換モードを除く)"
 msgstr ""
 
 #: src/supports/properties.md:95
@@ -4813,7 +4813,7 @@ msgstr ""
 
 #: src/supports/properties.md:108
 msgid ""
-"`baseline`/`sub`/`super`/`text-top`/`text-bottom`/`top`/`middle`/`bottom`/`<length>`/`<percentage>`。テーブルセル文脈では`top`/`middle`/`bottom`(と`baseline`)が意味を持つ"
+"`baseline`/`sub`/`super`/`text-top`/`text-bottom`/`top`/`middle`/`bottom`/`<length>`/`<percentage>`。テーブルセル文脈では`top`/`middle`/`bottom`(と`baseline`)が意味を持つ。`inline-block`のベースラインは最後の行のベースライン(行が無い場合と`overflow`が`visible`以外の場合はマージンボックスの下端。`<input>`と`<select>`は文字のベースライン)"
 msgstr ""
 
 #: src/supports/properties.md:109

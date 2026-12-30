@@ -248,6 +248,8 @@ pub struct Dom {
     /// freed. Freed nodes are not removed from `nodes` (a NodeId is an index, so the list
     /// cannot be compacted), so the length cannot express how much is really held.
     pub(crate) live_nodes: usize,
+    /// Whether the document is in no-quirks mode, which its DOCTYPE decides.
+    pub(crate) no_quirks: bool,
 }
 
 impl Dom {

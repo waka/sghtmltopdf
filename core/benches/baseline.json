@@ -121,7 +121,7 @@
       "alloc_bytes": 41655725,
       "peak_live_bytes": 24274962,
       "pages": 7,
-      "pdf_bytes": 38686
+      "pdf_bytes": 38896
     },
     {
       "name": "engine/batch/fonts",
@@ -141,7 +141,7 @@
       "alloc_bytes": 36595889,
       "peak_live_bytes": 25549841,
       "pages": 1,
-      "pdf_bytes": 56125
+      "pdf_bytes": 56117
     },
     {
       "name": "engine/batch/real_invoice",
@@ -161,7 +161,7 @@
       "alloc_bytes": 61430768,
       "peak_live_bytes": 25797809,
       "pages": 20,
-      "pdf_bytes": 153189
+      "pdf_bytes": 153339
     },
     {
       "name": "engine/streaming/text_inline",
@@ -271,7 +271,7 @@
       "alloc_bytes": 41802107,
       "peak_live_bytes": 24082024,
       "pages": 7,
-      "pdf_bytes": 38686
+      "pdf_bytes": 38896
     },
     {
       "name": "engine/streaming/fonts",
@@ -301,7 +301,7 @@
       "alloc_bytes": 58771517,
       "peak_live_bytes": 24403836,
       "pages": 20,
-      "pdf_bytes": 153090
+      "pdf_bytes": 153114
     },
     {
       "name": "scale/paragraphs/batch/1000",
@@ -471,7 +471,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 153189
+      "pdf_bytes": 153339
     },
     {
       "name": "cli/report_streaming",
@@ -481,7 +481,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 153090
+      "pdf_bytes": 153114
     },
     {
       "name": "cli/report_toc",
@@ -491,7 +491,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 23,
-      "pdf_bytes": 176254
+      "pdf_bytes": 176401
     },
     {
       "name": "cli/report_header_footer_html",
@@ -501,7 +501,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 158160
+      "pdf_bytes": 158321
     },
     {
       "name": "cli/report_cover",
@@ -511,7 +511,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 21,
-      "pdf_bytes": 154925
+      "pdf_bytes": 155075
     },
     {
       "name": "cli/invoice",

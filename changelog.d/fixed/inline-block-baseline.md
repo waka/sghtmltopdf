@@ -1,0 +1,1 @@
+An `inline-block` now sits on the baseline of its last line, as CSS 2.1 section 10.8.1 says and browsers do. It sat on the bottom edge of its margin box, so the text beside it was too low by the descent of its text plus its bottom margin, border and padding. A box with no line of text, or with an `overflow` other than `visible`, still sits on its bottom margin edge.

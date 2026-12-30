@@ -127,7 +127,7 @@ impl MeasureMemo {
 pub enum BoxContent {
     Blocks(Vec<LayoutBox>),
     /// The content of an inline formatting context.
-    Inline(Vec<InlineSpan>),
+    Inline(InlineContent),
     /// The content of a `display: table` element (its rows and cells).
     Table(TableBox),
     /// The content of a `display: flex` element (its sequence of flex items).
@@ -135,6 +135,24 @@ pub enum BoxContent {
     Grid(GridBox),
     /// An `<img>` element (treated as a replaced element; see [`resolve_images`]).
     Image(ImageBoxContent),
+}
+
+/// The spans of an inline formatting context.
+#[derive(Debug, Clone, Default)]
+pub struct InlineContent {
+    pub spans: Vec<InlineSpan>,
+    /// The element whose font and `line-height` give every line its strut (CSS2.1 10.8.1):
+    /// the block container, or for an anonymous box the element it is in. `None` when the
+    /// document has no struts ([`strut_node`]).
+    pub strut: Option<NodeId>,
+}
+
+impl std::ops::Deref for InlineContent {
+    type Target = [InlineSpan];
+
+    fn deref(&self) -> &[InlineSpan] {
+        &self.spans
+    }
 }
 
 /// The sequence of flex items collected from a `display: flex` element. Each item is an
@@ -262,6 +280,9 @@ pub struct InlineSpan {
     /// which applies to the box and must not shift the text within its line, so the run is
     /// laid out at `baseline` (`layout::inline`).
     pub outside_inline_element: bool,
+    /// Whether `atomic` is a control with one line of text (an `<input>` or a `<select>`).
+    /// Its baseline is the one of that line, although the control clips its content.
+    pub is_text_control: bool,
 }
 
 /// The `top`/`right`/`bottom`/`left` specified on a `position: relative`
@@ -313,6 +334,7 @@ impl InlineSpan {
             background_color: context.background_color,
             relative_insets: context.relative_insets.clone(),
             outside_inline_element: !context.inside_inline_element,
+            is_text_control: false,
         }
     }
 
@@ -329,6 +351,7 @@ impl InlineSpan {
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+            is_text_control: false,
         }
     }
 
@@ -346,6 +369,7 @@ impl InlineSpan {
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+            is_text_control: false,
         }
     }
 }
@@ -475,7 +499,7 @@ pub(crate) fn build_box_for_inline_run(
         }
     }
     let mut boxes = Vec::new();
-    flush_pending_spans(&mut spans, &mut boxes);
+    flush_pending_spans(&mut spans, anonymous_strut_node(dom, nodes), &mut boxes);
     boxes.pop()
 }
 
@@ -493,7 +517,10 @@ fn build_element_box(
     // `<text>` and shapes inside belong to the SVG), so stop here whatever `display` is.
     // `resolve_images` fills in the drawing.
     if is_inline_svg(dom, node) {
-        return Some(LayoutBox::for_node(node, BoxContent::Inline(Vec::new())));
+        return Some(LayoutBox::for_node(
+            node,
+            BoxContent::Inline(InlineContent::default()),
+        ));
     }
     if style.display == Display::Table {
         return Some(LayoutBox::for_node(
@@ -554,7 +581,10 @@ fn build_element_box(
         // A `Vec` reserves room for at least 4 elements on its first push. In a document with
         // many boxes holding a single text (table cells, say) that slack simply accumulates.
         spans.shrink_to_fit();
-        BoxContent::Inline(spans)
+        BoxContent::Inline(InlineContent {
+            spans,
+            strut: strut_node(dom, node),
+        })
     };
 
     Some(LayoutBox::for_node(node, content))
@@ -628,8 +658,8 @@ pub fn resolve_images(
         }
         // Descend into the atomic boxes that take part in a line (an inline `<img>` and
         // `display: inline-block`). Without this, an inline image would always count as a failed fetch.
-        BoxContent::Inline(spans) => {
-            for span in spans {
+        BoxContent::Inline(inline) => {
+            for span in &mut inline.spans {
                 if let Some(atomic) = span.atomic.as_deref_mut() {
                     resolve_images(atomic, dom, styles, image_cache);
                 }
@@ -702,12 +732,13 @@ fn build_children_boxes(
     let mut result = Vec::new();
     let mut pending_spans: Vec<InlineSpan> = Vec::new();
     let mut list_item_counter = list_item_start;
+    let strut = anonymous_strut_node(dom, child_ids);
 
     let mut rest = child_ids;
     while let Some((&child, after)) = rest.split_first() {
         let kind = child_kind(dom, styles, child);
         if kind == ChildKind::TablePart {
-            flush_pending_spans(&mut pending_spans, &mut result);
+            flush_pending_spans(&mut pending_spans, strut, &mut result);
             let (run, after_run) = rest.split_at(table_run_len(dom, styles, rest));
             result.extend(build_box_for_table_run(dom, styles, run));
             rest = after_run;
@@ -717,7 +748,7 @@ fn build_children_boxes(
         match kind {
             ChildKind::None | ChildKind::TablePart => {}
             ChildKind::Block => {
-                flush_pending_spans(&mut pending_spans, &mut result);
+                flush_pending_spans(&mut pending_spans, strut, &mut result);
                 if let Some(mut b) = build_box_for_element(dom, styles, child) {
                     apply_list_item_marker(styles, child, &mut b, &mut list_item_counter);
                     result.push(b);
@@ -729,7 +760,7 @@ fn build_children_boxes(
             }
         }
     }
-    flush_pending_spans(&mut pending_spans, &mut result);
+    flush_pending_spans(&mut pending_spans, strut, &mut result);
 
     result
 }
@@ -864,6 +895,7 @@ fn apply_first_letter(node: NodeId, style: &ComputedStyle, spans: &mut Vec<Inlin
             background_color: spans[span_index].background_color,
             relative_insets: spans[span_index].relative_insets.clone(),
             outside_inline_element: spans[span_index].outside_inline_element,
+            is_text_control: false,
         },
     );
 }
@@ -892,7 +924,7 @@ fn apply_list_item_marker(
     };
 
     if style.list_style_position == ListStylePosition::Inside {
-        if let BoxContent::Inline(spans) = &mut b.content {
+        if let BoxContent::Inline(InlineContent { spans, .. }) = &mut b.content {
             spans.insert(0, InlineSpan::block_text(node, format!("{text} ")));
             return;
         }
@@ -1077,6 +1109,25 @@ fn push_form_control_content(
     }
 }
 
+/// Whether `node` is a control with one line of text: a `<select>`, or an `<input>` other than
+/// a checkbox or a radio button.
+fn is_text_control(dom: &Dom, node: NodeId) -> bool {
+    let NodeData::Element { name, attrs, .. } = &dom.node(node).data else {
+        return false;
+    };
+    match &*name.local {
+        "select" => true,
+        "input" => !attrs.iter().any(|a| {
+            &*a.name.local == "type"
+                && matches!(
+                    a.value.trim().to_ascii_lowercase().as_str(),
+                    "checkbox" | "radio"
+                )
+        }),
+        _ => false,
+    }
+}
+
 /// The display text of a `<select>` (the selected `<option>`, or the first one if there is none).
 fn selected_option_text(dom: &Dom, select: NodeId) -> Option<String> {
     let mut first: Option<String> = None;
@@ -1154,7 +1205,10 @@ fn build_inline_block_box(
         // A `Vec` reserves room for at least 4 elements on its first push. In a document with
         // many boxes holding a single text (table cells, say) that slack simply accumulates.
         spans.shrink_to_fit();
-        BoxContent::Inline(spans)
+        BoxContent::Inline(InlineContent {
+            spans,
+            strut: strut_node(dom, node),
+        })
     };
 
     let mut b = LayoutBox::for_node(node, content);
@@ -1228,6 +1282,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
     let mut items = Vec::new();
     let mut pending_spans: Vec<InlineSpan> = Vec::new();
 
+    let strut = strut_node(dom, node);
     for child in box_children(dom, styles, node) {
         // A `::before`/`::after` is an item of its own, like a child element.
         let is_element = child.pseudo_element_of().is_some()
@@ -1238,7 +1293,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
             }
             // An element always becomes its own item, so the text accumulated so far is
             // settled as an anonymous item first.
-            flush_pending_spans(&mut pending_spans, &mut items);
+            flush_pending_spans(&mut pending_spans, strut, &mut items);
             if let Some(item) = build_box_for_element(dom, styles, child) {
                 items.push(item);
             }
@@ -1246,7 +1301,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
             collect_spans(dom, styles, child, &mut pending_spans);
         }
     }
-    flush_pending_spans(&mut pending_spans, &mut items);
+    flush_pending_spans(&mut pending_spans, strut, &mut items);
 
     FlexBox { items }
 }
@@ -1440,8 +1495,9 @@ fn build_row_cells(
                 node: Some(child),
                 colspan: read_colspan(dom, child),
                 rowspan: read_rowspan(dom, child),
-                content: build_box_for_element(dom, styles, child)
-                    .unwrap_or_else(|| LayoutBox::for_node(child, BoxContent::Inline(Vec::new()))),
+                content: build_box_for_element(dom, styles, child).unwrap_or_else(|| {
+                    LayoutBox::for_node(child, BoxContent::Inline(InlineContent::default()))
+                }),
             });
             continue;
         }
@@ -1558,7 +1614,30 @@ fn read_rowspan(dom: &Dom, node: NodeId) -> usize {
         .unwrap_or(1)
 }
 
-fn flush_pending_spans(pending: &mut Vec<InlineSpan>, result: &mut Vec<LayoutBox>) {
+/// The element that gives the lines of `container` their strut. In quirks mode and
+/// limited-quirks mode it is `None`: there the strut counts only on a line with text directly
+/// in the block (Quirks Mode Standard, "the line height calculation quirk"), and such text
+/// gives the line the same height by itself.
+fn strut_node(dom: &Dom, container: NodeId) -> Option<NodeId> {
+    dom.no_quirks.then_some(container)
+}
+
+/// [`strut_node`] for an anonymous box around some of `siblings`, which takes its font from
+/// their parent.
+fn anonymous_strut_node(dom: &Dom, siblings: &[NodeId]) -> Option<NodeId> {
+    let &first = siblings.first()?;
+    let parent = match first.pseudo_element_of() {
+        Some((element, _)) => element,
+        None => dom.parent(first)?,
+    };
+    strut_node(dom, parent)
+}
+
+fn flush_pending_spans(
+    pending: &mut Vec<InlineSpan>,
+    strut: Option<NodeId>,
+    result: &mut Vec<LayoutBox>,
+) {
     // Whitespace-only text creates no anonymous block (CSS2.1 9.2.2.1).
     // An atomic box (an inline `<img>` or `display: inline-block`) is meaningful content even
     // with an empty `text`, though, so one alone is enough to create an anonymous block
@@ -1568,7 +1647,10 @@ fn flush_pending_spans(pending: &mut Vec<InlineSpan>, result: &mut Vec<LayoutBox
     if has_meaningful_content {
         let mut spans = std::mem::take(pending);
         spans.shrink_to_fit();
-        result.push(LayoutBox::anonymous(BoxContent::Inline(spans)));
+        result.push(LayoutBox::anonymous(BoxContent::Inline(InlineContent {
+            spans,
+            strut,
+        })));
     }
     pending.clear();
 }
@@ -1689,7 +1771,7 @@ fn collect_spans_in_context(
             if &*name.local == "img" || is_inline_svg(dom, node) {
                 out.push(InlineSpan::atomic(
                     node,
-                    LayoutBox::for_node(node, BoxContent::Inline(Vec::new())),
+                    LayoutBox::for_node(node, BoxContent::Inline(InlineContent::default())),
                     context,
                 ));
                 return;
@@ -1709,7 +1791,10 @@ fn collect_spans_in_context(
             if styles.get(&node).map(|s| s.display) == Some(Display::InlineBlock) {
                 if let Some(mut atomic) = build_inline_block_box(dom, styles, node) {
                     atomic.marker = None;
-                    out.push(InlineSpan::atomic(node, atomic, context));
+                    out.push(InlineSpan {
+                        is_text_control: is_text_control(dom, node),
+                        ..InlineSpan::atomic(node, atomic, context)
+                    });
                 }
                 return;
             }
@@ -1786,7 +1871,11 @@ fn build_pseudo_element_box(
     let text = pseudo_element_text(styles, node)?;
     Some(LayoutBox::for_node(
         node,
-        BoxContent::Inline(vec![InlineSpan::block_text(node, text.to_string())]),
+        BoxContent::Inline(InlineContent {
+            spans: vec![InlineSpan::block_text(node, text.to_string())],
+            // All its text is its own, which is as tall as the strut.
+            strut: None,
+        }),
     ))
 }
 
@@ -1835,7 +1924,7 @@ mod tests {
 
     fn find_inline_spans(b: &LayoutBox) -> Option<&Vec<InlineSpan>> {
         match &b.content {
-            BoxContent::Inline(spans) => Some(spans),
+            BoxContent::Inline(inline) => Some(&inline.spans),
             BoxContent::Blocks(children) => children.iter().find_map(find_inline_spans),
             BoxContent::Image(_) => None,
             BoxContent::Table(table) => table
