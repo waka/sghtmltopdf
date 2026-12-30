@@ -1405,8 +1405,12 @@ fn place_split<T>(
                 return None;
             }
             let end_index = state.get(seg.page_index).boxes.len();
-            let (top, mut bottom) =
-                extent_of(&state.get(seg.page_index).boxes[seg.start_index..end_index]);
+            let boxes = &state.get(seg.page_index).boxes[seg.start_index..end_index];
+            let (top, _) = extent_of(boxes);
+            // Without the bottom margins: one that meets a page break is truncated (CSS
+            // Fragmentation 3 section 5.2), and what of the last one is inside the box is part
+            // of `end_content_bottom`.
+            let mut bottom = border_boxes_bottom(boxes);
             // The children alone leave out blank space the box still owns: a fragment that
             // continues on the next page runs to the page break, and the last one covers the
             // rest of its declared height.
@@ -1506,6 +1510,24 @@ fn extent_of(boxes: &[LaidOutBox]) -> (f32, f32) {
         }
     }
     (top, bottom)
+}
+
+/// The bottom of [`extent_of`] without the bottom margins.
+fn border_boxes_bottom(boxes: &[LaidOutBox]) -> f32 {
+    let mut bottom = f32::NEG_INFINITY;
+    for b in boxes {
+        let unit = b.fragmentation.unit_fragment();
+        // A fragment that only holds content is as tall as the margin boxes in it.
+        if unit != Some(UnitFragment::ContentOnly) {
+            bottom = bottom.max(border_box_bottom(b));
+        }
+        if let (Some(_), false, LaidOutContent::Blocks(content)) =
+            (unit, b.fragmentation.clips, &b.content)
+        {
+            bottom = bottom.max(border_boxes_bottom(content));
+        }
+    }
+    bottom
 }
 
 /// Assemble the [`Layout`] for drawing one fragment's worth of decoration (background and

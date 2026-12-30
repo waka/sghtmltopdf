@@ -1,0 +1,1 @@
+The background and side borders of a box split across pages no longer run into the margin at the bottom of the page. They went on past the end of the page by the bottom margin of the last child there, which the page break truncates. On the last page the background no longer covers a last child's bottom margin that collapses through the bottom of the box.
