@@ -230,7 +230,7 @@ mod convert {
     use std::hash::{BuildHasher, Hash, Hasher, RandomState};
     use std::sync::LazyLock;
 
-    use pdf_writer::{Chunk, Ref};
+    use pdf_writer::{Chunk, Primitive, Ref};
 
     use super::SvgFontDb;
     use crate::pdf::document::RefAllocator;
@@ -256,11 +256,8 @@ mod convert {
     }
 
     impl VectorGraphic {
-        /// Hash what the image was converted from, and return the length of the SVG.
-        ///
-        /// The converted chunk cannot be compared instead: svg2pdf keeps the resources of an
-        /// XObject in a `HashMap`, so an SVG with two gradients or two opacities comes out in
-        /// another order each time it is converted.
+        /// Hash what the image was converted from, and return the length of the SVG. The same
+        /// source gives the same chunk ([`in_document_order`]).
         pub(in crate::pdf) fn hash_content(&self, state: &mut impl Hasher) -> usize {
             self.source_hash.hash(state);
             self.source_len
@@ -348,6 +345,7 @@ mod convert {
         };
         let (chunk, root) =
             svg2pdf::to_chunk(&tree, conversion).map_err(|e| SvgError(e.to_string()))?;
+        let chunk = in_document_order(&chunk)?;
 
         // The intrinsic size is returned unrounded. Rounding a `width="40.6"` or a fractional
         // `viewBox` to an integer changes the aspect ratio and visibly shifts
@@ -363,6 +361,107 @@ mod convert {
                 source_len: bytes.len(),
             },
         ))
+    }
+
+    /// `chunk` with everything in an order that depends only on the SVG, so that converting a
+    /// document again gives the same PDF.
+    ///
+    /// svg2pdf keeps the resources of an XObject and the fonts in `HashMap`s, and writes both
+    /// in the order of the map, which is another one each time. Here the resources are sorted
+    /// by the number in their name and the fonts by their `Ref`, both given in the order the
+    /// SVG uses them. The other objects stay where they are. The `Ref`s of a font's parts are
+    /// still those of the map's order: [`renumber_into_document`] numbers them by position.
+    fn in_document_order(chunk: &Chunk) -> Result<Chunk, SvgError> {
+        let refs: Vec<Ref> = chunk.refs().collect();
+        let offsets = object_offsets(chunk, &refs)?;
+        let ends = offsets.iter().skip(1).map(|&(_, start)| start);
+        let mut objects = HashMap::new();
+        let mut fonts = Vec::new();
+        for (&(id, start), end) in offsets.iter().zip(ends.chain([chunk.len()])) {
+            let object = &chunk.as_bytes()[start..end];
+            let body = object
+                .strip_prefix(object_header(id).as_slice())
+                .and_then(|rest| rest.strip_suffix(ENDOBJ))
+                .ok_or_else(|| SvgError(format!("cannot read object {}", id.get())))?;
+            let (dictionary, _) = split_stream(body);
+            if find(dictionary, b"/Subtype /Type0\n").is_some() {
+                fonts.push(id);
+            }
+            let mut sorted = Chunk::with_capacity(object.len());
+            sorted
+                .indirect(id)
+                .primitive(RawObject(&sort_resources(body)));
+            objects.insert(id, sorted);
+        }
+        fonts.sort_unstable();
+
+        let mut ordered = Chunk::with_capacity(chunk.len());
+        for id in refs {
+            if !fonts.contains(&id) {
+                // A part of a font is already written: it comes after its font.
+                if let Some(object) = objects.remove(&id) {
+                    ordered.extend(&object);
+                }
+                continue;
+            }
+            // The place of the first font is that of all of them, each followed by its parts.
+            let mut pending: Vec<Ref> = fonts.iter().rev().copied().collect();
+            while let Some(id) = pending.pop() {
+                let Some(object) = objects.remove(&id) else {
+                    continue;
+                };
+                ordered.extend(&object);
+                // `renumber` is what finds the references in an object.
+                let mut references = Vec::new();
+                object.renumber(|reference| {
+                    references.push(reference);
+                    reference
+                });
+                pending.extend(references.into_iter().rev());
+            }
+        }
+        Ok(ordered)
+    }
+
+    /// An object that is already PDF syntax.
+    struct RawObject<'a>(&'a [u8]);
+
+    impl Primitive for RawObject<'_> {
+        fn write(self, buf: &mut Vec<u8>) {
+            buf.extend_from_slice(self.0);
+        }
+    }
+
+    /// The dictionary of an object, and its stream if it has one.
+    fn split_stream(object: &[u8]) -> (&[u8], &[u8]) {
+        object.split_at(find(object, b"\nstream\n").unwrap_or(object.len()))
+    }
+
+    /// Sort the entries of the resource dictionaries of an object. pdf-writer writes each on a
+    /// line of its own.
+    fn sort_resources(object: &[u8]) -> Vec<u8> {
+        let (dictionary, stream) = split_stream(object);
+        let mut lines: Vec<&[u8]> = dictionary.split(|&b| b == b'\n').collect();
+        for entries in
+            lines.chunk_by_mut(|a, b| resource_number(a).is_some() && resource_number(b).is_some())
+        {
+            entries.sort_by_key(|line| resource_number(line));
+        }
+        let mut sorted = lines.join(&b'\n');
+        sorted.extend_from_slice(stream);
+        sorted
+    }
+
+    /// The number in the name svg2pdf gave a resource, if `line` is the entry of one, such as
+    /// `/gs1 48 0 R`.
+    fn resource_number(line: &[u8]) -> Option<u32> {
+        let name = line.trim_ascii_start().strip_prefix(b"/")?;
+        let name = name.split(|&b| b == b' ').next()?;
+        let (kind, number) = name.split_at_checked(2)?;
+        if ![b"xo", b"po", b"gs", b"sh", b"fo", b"cs"].contains(&kind.try_into().ok()?) {
+            return None;
+        }
+        std::str::from_utf8(number).ok()?.parse().ok()
     }
 
     /// The usvg parse options.
@@ -481,22 +580,29 @@ mod convert {
         })
     }
 
+    /// What an object ends with in a `Chunk`.
+    const ENDOBJ: &[u8] = b"\nendobj\n\n";
+
+    /// What the object `id` starts with in a `Chunk`.
+    fn object_header(id: Ref) -> Vec<u8> {
+        format!("{} 0 obj\n", id.get()).into_bytes()
+    }
+
     /// Find the starting position of each object within `chunk`'s bytes.
     ///
     /// A `Chunk` keeps the offsets internally but does not expose them, so we scan on the
-    /// assumption of the layout `Chunk::renumber` writes (`{id} {gen} obj\n...\nendobj\n\n`
+    /// assumption of the layout pdf-writer writes (`{id} {gen} obj\n...\nendobj\n\n`
     /// running back to back in `refs()` order). An object's header is searched for anchored to
     /// the preceding `endobj`, so a stream's contents that happen to look like a header are
     /// not picked up. If even one is not found it returns an error
     /// (guessing at the xref would break the whole PDF).
     fn object_offsets(chunk: &Chunk, refs: &[Ref]) -> Result<Vec<(Ref, usize)>, SvgError> {
-        const ENDOBJ: &[u8] = b"\nendobj\n\n";
         let bytes = chunk.as_bytes();
         let mut offsets = Vec::with_capacity(refs.len());
         let mut pos = 0usize;
 
         for (i, &id) in refs.iter().enumerate() {
-            let header = format!("{} 0 obj\n", id.get()).into_bytes();
+            let header = object_header(id);
             let start = if i == 0 {
                 // The first object is at the start of the chunk.
                 bytes.starts_with(&header).then_some(0)
@@ -560,6 +666,44 @@ mod convert {
             let before = alloc.peek();
             assert!(renumber_into_document(&graphic, &mut alloc).is_err());
             assert_eq!(alloc.peek(), before);
+        }
+
+        #[test]
+        fn sorts_only_the_entries_of_resource_dictionaries() {
+            // The names of the PDF dictionaries are in no order, and must be left alone.
+            let object = b"<<\n  /Type /XObject\n  /BBox [0 0 1 1]\n  /Resources <<\n    \
+                /ExtGState <<\n      /gs10 4 0 R\n      /gs2 9 0 R\n      /gs0 7 0 R\n    >>\n    \
+                /ColorSpace <<\n      /cs1 [/ICCBased 5 0 R]\n      /cs0 [/ICCBased 6 0 R]\n    \
+                >>\n  >>\n>>\nstream\n/gs1 gs\n/gs0 gs\nendstream";
+            let sorted = b"<<\n  /Type /XObject\n  /BBox [0 0 1 1]\n  /Resources <<\n    \
+                /ExtGState <<\n      /gs0 7 0 R\n      /gs2 9 0 R\n      /gs10 4 0 R\n    >>\n    \
+                /ColorSpace <<\n      /cs0 [/ICCBased 6 0 R]\n      /cs1 [/ICCBased 5 0 R]\n    \
+                >>\n  >>\n>>\nstream\n/gs1 gs\n/gs0 gs\nendstream";
+            assert_eq!(
+                String::from_utf8_lossy(&sort_resources(object)),
+                String::from_utf8_lossy(sorted)
+            );
+        }
+
+        /// Two fonts of two parts each, in the order svg2pdf may write them: the font the SVG
+        /// uses second comes first, and the numbers of the parts follow that order.
+        #[test]
+        fn orders_fonts_by_their_ref_and_leaves_other_objects_in_place() {
+            let id = Ref::new;
+            let mut chunk = Chunk::new();
+            chunk.indirect(id(9)).primitive(1);
+            for (font, cid, cmap) in [(2, 3, 4), (1, 5, 6)] {
+                chunk
+                    .type0_font(id(font))
+                    .descendant_font(id(cid))
+                    .to_unicode(id(cmap));
+                chunk.indirect(id(cid)).primitive(2);
+                chunk.stream(id(cmap), b"/Subtype /Type0\n");
+            }
+            chunk.indirect(id(7)).primitive(3);
+            let ordered = in_document_order(&chunk).unwrap();
+            let refs: Vec<i32> = ordered.refs().map(Ref::get).collect();
+            assert_eq!(refs, [9, 1, 5, 6, 2, 3, 4, 7]);
         }
 
         #[cfg(feature = "svg-text")]
