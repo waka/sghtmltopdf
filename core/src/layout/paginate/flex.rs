@@ -3,8 +3,8 @@
 use super::super::block::LaidOutBox;
 use super::overflow::{row_fit_bottom, Overflow};
 use super::{
-    current_page_has_content, margin_box_top, new_page, place_box, place_leaf, visible_bottom,
-    PaginationState,
+    current_page_has_content, first_piece_bottom, margin_box_top, moves_for_edge, new_page,
+    place_box, place_leaf, visible_bottom, PaginationState,
 };
 
 /// The unit a flex container taller than a page is split into: a band grouping
@@ -54,6 +54,30 @@ pub(super) fn group_flex_items_into_bands(mut items: Vec<LaidOutBox>) -> Vec<Fle
     bands
 }
 
+/// The absolute Y of the bottom of the first piece of a flex container taller than a page: that
+/// of its topmost item, or its topmost band whole where that holds several. `None` without
+/// items.
+pub(super) fn flex_first_piece_bottom(items: &[LaidOutBox], page_height: f32) -> Option<f32> {
+    let mut items: Vec<&LaidOutBox> = items.iter().collect();
+    items.sort_by(|a, b| margin_box_top(a).total_cmp(&margin_box_top(b)));
+    let (first, rest) = items.split_first()?;
+    let bottom_of = |item: &LaidOutBox| margin_box_top(item) + item.layout.margin_box_height();
+    let mut band_bottom = bottom_of(first);
+    let mut is_alone = true;
+    for item in rest {
+        if margin_box_top(item) >= band_bottom - FLEX_BAND_EPSILON {
+            break;
+        }
+        band_bottom = band_bottom.max(bottom_of(item));
+        is_alone = false;
+    }
+    Some(if is_alone {
+        first_piece_bottom(first, page_height)
+    } else {
+        band_bottom
+    })
+}
+
 /// Places one flex band on a page. Called from [`place_split`](super::place_split).
 ///
 /// A band holding a single item (each item of a column flex) goes to
@@ -70,9 +94,14 @@ pub(super) fn place_flex_band(
     cursor: &mut f32,
 ) {
     if let [item] = band.items.as_mut_slice() {
+        // The band ends with the item's margin box, a box placed by itself with its border box.
+        if state.inner.edge_below > 0.0 {
+            state.inner.edge_below += item.layout.margin.bottom.max(0.0);
+        }
         place_box(item, page_height, state, cursor);
         return;
     }
+    let edge_below = std::mem::take(&mut state.inner.edge_below);
     let height = band.bottom - band.top;
     let fit_bottom = row_fit_bottom(band.items.iter(), band.top, band.bottom, page_height);
     // Overflow alone does not move the band off a page that holds nothing yet: the break would
@@ -80,6 +109,7 @@ pub(super) fn place_flex_band(
     let overflow_fits = *cursor + (fit_bottom - band.top) <= page_height;
     if (*cursor > 0.0 && *cursor + height > page_height)
         || (!overflow_fits && current_page_has_content(state))
+        || moves_for_edge(state, *cursor, height, edge_below, page_height)
     {
         new_page(state, cursor);
     }

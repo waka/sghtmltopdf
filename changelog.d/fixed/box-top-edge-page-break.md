@@ -1,0 +1,1 @@
+A box whose first child, line or row does not fit on the page now starts on the next page with its top border and padding. Only the content used to start there, at the very top, so the border was drawn above it in the page margin and the padding was lost. The same goes for a forced break (`break-before: page`) before the first child.

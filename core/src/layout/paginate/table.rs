@@ -110,6 +110,18 @@ pub(super) fn place_table(
         (top, first_row_top - extra_above - *cursor)
     };
 
+    // What has to fit below the last row. A bottom caption comes in between.
+    let edge_below = if table.caption.is_some() && !caption_is_top {
+        0.0
+    } else {
+        table.rows.last().map_or(0.0, |row| {
+            let content_bottom = container.layout.content.y + container.layout.content.height;
+            // The `border-spacing` below the row is no place to break the page.
+            let spacing = content_bottom - table_row_bottom(row);
+            container.edge_below(table_row_bottom(row), spacing)
+        })
+    };
+
     // The first piece of the table (see `table_first_piece_bottom`). When it does not fit in
     // what is left of the page, the whole table starts on the next one rather than leaving its
     // head alone at the bottom.
@@ -133,7 +145,12 @@ pub(super) fn place_table(
         // split across pages needs it on its last piece only.
         let closes_table = index + 1 == row_count && !matches!(kind, RowKind::Piece);
         let closing_gap = if closes_table {
-            table.trailing_gap
+            // Unless no page has room for both the row and the edge.
+            if cells_bottom - row_top + edge_below <= body_height {
+                edge_below.max(table.trailing_gap)
+            } else {
+                table.trailing_gap
+            }
         } else {
             0.0
         };
