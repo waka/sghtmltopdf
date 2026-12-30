@@ -1,4 +1,5 @@
-//! Floats and the text around them, as in browsers (CSS2.1 section 9.5).
+//! Floats and the text and blocks around them, as in browsers (CSS2.1 sections 9.5, 10.6.3 and
+//! 10.6.7).
 
 use sghtmltopdf::engine::{Engine, EngineOptions, FontSpec};
 use sghtmltopdf::fonts::{Font, FontCollection};
@@ -361,4 +362,77 @@ fn a_float_is_drawn_above_the_blocks_after_it_in_every_formatting_context() {
             "{wrapper}"
         );
     }
+}
+
+// ---- The height of a block with floats ----
+
+/// A block ends where its in-flow content does, and what follows it flows around the float.
+#[test]
+fn a_float_overflows_its_block() {
+    let float = "<div class=f></div>";
+    assert_boxes(
+        &format!("<div id=a>{float}text</div><div id=b>next</div>"),
+        &[("a", 0.0, 20.0), ("b", 20.0, 20.0)],
+    );
+    assert_lines(
+        &format!("<div>{float}one</div><p>two</p><p>three</p><p>four</p>"),
+        &[
+            ("one", 60.0, 0.0),
+            ("two", 60.0, 20.0),
+            ("three", 60.0, 40.0),
+            ("four", 0.0, 60.0),
+        ],
+    );
+    assert_boxes(
+        &format!("<div id=a style='padding-bottom: 5px'>{float}</div><div id=b>next</div>"),
+        &[("a", 0.0, 5.0), ("b", 5.0, 20.0)],
+    );
+}
+
+#[test]
+fn a_block_that_establishes_a_formatting_context_contains_its_floats() {
+    for style in [
+        "overflow: hidden",
+        "display: flow-root",
+        "display: inline-block",
+        "display: table-cell",
+        "float: left",
+    ] {
+        for content in [
+            "<div class=f></div>",
+            "<div><p><div class=f></div></p></div>",
+        ] {
+            assert_boxes(
+                &format!("<div id=a style='{style}; vertical-align: top'>{content}</div>"),
+                &[("a", 0.0, 50.0)],
+            );
+        }
+    }
+    assert_boxes(
+        "<div style='display: flex'><div id=a><div><div class=f></div></div></div></div>",
+        &[("a", 0.0, 50.0)],
+    );
+}
+
+#[test]
+fn a_clearfix_contains_the_floats_before_it() {
+    for clear in [
+        "<div style='clear: both'></div>",
+        "<br style='clear: both'>",
+        "<p>text</p><br style='clear: both'>",
+    ] {
+        assert_boxes(
+            &format!("<div id=a><div><div class=f></div></div>{clear}</div><div id=b>b</div>"),
+            &[("a", 0.0, 50.0), ("b", 50.0, 20.0)],
+        );
+    }
+}
+
+/// A block with only floats is empty, so its margins collapse into one.
+#[test]
+fn the_margins_of_a_block_with_only_a_float_collapse() {
+    assert_boxes(
+        "<div id=a>a</div><div style='margin: 10px 0 15px'><div class=f></div></div><div id=b>b</div>",
+        &[("a", 0.0, 20.0), ("b", 35.0, 20.0)],
+    );
 }

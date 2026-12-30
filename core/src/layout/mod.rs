@@ -14,8 +14,8 @@ mod white_space;
 
 pub(crate) use block::{
     collapse_adjacent_margins, establishes_formatting_context, has_visible_decoration,
-    layout_document_from_with_absolutes, layout_out_of_flow_root, resolve_border,
-    resolve_lpa_or_zero, resolve_padding, resolve_width_and_horizontal_margins,
+    layout_document_from_with_absolutes, layout_out_of_flow_root, lowest_float_bottom,
+    resolve_border, resolve_lpa_or_zero, resolve_padding, resolve_width_and_horizontal_margins,
     shift_box_y_in_place, PositionedBox, PositionedKind,
 };
 pub use block::{

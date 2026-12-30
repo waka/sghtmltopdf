@@ -1696,6 +1696,7 @@ fn child_kind(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: Node
                 // out as a block).
                 Some(Display::InlineBlock) | Some(Display::InlineFlex) => ChildKind::Inline,
                 Some(Display::Block)
+                | Some(Display::FlowRoot)
                 | Some(Display::Table)
                 | Some(Display::ListItem)
                 | Some(Display::Flex)

@@ -19,7 +19,7 @@
 
 | プロパティ | 対応 | 備考 |
 | - | - | - |
-| `display` | ⚠️ | `block`/`inline`/`inline-block`/`list-item`/`table`/`table-row`/`table-cell`/`table-caption`/`flex`/`inline-flex`/`none`のみ。`grid`は対応([Grid](#grid)節)。`inline-flex`は[Flexbox](#flexbox)節。`inline-grid`・`table-row-group`等のテーブル内部値・`flow-root`は非対応。`<thead>`/`<tbody>`/`<tfoot>`はUAスタイルで`block`のままだが、行収集が透過するのでテーブルとして機能する |
+| `display` | ⚠️ | `block`/`inline`/`inline-block`/`flow-root`/`list-item`/`table`/`table-row`/`table-cell`/`table-caption`/`flex`/`inline-flex`/`none`のみ。`grid`は対応([Grid](#grid)節)。`inline-flex`は[Flexbox](#flexbox)節。`inline-grid`・`table-row-group`等のテーブル内部値は非対応。`<thead>`/`<tbody>`/`<tfoot>`はUAスタイルで`block`のままだが、行収集が透過するのでテーブルとして機能する |
 | `visibility` | ⚠️ | `visible`/`hidden`/`collapse`。`collapse`は`hidden`と同一視(テーブル行/列の高さ再計算はしない)。継承プロパティ |
 | `overflow` | ⚠️ | `visible`以外(`hidden`/`scroll`/`auto`)は区別せず一律クリップ。クリップ領域はpadding boxで、`border-radius`があればborderの太さだけ半径を小さくした角丸(padding edge)に沿う。スクロールバーの概念は無い。`overflow-x`/`overflow-y`は非対応 |
 | `opacity` | ⚠️ | `<number>`/`<percentage>`を0〜1にクランプ。PDFの透明グループ+ExtGStateで実装。要素単位の合成で、`mix-blend-mode`等のブレンドは非対応 |
@@ -64,7 +64,7 @@
 
 | プロパティ | 対応 | 備考 |
 | - | - | - |
-| `float` | ✅ | `none`/`left`/`right`。`width: auto`のshrink-to-fitに対応。文中のfloatはその行と同じ高さに置く(`white-space: pre`の文中では次の行から) |
+| `float` | ✅ | `none`/`left`/`right`。`width: auto`のshrink-to-fitに対応。文中のfloatはその行と同じ高さに置く(`white-space: pre`の文中では次の行から)。ブロックからはみ出したfloatには、後続のブロックも回り込む([ストリーミングモード](../usage/cli/streaming.md)では、`<body>`直下の次の要素はfloatの下から始まる) |
 | `clear` | ✅ | `none`/`left`/`right`/`both` |
 | `position` | ⚠️ | `static`/`relative`/`absolute`/`fixed`。`sticky`は非対応。`absolute`/`fixed`には後述の制約あり |
 | `top` / `right` / `bottom` / `left` | ⚠️ | `absolute`/`fixed`では`bottom`単独指定による下端揃えが非対応(高さの循環参照を避けるため`top`基準に解決する)。`relative`では背景・枠線と中身(テキスト・画像・子ボックス)をまとめてずらすオフセットとして機能する。`relative`の`top`/`bottom`のパーセンテージは0扱い |

@@ -381,3 +381,27 @@ fn floats_in_text_are_drawn_where_batch_draws_them() {
         assert_streaming_matches_batch(&format!("<body>{body}</body>"));
     }
 }
+
+/// Each top-level element is laid out on its own, so the next one starts below a float that
+/// overflows this one, where batch flows it around the float.
+#[test]
+fn an_element_after_an_overflowing_float_starts_below_it() {
+    let html = r#"<!doctype html><style>@page { margin: 0 } body { margin: 0 }</style>
+        <body><div><div style="float: left; width: 50px; height: 100px"></div></div>
+        <div>one</div><div>two</div></body>"#;
+    let texts = page_texts(&render(html, Mode::Streaming));
+    let positions: Vec<(f32, f32)> = texts[0]
+        .iter()
+        .map(|(tm, _)| {
+            let numbers: Vec<f32> = tm.split(' ').filter_map(|n| n.parse().ok()).collect();
+            (numbers[4], numbers[5])
+        })
+        .collect();
+    let [one, two] = positions[..] else {
+        panic!("expected two texts: {positions:?}");
+    };
+    let page_height = sghtmltopdf::layout::PageSettings::default().size.height;
+    assert_eq!((one.0, two.0), (0.0, 0.0));
+    let line = one.1 - two.1;
+    assert!(page_height - one.1 > 100.0 && page_height - one.1 < 100.0 + line);
+}

@@ -132,6 +132,21 @@ impl FloatContext {
         }
     }
 
+    /// How many floats are registered on each side, for [`Self::bottom_since`].
+    pub fn count(&self) -> (usize, usize) {
+        (self.left.len(), self.right.len())
+    }
+
+    /// The bottom edge of the lowest float registered since [`Self::count`] returned `count`
+    /// (negative infinity if there is none).
+    pub fn bottom_since(&self, count: (usize, usize)) -> f32 {
+        self.left[count.0..]
+            .iter()
+            .chain(&self.right[count.1..])
+            .map(|e| e.bottom)
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
     /// Return the `(available_left, available_width)` not occupied by floats in the band
     /// from `y` to `y+height` (used by `inline.rs` to decide line wrapping).
     pub fn available_band(

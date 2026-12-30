@@ -10,6 +10,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Display {
     Block,
+    /// A block that establishes a formatting context, so it contains its floats and its
+    /// children's margins.
+    FlowRoot,
     Inline,
     /// Inline-level on the outside (it joins the parent's line) but laid out as a block
     /// inside: an unbreakable box.
