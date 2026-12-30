@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use sghtmltopdf::engine::{Engine, EngineOptions, FontSpec, Mode};
 use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
 use sghtmltopdf::layout::{
@@ -12,6 +13,7 @@ use sghtmltopdf::layout::{
     PageSize, Rect,
 };
 use sghtmltopdf::pdf::encode_pdf;
+use sghtmltopdf::sink::MemorySink;
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
 
 const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
@@ -675,11 +677,8 @@ fn numbered_lines(count: usize) -> String {
     (1..=count).map(|i| format!("x{i}<br>")).collect()
 }
 
-/// Lay `grid` out on 400x300 pages below a block `above`px tall, and check that it starts at
-/// the top of the second page with its `count` lines, and that no line is outside its page.
-/// Returns the text of the pages after that one.
-fn assert_moves_to_the_second_page(above: u32, grid: &str, count: usize) -> Vec<Vec<String>> {
-    let html = format!(r#"<div style="height: {above}px">above</div>{grid}"#);
+/// The lines of text on each 400x300 page as (text, in-page y), checked to be inside the page.
+fn small_page_lines(html: &str) -> Vec<Vec<(String, f32)>> {
     let css = "html, body { margin: 0; font-size: 14px; line-height: 20px } \
                table { border-spacing: 2px } td { padding: 0 } \
                .g { display: grid; grid-template-columns: 1fr 1fr }";
@@ -701,13 +700,26 @@ fn assert_moves_to_the_second_page(above: u32, grid: &str, count: usize) -> Vec<
             "{text:?} is outside its page: y={y}\n{html}"
         );
     }
+    pages
+        .into_iter()
+        .map(|page| page.into_iter().map(|(text, y, _)| (text, y)).collect())
+        .collect()
+}
+
+fn texts(page: &[(String, f32)]) -> Vec<String> {
+    page.iter().map(|(text, _)| text.clone()).collect()
+}
+
+/// Lay `grid` out on 400x300 pages below a block `above`px tall, and check that it starts at
+/// the top of the second page with its `count` lines, and that no line is outside its page.
+/// Returns the text of the pages after that one.
+fn assert_moves_to_the_second_page(above: u32, grid: &str, count: usize) -> Vec<Vec<String>> {
+    let html = format!(r#"<div style="height: {above}px">above</div>{grid}"#);
+    let pages = small_page_lines(&html);
     assert_eq!(pages[0].len(), 1, "only the block above: {pages:?}\n{html}");
     assert_eq!(pages[1].len(), count, "{pages:?}\n{html}");
     assert!(pages[1][0].1.abs() < 0.01, "{pages:?}\n{html}");
-    pages[2..]
-        .iter()
-        .map(|page| page.iter().map(|(text, ..)| text.clone()).collect())
-        .collect()
+    pages[2..].iter().map(|page| texts(page)).collect()
 }
 
 #[test]
@@ -736,6 +748,131 @@ fn rows_a_spanning_item_joins_move_to_the_next_page_together() {
     );
     let rest = assert_moves_to_the_second_page(100, &grid, 16);
     assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn rows_an_item_spans_three_or_more_of_move_to_the_next_page_together() {
+    // CSS Grid 1 section 12: a break between rows an item spans would fall inside that item,
+    // which is not split there. The first two rows would fit below the block.
+    let tall = numbered_lines(11);
+    for (above, span, beside) in [(100, 3, 0), (150, 3, 0), (150, 3, 3), (200, 5, 5)] {
+        let beside_items: String = (1..=beside).map(|i| format!("<div>r{i}</div>")).collect();
+        let grid = format!(
+            r#"<div class="g"><div style="grid-row: span {span}">{tall}</div>{beside_items}</div>"#
+        );
+        let rest = assert_moves_to_the_second_page(above, &grid, 11 + beside);
+        assert!(rest.is_empty(), "{rest:?}");
+    }
+}
+
+#[test]
+fn the_page_still_breaks_before_and_after_the_rows_an_item_spans() {
+    // One row above the three an item spans, and two below them.
+    let row = |name: &str| format!(r#"<div style="grid-column: span 2">{name}</div>"#);
+    let grid = |row_height: u32| {
+        format!(
+            r#"<div style="height: 100px">above</div><div class="g" style="grid-auto-rows: {row_height}px">{}<div style="grid-row: span 3">{}</div><div>r1</div><div>r2</div><div>r3</div>{}{}</div>"#,
+            row("before"),
+            numbered_lines(9),
+            row("after 1"),
+            row("after 2"),
+        )
+    };
+
+    // The five rows from the spanned ones on are 300px together, a whole page.
+    let pages = small_page_lines(&grid(60));
+    assert_eq!(pages.len(), 2, "{pages:?}");
+    assert_eq!(texts(&pages[0]), ["above", "before"]);
+    assert_eq!(pages[1].len(), 9 + 3 + 2, "{pages:?}");
+    for (name, y) in [("x1", 0.0), ("r3", 120.0), ("after 1", 180.0)] {
+        let line = pages[1].iter().find(|(text, _)| text == name).unwrap();
+        assert!((line.1 - y).abs() < 0.01, "{name}: {pages:?}");
+    }
+
+    // The page has room for the three spanned rows only.
+    let pages = small_page_lines(&grid(80));
+    assert_eq!(pages.len(), 3, "{pages:?}");
+    assert_eq!(texts(&pages[0]), ["above", "before"]);
+    assert_eq!(pages[1].len(), 9 + 3, "{pages:?}");
+    assert_eq!(texts(&pages[2]), ["after 1", "after 2"]);
+}
+
+#[test]
+fn rows_beside_an_item_spanning_more_than_a_page_are_not_lost() {
+    // No page holds all the rows the sidebar spans, so keeping them together would only draw
+    // the last ones below the foot of the page. That goes for 280px of rows below 30px of
+    // padding too.
+    for (count, padding) in [(20, 0), (40, 0), (7, 30)] {
+        let rows: String = (1..=count)
+            .map(|i| format!(r#"<div style="height: 40px">r{i}</div>"#))
+            .collect();
+        for above in [0, 100] {
+            let html = format!(
+                r#"<div style="height: {above}px">above</div><div class="g" style="padding-top: {padding}px"><div style="grid-row: 1 / span {count}">side</div>{rows}</div>"#
+            );
+            let seen: Vec<String> = small_page_lines(&html)
+                .iter()
+                .flat_map(|page| texts(page))
+                .filter(|text| text.starts_with('r'))
+                .collect();
+            let expected: Vec<String> = (1..=count).map(|i| format!("r{i}")).collect();
+            assert_eq!(seen, expected, "{html}");
+        }
+    }
+}
+
+#[test]
+fn rows_of_no_height_an_item_spans_move_with_its_text() {
+    // The gaps alone make room for the second item, so its six rows have no height. It starts
+    // at 111 + 20 + 10 + 100 + 10 = 251px, and the 50px of its gaps go past the page foot.
+    let html = r#"<div style="height: 111px">above</div><div class="g" style="grid-template-columns: 1fr; gap: 10px; padding: 10px; margin: 20px 0"><div style="grid-row: span 6">a1<br>a2<br>a3<br>a4<br>a5</div><div style="grid-row: span 6">b</div></div>after"#;
+    let pages = small_page_lines(html);
+    assert_eq!(pages.len(), 2, "{pages:?}");
+    assert_eq!(texts(&pages[0]), ["above", "a1", "a2", "a3", "a4", "a5"]);
+    assert_eq!(texts(&pages[1]), ["b", "after"]);
+    assert!(pages[1][0].1.abs() < 0.01, "{pages:?}");
+    // Below the 50px of gaps, the padding and the margin.
+    assert!((pages[1][1].1 - 80.0).abs() < 0.01, "{pages:?}");
+}
+
+#[test]
+fn a_heading_moves_with_the_rows_an_item_spans() {
+    // The page may break neither after the heading nor between the rows below it.
+    let html = format!(
+        r#"<div style="height: 110px">above</div><div style="break-after: avoid">heading</div><div class="g"><div style="grid-row: span 3">{}</div></div>"#,
+        numbered_lines(11)
+    );
+    let pages = small_page_lines(&html);
+    assert_eq!(pages.len(), 2, "{pages:?}");
+    assert_eq!(texts(&pages[0]), ["above"]);
+    assert_eq!(pages[1].len(), 12, "{pages:?}");
+}
+
+#[test]
+fn rows_an_item_spans_move_together_in_both_modes() {
+    for mode in [Mode::Batch, Mode::Streaming] {
+        let mut options = EngineOptions::default();
+        options.mode = mode;
+        options.fonts = vec![FontSpec {
+            path: FONT_PATH.into(),
+            index: 0,
+        }];
+        options.output.compress = false;
+        let mut engine = Engine::new(options, MemorySink::new());
+        let html = format!(
+            r#"<style>@page {{ size: 400px 300px; margin: 0 }} body {{ margin: 0; font-size: 14px; line-height: 20px }}</style><body><div style="height: 100px">above</div><div style="display: grid"><div style="grid-row: span 3">{}</div></div></body>"#,
+            numbered_lines(11)
+        );
+        engine.feed(html.as_bytes()).unwrap();
+        let pdf = engine.finish().unwrap();
+        // The lines of text drawn on each page.
+        let lines: Vec<usize> = String::from_utf8_lossy(&pdf)
+            .split("stream\n")
+            .filter(|s| s.starts_with("0.75 0 0 0.75 0 0 cm"))
+            .map(|s| s.matches("BT\n").count())
+            .collect();
+        assert_eq!(lines, [1, 11], "{mode:?}");
+    }
 }
 
 #[test]
