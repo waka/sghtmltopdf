@@ -508,7 +508,7 @@ pub(crate) fn build_box_for_inline_run(
         }
     }
     let mut boxes = Vec::new();
-    flush_pending_spans(&mut spans, &mut boxes);
+    flush_pending_spans(styles, &mut spans, &mut boxes);
     boxes.pop()
 }
 
@@ -740,7 +740,7 @@ fn build_children_boxes(
     while let Some((&child, after)) = rest.split_first() {
         let kind = child_kind(dom, styles, child);
         if kind == ChildKind::TablePart {
-            flush_pending_spans(&mut pending_spans, &mut result);
+            flush_pending_spans(styles, &mut pending_spans, &mut result);
             let (run, after_run) = rest.split_at(table_run_len(dom, styles, rest));
             result.extend(build_box_for_table_run(dom, styles, run));
             rest = after_run;
@@ -750,10 +750,10 @@ fn build_children_boxes(
         match kind {
             ChildKind::None | ChildKind::TablePart => {}
             ChildKind::Block => {
-                let in_text = has_content(&pending_spans)
+                let in_text = has_content(styles, &pending_spans)
                     && is_float_in_text(styles, child, first_text(&pending_spans, child));
                 if !in_text {
-                    flush_pending_spans(&mut pending_spans, &mut result);
+                    flush_pending_spans(styles, &mut pending_spans, &mut result);
                 }
                 if let Some(mut b) = build_box_for_element(dom, styles, child) {
                     apply_list_item_marker(styles, child, &mut b, &mut list_item_counter);
@@ -770,7 +770,7 @@ fn build_children_boxes(
             }
         }
     }
-    flush_pending_spans(&mut pending_spans, &mut result);
+    flush_pending_spans(styles, &mut pending_spans, &mut result);
 
     result
 }
@@ -1280,7 +1280,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
             }
             // An element always becomes its own item, so the text accumulated so far is
             // settled as an anonymous item first.
-            flush_pending_spans(&mut pending_spans, &mut items);
+            flush_pending_item(&mut pending_spans, &mut items);
             if let Some(item) = build_box_for_element(dom, styles, child) {
                 items.push(item);
             }
@@ -1288,7 +1288,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
             collect_spans(dom, styles, child, &mut pending_spans);
         }
     }
-    flush_pending_spans(&mut pending_spans, &mut items);
+    flush_pending_item(&mut pending_spans, &mut items);
 
     FlexBox { items }
 }
@@ -1600,22 +1600,50 @@ fn read_rowspan(dom: &Dom, node: NodeId) -> usize {
         .unwrap_or(1)
 }
 
-fn flush_pending_spans(pending: &mut Vec<InlineSpan>, result: &mut Vec<LayoutBox>) {
-    if has_content(pending) {
-        let mut spans = std::mem::take(pending);
-        spans.shrink_to_fit();
-        result.push(LayoutBox::anonymous(text_content(spans)));
+/// Turn a run of inline content between blocks into an anonymous block, or drop it if it makes
+/// no line: whitespace that collapses away creates no box (CSS2.1 9.2.2.1). A `<br>` does make
+/// a line, and so does whitespace that `white-space: pre` preserves.
+fn flush_pending_spans(
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    pending: &mut Vec<InlineSpan>,
+    result: &mut Vec<LayoutBox>,
+) {
+    if has_content(styles, pending) {
+        push_anonymous_block(pending, result);
     }
     pending.clear();
 }
 
-/// Whether `spans` hold anything to lay out. Whitespace-only text creates no anonymous block
-/// (CSS2.1 9.2.2.1). An atomic box (an inline `<img>` or `display: inline-block`) is meaningful
-/// content even with an empty `text`, though, so one alone is enough to create one.
-fn has_content(spans: &[InlineSpan]) -> bool {
+/// Turn the text between two elements of a flex or grid container into an anonymous item. Text
+/// of nothing but whitespace makes no item, preserved or not (CSS Flexbox 4).
+fn flush_pending_item(pending: &mut Vec<InlineSpan>, items: &mut Vec<LayoutBox>) {
+    if pending.iter().any(|span| !is_white_space(span)) {
+        push_anonymous_block(pending, items);
+    }
+    pending.clear();
+}
+
+/// Whether a span is nothing but whitespace. An atomic box (an inline `<img>` or
+/// `display: inline-block`) is content, though its `text` is empty.
+fn is_white_space(span: &InlineSpan) -> bool {
+    span.atomic.is_none() && white_space::is_collapsible_only(&span.text)
+}
+
+fn push_anonymous_block(pending: &mut Vec<InlineSpan>, result: &mut Vec<LayoutBox>) {
+    let mut spans = std::mem::take(pending);
+    spans.shrink_to_fit();
+    result.push(LayoutBox::anonymous(text_content(spans)));
+}
+
+/// Whether `spans` hold anything to lay out: see [`flush_pending_spans`].
+fn has_content(styles: &HashMap<NodeId, Rc<ComputedStyle>>, spans: &[InlineSpan]) -> bool {
+    let is_preserved = |span: &InlineSpan| {
+        !span.text.is_empty()
+            && styles.get(&span.node).map(|s| s.white_space) == Some(WhiteSpace::Pre)
+    };
     spans
         .iter()
-        .any(|span| span.atomic.is_some() || !white_space::is_collapsible_only(&span.text))
+        .any(|span| span.is_forced_break || is_preserved(span) || !is_white_space(span))
 }
 
 /// The content of a box that holds the text `spans`. Text with floats in it goes in an anonymous

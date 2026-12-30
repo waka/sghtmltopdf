@@ -1107,7 +1107,15 @@ fn layout_box_impl(
             place_atomic_inlines(&mut lines);
             // `text-overflow: ellipsis` is applied as post-processing after line layout.
             apply_text_overflow(&mut lines, &style, content_width, fonts);
-            let lines_height: f32 = lines.iter().map(|line| line.rect.height).sum();
+            // The lines follow each other with no space between them, except after a
+            // `<br clear>`, where the next one starts at the float's bottom. (The threshold keeps
+            // f32 rounding out of the sum.)
+            let cleared: f32 = lines
+                .windows(2)
+                .map(|pair| pair[1].rect.y - (pair[0].rect.y + pair[0].rect.height))
+                .filter(|&gap| gap > 0.01)
+                .sum();
+            let lines_height = lines.iter().map(|line| line.rect.height).sum::<f32>() + cleared;
             let height =
                 resolve_used_height(&style, &padding, &border, content_width, lines_height);
             (LaidOutContent::Inline(lines), height)

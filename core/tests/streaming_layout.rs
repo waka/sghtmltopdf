@@ -249,6 +249,15 @@ fn whitespace_between_top_level_elements_takes_no_space() {
     assert_streaming_matches_batch("<body>\n <div>a</div>\n   \n <div>b</div>\n</body>");
 }
 
+/// A `<br>` between blocks is a line of its own, so it moves what follows it down.
+#[test]
+fn a_br_between_top_level_elements_leaves_an_empty_line() {
+    let with_br = assert_streaming_matches_batch("<body><div>a</div><br><div>b</div></body>");
+    let without = assert_streaming_matches_batch("<body><div>a</div><div>b</div></body>");
+    assert_eq!(with_br[0][0], without[0][0]);
+    assert_ne!(with_br[0][1], without[0][1]);
+}
+
 /// Text directly under `<body>` goes in an anonymous block (CSS2.1 9.2.1.1) and is drawn.
 #[test]
 fn text_directly_under_body_is_drawn() {
