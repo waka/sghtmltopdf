@@ -60,7 +60,7 @@ mod overflow;
 mod streaming;
 mod table;
 
-use flex::{group_flex_items_into_bands, place_flex_band, FlexBand};
+use flex::{flex_first_piece_bottom, group_flex_items_into_bands, place_flex_band, FlexBand};
 use grid::{grid_run_fit_bottom, place_grid, single_row_overflows};
 use overflow::row_fit_bottom;
 pub(crate) use streaming::PositionedLeftovers;
@@ -619,6 +619,19 @@ fn place_box(
         }
     }
 
+    // The first thing in the box does not fit below its top padding and border, or has a forced
+    // break before it: the box starts on the next page with it, rather than losing that edge.
+    if b.layout.padding.top + b.layout.border.top > 0.0 && current_page_has_content(state) {
+        if starts_with_forced_break(b) {
+            force_page(state, cursor);
+        } else if first_piece_needs_next_page(b, *cursor, page_height) {
+            new_page(state, cursor);
+            state.inner.edge_below = edge_below;
+            place_box(b, page_height, state, cursor);
+            return;
+        }
+    }
+
     // While the children are handed out by `&mut`, the container's own scalar information is kept aside.
     let mut container = SplitContainer::take_from(b, edge_below);
     match &mut b.content {
@@ -901,7 +914,7 @@ fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) ->
 /// The absolute Y of the bottom of the first piece of `b` the page cannot break inside: the
 /// first line (or `orphans` lines), table row or grid row, or the first child's own first
 /// piece (with the siblings it avoids a break with). A box that is not split (an image, a flex
-/// container, one with `break-inside: avoid` that fits a page) counts whole.
+/// container that fits a page, one with `break-inside: avoid` that does) counts whole.
 fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
     let bottom = visible_bottom(b);
     if b.fragmentation.break_inside == BreakInside::Avoid && unbroken_height(b) <= page_height
@@ -923,6 +936,9 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         {
             grid_run_fit_bottom(&grid.rows, 0, page_height)
         }
+        LaidOutContent::Flex(items) if unbroken_height(b) > page_height => {
+            flex_first_piece_bottom(items, page_height).unwrap_or(bottom)
+        }
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
             if lines.len() > 1
@@ -937,6 +953,36 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         | LaidOutContent::Inline(_)
         | LaidOutContent::Flex(_)
         | LaidOutContent::Image(_) => bottom,
+    }
+}
+
+/// Whether the first piece of `b` (see [`first_piece_bottom`]), with the top edge of `b` above it,
+/// does not fit below `cursor` but does on the next page. Not for a table or grid, which finds
+/// that out by itself, nor for a box that starts with a float, which can stay without the rest.
+fn first_piece_needs_next_page(b: &LaidOutBox, cursor: f32, page_height: f32) -> bool {
+    match &b.content {
+        LaidOutContent::Table(_) | LaidOutContent::Grid(_) => return false,
+        LaidOutContent::Blocks(children) if children.first().is_some_and(|c| c.is_float) => {
+            return false;
+        }
+        _ => {}
+    }
+    let height = first_piece_bottom(b, page_height) - margin_box_top(b);
+    // The top margin is truncated at the break.
+    cursor + height > page_height + OVERFLOW_EPSILON
+        && height - b.layout.margin.top.max(0.0) <= page_height
+}
+
+/// Whether `b` starts with a child that has a forced break before it, at any depth. The break is
+/// then one before `b` (CSS Fragmentation 3 section 3.1).
+fn starts_with_forced_break(b: &LaidOutBox) -> bool {
+    match &b.content {
+        LaidOutContent::Blocks(children) => children.first().is_some_and(|child| {
+            !child.is_float
+                && (child.fragmentation.break_before == BreakBetween::Always
+                    || starts_with_forced_break(child))
+        }),
+        _ => false,
     }
 }
 

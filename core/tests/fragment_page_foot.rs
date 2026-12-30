@@ -451,3 +451,122 @@ fn the_padding_of_an_undecorated_box_moves_nothing() {
     );
     assert_eq!(edge_fragments("p", &html), [(0, 490.0, 590.0)]);
 }
+
+// When the first thing in a box does not fit below what precedes the box, the whole box starts on
+// the next page: the page cannot break between the top border and padding and that first thing
+// (CSS Fragmentation 3 section 4.1). The positions are also Chrome's, except where noted.
+
+/// The fragments of `class` in `body` below a block of `height`.
+fn fragments_below(height: u32, class: &str, body: &str, css: &str) -> Vec<(usize, f32, f32)> {
+    let css = format!(
+        ".plain p {{ margin: 0; height: 100px }} .top {{ border: 4px solid }} \
+         table {{ border-spacing: 0 }} td {{ padding: 0; height: 100px }} {css}"
+    );
+    let html = format!(r#"<div class="plain">{}{body}</div>"#, fill(height));
+    fragments(class, &html, &css)
+}
+
+#[test]
+fn a_box_whose_first_child_does_not_fit_starts_on_the_next_page() {
+    let html = format!(r#"<div class="top">{}</div>"#, paragraphs(3));
+    assert_eq!(fragments_below(520, "top", &html, ""), [(1, 0.0, 308.0)]);
+    // The first child just fits.
+    assert_eq!(
+        fragments_below(496, "top", &html, ""),
+        [(0, 496.0, 600.0), (1, 0.0, 204.0)]
+    );
+    // The margin of the box meets the break, and its padding does not.
+    assert_eq!(
+        fragments_below(
+            500,
+            "top",
+            &html,
+            ".top { margin-top: 10px; padding-top: 20px }"
+        ),
+        [(1, 0.0, 328.0)]
+    );
+    // Nor does the margin of the child.
+    let html = format!(
+        r#"<div class="top"><div style="margin-top: 15px"><p></p></div>{}</div>"#,
+        paragraphs(2)
+    );
+    assert_eq!(fragments_below(520, "top", &html, ""), [(1, 0.0, 323.0)]);
+}
+
+#[test]
+fn nested_boxes_start_on_the_next_page_together() {
+    let html = format!(
+        r#"<div class="top outer"><div class="top inner">{}</div></div>"#,
+        paragraphs(3)
+    );
+    assert_eq!(fragments_below(520, "outer", &html, ""), [(1, 0.0, 316.0)]);
+    assert_eq!(fragments_below(520, "inner", &html, ""), [(1, 4.0, 312.0)]);
+}
+
+#[test]
+fn a_box_whose_first_lines_do_not_fit_starts_on_the_next_page() {
+    // One line would fit, but `orphans` asks for two.
+    let html = format!(r#"<div class="top">{}</div>"#, ["x"; 6].join("<br>"));
+    assert_eq!(fragments_below(570, "top", &html, ""), [(1, 0.0, 128.0)]);
+}
+
+#[test]
+fn a_box_around_a_table_or_flex_items_that_do_not_fit_starts_on_the_next_page() {
+    let rows = "<tr><td></td></tr>".repeat(3);
+    let html = format!(r#"<div class="top"><table>{rows}</table></div>"#);
+    // Chrome splits the empty cells of this table.
+    assert_eq!(fragments_below(520, "top", &html, ""), [(1, 0.0, 308.0)]);
+
+    // Chrome leaves the top border alone at the foot of the page here.
+    let column = "display: flex; flex-direction: column";
+    let html = format!(
+        r#"<div class="top" style="{column}">{}</div>"#,
+        paragraphs(7)
+    );
+    let expected = [(1, 0.0, 600.0), (2, 0.0, 204.0)];
+    assert_eq!(fragments_below(520, "top", &html, ""), expected);
+    let html = format!(
+        r#"<div class="top"><div style="{column}">{}</div></div>"#,
+        paragraphs(7)
+    );
+    assert_eq!(fragments_below(520, "top", &html, ""), expected);
+}
+
+#[test]
+fn the_top_padding_of_an_undecorated_box_goes_with_its_first_child() {
+    let html = r#"<div style="padding-top: 12px"><p class="p"></p><p></p><p></p></div>"#;
+    assert_eq!(fragments_below(520, "p", html, ""), [(1, 12.0, 112.0)]);
+}
+
+/// A forced break before the first child is one before the box (CSS Fragmentation 3 section 3.1),
+/// which keeps its margin after it (section 5.2).
+#[test]
+fn a_forced_break_before_the_first_child_moves_the_whole_box() {
+    let html = format!(
+        r#"<div class="top outer"><div class="top inner"><div style="break-before: page"><p></p></div></div>{}</div>"#,
+        paragraphs(2)
+    );
+    assert_eq!(fragments_below(100, "outer", &html, ""), [(1, 0.0, 316.0)]);
+    assert_eq!(fragments_below(100, "inner", &html, ""), [(1, 4.0, 112.0)]);
+    assert_eq!(
+        fragments_below(100, "outer", &html, ".outer { margin-top: 10px }"),
+        [(1, 10.0, 326.0)]
+    );
+}
+
+/// A float that fits stays with the top of its box.
+#[test]
+fn a_box_that_starts_with_a_float_stays_with_it() {
+    let html = format!(
+        r#"<div class="top"><div class="float" style="float: left; height: 30px; width: 20px"></div>{}</div>"#,
+        paragraphs(3)
+    );
+    assert_eq!(
+        fragments_below(520, "float", &html, ""),
+        [(0, 524.0, 554.0)]
+    );
+    assert_eq!(
+        fragments_below(520, "top", &html, ""),
+        [(0, 520.0, 600.0), (1, 0.0, 304.0)]
+    );
+}
