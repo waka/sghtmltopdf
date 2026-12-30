@@ -1,8 +1,10 @@
 //! Floats and the text around them, as in browsers (CSS2.1 section 9.5).
 
+use sghtmltopdf::engine::{Engine, EngineOptions, FontSpec};
 use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
 use sghtmltopdf::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings};
+use sghtmltopdf::sink::MemorySink;
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
 
 mod common;
@@ -11,8 +13,8 @@ mod common;
 const CSS: &str = "@page { size: 300px 200px; margin: 0 } body, p { margin: 0 } \
                    body { font-size: 14px; line-height: 20px } \
                    table { border-spacing: 0 } td { padding: 0 } \
-                   .f { float: left; width: 60px; height: 50px } .r { float: right } \
-                   .s { height: 10px } .wide { width: 250px } \
+                   .f { float: left; width: 60px; height: 50px; background: #c00 } .r { float: right } \
+                   .s { height: 10px } .wide { width: 250px } .bg { background: #0c0 } \
                    .after::after { content: 'after'; float: right; width: 50px }";
 
 /// Where the elements with an `id` and the lines of text are on the first page.
@@ -121,6 +123,36 @@ fn assert_close(body: &str, actual: &[(&str, f32, f32)], expected: &[(&str, f32,
                 .all(|(a, e)| { a.0 == e.0 && (a.1 - e.1).abs() < 0.1 && (a.2 - e.2).abs() < 0.1 }),
         "{body}: got {actual:?}, expected {expected:?}"
     );
+}
+
+/// The fill colours of each page in the order they are drawn: `F` for a float, `B` for the
+/// background of a block.
+fn painted(body: &str) -> Vec<String> {
+    let mut options = EngineOptions::default();
+    options.fonts = vec![FontSpec {
+        path: common::font("DejaVuSans.ttf"),
+        index: 0,
+    }];
+    options.output.compress = false;
+    let mut engine = Engine::new(options, MemorySink::new());
+    engine
+        .feed(format!("<!doctype html><style>{CSS}</style><body>{body}").as_bytes())
+        .unwrap();
+    let pdf = engine.finish().unwrap();
+    String::from_utf8_lossy(&pdf)
+        .split("stream\n")
+        .filter(|stream| stream.starts_with("0.75 0 0 0.75 0 0 cm"))
+        .map(|stream| {
+            stream
+                .lines()
+                .filter_map(|line| match line {
+                    "0.8 0 0 rg" => Some('F'),
+                    "0 0.8 0 rg" => Some('B'),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
 }
 
 // ---- Floats in a line of text (section 9.5.1) ----
@@ -275,4 +307,58 @@ fn the_width_of_an_inline_block_is_relative_to_the_block_and_not_to_the_space_be
          <span id=a style='display: inline-block; width: 60%; height: 20px'></span>",
         &[("a", 50.0, 20.0)],
     );
+}
+
+// ---- Floats are drawn above the backgrounds of the blocks beside them (Appendix E) ----
+
+#[test]
+fn a_float_is_drawn_above_the_blocks_after_it() {
+    let after = "<div class=bg>a</div><div><div class=bg>b</div></div>";
+    let float = "<div class=f></div>";
+    // On one page, and in a parent split across two.
+    assert_eq!(painted(&format!("{float}{after}")), ["BBF"]);
+    let tall = "<div style='height: 180px'></div>";
+    assert_eq!(painted(&format!("{float}{after}{tall}")), ["BBF", ""]);
+    assert_eq!(
+        painted(&format!(
+            "<div class=bg style='position: relative'>{float}{after}{tall}</div>"
+        )),
+        ["BBBF", "B"]
+    );
+}
+
+/// The content of a float split across pages goes with it.
+#[test]
+fn a_float_split_across_pages_is_drawn_above_the_blocks_beside_it() {
+    let side = "<div style='height: 90px; background: #c00'></div>".repeat(3);
+    let rows = "<div class=bg>a</div>".repeat(12);
+    assert_eq!(
+        painted(&format!(
+            "<div class=f style='height: auto'>{side}</div>{rows}"
+        )),
+        ["BBBBBBBBBBFFF", "BBFF"]
+    );
+}
+
+/// What is drawn as a whole, or clips its content, orders its own content.
+#[test]
+fn a_float_is_drawn_above_the_blocks_after_it_in_every_formatting_context() {
+    let content = "<div class=f></div><div class=bg>a</div>";
+    for wrapper in [
+        "overflow: hidden",
+        "position: relative",
+        "transform: translate(1px)",
+        "float: right",
+        "display: inline-block",
+        "display: table-cell",
+        "visibility: visible",
+    ] {
+        assert_eq!(
+            painted(&format!(
+                "<div><div class=bg style='{wrapper}'>{content}</div></div>"
+            )),
+            ["BBF"],
+            "{wrapper}"
+        );
+    }
 }

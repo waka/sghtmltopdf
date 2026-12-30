@@ -1,0 +1,1 @@
+A float is no longer hidden behind the backgrounds and borders of the blocks after it when the block they are in spans pages. Such a document lost the text of a floated sidebar, for example. The backgrounds and borders are now drawn below the floats, as in browsers (CSS 2.1 Appendix E).

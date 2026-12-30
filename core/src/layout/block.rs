@@ -1945,7 +1945,7 @@ fn intrinsic_ratio(image: &ImageBoxContent) -> Option<f32> {
 /// (CSS2.1 section 9.4.1). Flex and grid items do too, but that follows from their parent,
 /// so their callers say so through `layout_box_impl`'s `own_formatting_context`. The root
 /// element is left out: its margins are 0 by default, and it is laid out as an ordinary block.
-fn establishes_formatting_context(style: &ComputedStyle) -> bool {
+pub(crate) fn establishes_formatting_context(style: &ComputedStyle) -> bool {
     style.float != Float::None
         || style.position.is_out_of_flow()
         || style.overflow != Overflow::Visible

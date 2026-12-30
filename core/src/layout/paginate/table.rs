@@ -814,7 +814,7 @@ fn flush_table_fragment(
         marker: None,
         link: container.link.clone(),
     };
-    state.active_mut().boxes.push(fragment);
+    state.push_box(fragment);
 }
 
 /// The absolute Y of the top of a table row's margin box (the topmost among its cells, or the

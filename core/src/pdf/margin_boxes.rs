@@ -15,7 +15,7 @@ use crate::style::{
 };
 
 use super::document::{
-    allocate_opacity_forms, collect_line_usage, render_box, to_pdf_y, RefAllocator, RenderTarget,
+    allocate_opacity_forms, collect_line_usage, render_boxes, to_pdf_y, RefAllocator, RenderTarget,
 };
 use super::font::FontUsage;
 use super::img::{ImageIds, PreparedImage};
@@ -194,7 +194,7 @@ struct ShapedMarginBox {
 ///
 /// It holds a laid-out list of boxes plus the `PageSettings` its drawing is relative to.
 /// Making that a dedicated `PageSettings` aligned to the margin area lets the existing
-/// `render_box` (which derives y coordinates from `settings`) be reused unchanged.
+/// `render_boxes` (which derives y coordinates from `settings`) be reused unchanged.
 #[derive(Clone)]
 pub struct PageOverlay {
     pub boxes: Vec<LaidOutBox>,
@@ -252,21 +252,19 @@ pub(super) fn render_page_overlay(
     content.clip_nonzero();
     content.end_path();
 
-    for b in &overlay.boxes {
-        render_box(
-            content,
-            b,
-            &overlay.styles,
-            fonts,
-            &overlay.settings,
-            text_fonts,
-            image_ids,
-            &overlay.background_images,
-            alpha_gs_names,
-            &opacity_form_ids,
-            &mut pending_forms,
-        );
-    }
+    render_boxes(
+        content,
+        &overlay.boxes,
+        &overlay.styles,
+        fonts,
+        &overlay.settings,
+        text_fonts,
+        image_ids,
+        &overlay.background_images,
+        alpha_gs_names,
+        &opacity_form_ids,
+        &mut pending_forms,
+    );
     content.restore_state();
     pending_forms
 }

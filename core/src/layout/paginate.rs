@@ -115,6 +115,9 @@ struct PaginationBuffer {
     /// or the start of the document. Until something is placed on the page, a top margin
     /// meeting its top edge is truncated (see [`truncated_top_margin`]).
     unforced_page_start: bool,
+    /// Whether a float is being placed. Every box put on a page for it is marked as one
+    /// ([`LaidOutBox::is_float`]), so that it is drawn above the blocks beside it.
+    placing_float: bool,
     /// Whether the first page holds content that is not in `buffer`: that above a table row
     /// whose cells are paginated on their own (see [`current_page_is_occupied`]).
     starts_below_content: bool,
@@ -129,6 +132,7 @@ impl PaginationBuffer {
             active: 0,
             flow_entry: vec![0],
             unforced_page_start: false,
+            placing_float: false,
             starts_below_content: false,
         }
     }
@@ -191,6 +195,12 @@ impl<'a> PaginationState<'a> {
         &mut self.inner.buffer[absolute - self.inner.flushed]
     }
 
+    /// Put `b` on the page the flow is on.
+    fn push_box(&mut self, mut b: LaidOutBox) {
+        b.is_float = self.inner.placing_float;
+        self.active_mut().boxes.push(b);
+    }
+
     /// Move the flow on to the next page: one a float already started if there is one,
     /// otherwise a new page.
     fn advance_page(&mut self) {
@@ -243,6 +253,7 @@ impl<'a> PaginationState<'a> {
         set_aside: Vec<Vec<LaidOutBox>>,
         mut fragments: HashMap<usize, LaidOutBox>,
     ) {
+        let is_float = self.inner.placing_float;
         let last_page = (first_page..self.len())
             .rev()
             .find(|&page| !self.get(page).boxes.is_empty());
@@ -263,6 +274,7 @@ impl<'a> PaginationState<'a> {
                     },
                     None => content_only_fragment(container.node, &container.layout, content),
                 };
+                fragment.is_float = is_float;
                 if Some(page) != last_page {
                     fragment.fragmentation.set_content_overflows(true);
                 }
@@ -280,7 +292,9 @@ impl<'a> PaginationState<'a> {
     fn place_float(&mut self, place: impl FnOnce(&mut Self)) {
         let origin = self.current_index();
         self.enter_split();
+        let in_float = std::mem::replace(&mut self.inner.placing_float, true);
         place(self);
+        self.inner.placing_float = in_float;
         self.inner.active = origin;
         self.exit_split();
     }
@@ -1451,10 +1465,7 @@ fn place_split<T>(
                 // `place_split` again. A fragment made only to carry a marker paints
                 // neither background nor border.
                 has_visible_decoration: needs_decoration,
-                // A decoration fragment is not itself a float: even when `b` is
-                // one, the fragment travels with the rest of `place_split`'s loop
-                // as part of the normal flow, so this has to stay `false`.
-                is_float: false,
+                is_float: state.inner.placing_float,
                 content: LaidOutContent::Blocks(Vec::new()),
                 marker,
                 link: container.link.clone(),
@@ -1599,7 +1610,7 @@ fn place_line(line: &LineBox, page_height: f32, state: &mut PaginationState<'_>,
         link: None,
     };
     *cursor += line.rect.height;
-    state.active_mut().boxes.push(fragment);
+    state.push_box(fragment);
 }
 
 /// Whether [`place_box`] can split `b` instead of moving it whole to the next page.
@@ -1641,7 +1652,7 @@ fn place_leaf(b: &mut LaidOutBox, state: &mut PaginationState<'_>, cursor: &mut 
     shift_box_y_in_place(&mut translated, shift);
 
     *cursor += height;
-    state.active_mut().boxes.push(translated);
+    state.push_box(translated);
 }
 
 /// Start a new page at an unforced break: one taken because content did not fit, or moved by

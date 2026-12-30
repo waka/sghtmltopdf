@@ -27,7 +27,8 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect as PdfRect, Ref, TextStr};
 use crate::fonts::FontCollection;
 use crate::html::NodeId;
 use crate::layout::{
-    LaidOutBox, LaidOutContent, LineBox, Page, PageSettings, TableSection, UnitFragment,
+    establishes_formatting_context, LaidOutBox, LaidOutContent, LineBox, Page, PageSettings,
+    TableSection, UnitFragment,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -70,6 +71,20 @@ pub(super) struct RenderTarget<'a> {
     grayscale: bool,
     /// Present when writing a tagged PDF. Every `tag_*` method is a no-op without it.
     tagger: Option<&'a mut Tagger>,
+    backgrounds: BlockBackgrounds,
+}
+
+/// When the backgrounds and borders of the in-flow blocks about to be drawn are drawn. They are
+/// a layer below floats (CSS2.1 Appendix E), so a block beside a float before it must not cover
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BlockBackgrounds {
+    /// Not decided yet: what is drawn next is the content of a new formatting context.
+    Undecided,
+    /// Each with its own block, since no float is in the way.
+    WithBlock,
+    /// All of them are drawn already (see [`draw_backgrounds_below_floats`]).
+    Drawn,
 }
 
 impl<'a> RenderTarget<'a> {
@@ -78,6 +93,7 @@ impl<'a> RenderTarget<'a> {
             content,
             grayscale,
             tagger: None,
+            backgrounds: BlockBackgrounds::Undecided,
         }
     }
 
@@ -415,21 +431,19 @@ pub fn encode_pdf_with_options(
         content.transform([output.scale, 0.0, 0.0, output.scale, 0.0, 0.0]);
         // A wrapper interposing the colour conversion.
         let mut target = RenderTarget::new(&mut content, output.grayscale);
-        for b in &page.boxes {
-            render_box(
-                &mut target,
-                b,
-                styles,
-                fonts,
-                settings,
-                &text_fonts,
-                &image_ids,
-                background_images,
-                &alpha_gs_names,
-                &opacity_form_ids,
-                &mut pending_forms,
-            );
-        }
+        render_boxes(
+            &mut target,
+            &page.boxes,
+            styles,
+            fonts,
+            settings,
+            &text_fonts,
+            &image_ids,
+            background_images,
+            &alpha_gs_names,
+            &opacity_form_ids,
+            &mut pending_forms,
+        );
         let content_bytes = content.finish();
 
         // Collect the `<a href>` annotations and the positions of the anchors landing on this page.
@@ -937,6 +951,166 @@ fn push_unique_image(out: &mut Vec<Rc<PreparedImage>>, image: &Rc<PreparedImage>
     }
 }
 
+/// Draw the boxes of a page (or of a header or footer).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_boxes(
+    content: &mut RenderTarget<'_>,
+    boxes: &[LaidOutBox],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    settings: &PageSettings,
+    text_fonts: &TextFonts<'_>,
+    image_ids: &HashMap<usize, ImageIds>,
+    background_images: &HashMap<NodeId, Rc<PreparedImage>>,
+    alpha_gs_names: &[String],
+    opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
+    pending_forms: &mut Vec<(Ref, Vec<u8>)>,
+) {
+    draw_backgrounds_below_floats(
+        content,
+        boxes,
+        styles,
+        settings,
+        image_ids,
+        background_images,
+        alpha_gs_names,
+    );
+    for b in boxes {
+        render_box(
+            content,
+            b,
+            styles,
+            fonts,
+            settings,
+            text_fonts,
+            image_ids,
+            background_images,
+            alpha_gs_names,
+            opacity_form_ids,
+            pending_forms,
+        );
+    }
+}
+
+/// Where the background or border of one of `boxes` (or of a block in them) would cover a float
+/// before it, draw those of all the in-flow blocks now, before the floats and the text.
+fn draw_backgrounds_below_floats(
+    content: &mut RenderTarget<'_>,
+    boxes: &[LaidOutBox],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    settings: &PageSettings,
+    image_ids: &HashMap<usize, ImageIds>,
+    background_images: &HashMap<NodeId, Rc<PreparedImage>>,
+    alpha_gs_names: &[String],
+) {
+    let mut float_bottom = f32::NEG_INFINITY;
+    if !covers_a_float(boxes, &mut float_bottom) {
+        content.backgrounds = BlockBackgrounds::WithBlock;
+        return;
+    }
+    let mut pending: Vec<&LaidOutBox> = boxes.iter().rev().collect();
+    while let Some(b) = pending.pop() {
+        let style = b
+            .node
+            .and_then(|n| styles.get(&n))
+            .cloned()
+            .unwrap_or_default();
+        if !is_in_flow_block(b, &style) {
+            continue;
+        }
+        if !style.visibility.is_hidden() {
+            render_own_decoration(
+                content,
+                b,
+                &style,
+                settings,
+                image_ids,
+                background_images,
+                alpha_gs_names,
+            );
+        }
+        if let LaidOutContent::Blocks(children) = &b.content {
+            pending.extend(children.iter().rev());
+        }
+    }
+    content.backgrounds = BlockBackgrounds::Drawn;
+}
+
+/// Whether a block in `boxes` with a background or a border starts above the bottom of a float
+/// before it (`float_bottom`: the lowest one so far).
+fn covers_a_float(boxes: &[LaidOutBox], float_bottom: &mut f32) -> bool {
+    boxes.iter().any(|b| {
+        let border_box = b.layout.border_box();
+        if b.is_float {
+            *float_bottom = float_bottom.max(border_box.y + border_box.height);
+            return false;
+        }
+        (b.has_visible_decoration && border_box.y < *float_bottom)
+            || matches!(&b.content, LaidOutContent::Blocks(children)
+                if covers_a_float(children, float_bottom))
+    })
+}
+
+/// Whether `b` is an in-flow block whose background and borders are in the layer below floats.
+/// A positioned box, one with `opacity` or `transform`, and one that establishes a formatting
+/// context are drawn as a whole instead.
+fn is_in_flow_block(b: &LaidOutBox, style: &ComputedStyle) -> bool {
+    if b.is_float || style.opacity < 1.0 || !style.transform.is_empty() {
+        return false;
+    }
+    match &b.content {
+        // The background of a box split across pages: its content is beside it, not in it.
+        LaidOutContent::Blocks(children) if children.is_empty() => {
+            matches!(style.position, Position::Static | Position::Relative)
+        }
+        LaidOutContent::Blocks(_) | LaidOutContent::Inline(_) => {
+            style.position == Position::Static && !establishes_formatting_context(style)
+        }
+        _ => false,
+    }
+}
+
+/// Draw the background, borders and outline of `b`.
+fn render_own_decoration(
+    content: &mut RenderTarget<'_>,
+    b: &LaidOutBox,
+    style: &ComputedStyle,
+    settings: &PageSettings,
+    image_ids: &HashMap<usize, ImageIds>,
+    background_images: &HashMap<NodeId, Rc<PreparedImage>>,
+    alpha_gs_names: &[String],
+) {
+    // A page only the content reaches has nothing of the box itself.
+    if b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly) {
+        return;
+    }
+    // Unlike `<img>`, a `background-image` is decoration rather than the box's content, so
+    // the `Ref` and intrinsic size are resolved from the side map keyed on `b.node`.
+    let background_image_paint = b
+        .node
+        .and_then(|n| background_images.get(&n))
+        .and_then(|image| {
+            image_ids
+                .get(&(Rc::as_ptr(image) as usize))
+                .map(|ids| BackgroundImagePaint {
+                    resource: ids.root,
+                    intrinsic_width: image.width,
+                    intrinsic_height: image.height,
+                })
+        });
+    let decoration = content.mark_artifact_begin();
+    render_box_decoration(
+        content,
+        &b.layout,
+        style,
+        settings,
+        background_image_paint,
+        alpha_gs_names,
+    );
+    render_outline(content, &b.layout, style, settings);
+    content.mark_end(decoration);
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_box(
     content: &mut RenderTarget<'_>,
@@ -1190,6 +1364,31 @@ fn render_box_with_style_inner(
     opacity_form_ids: &HashMap<NodeId, Vec<Ref>>,
     pending_forms: &mut Vec<(Ref, Vec<u8>)>,
 ) {
+    // What was decided for the formatting context around `b` holds for `b` and its content only
+    // if `b` is one of the blocks in it.
+    let outer = content.backgrounds;
+    let backgrounds = if is_in_flow_block(b, style) {
+        outer
+    } else {
+        BlockBackgrounds::Undecided
+    };
+    content.backgrounds = backgrounds;
+    let decide = |content: &mut RenderTarget<'_>| {
+        if let (BlockBackgrounds::Undecided, LaidOutContent::Blocks(children)) =
+            (backgrounds, &b.content)
+        {
+            draw_backgrounds_below_floats(
+                content,
+                children,
+                styles,
+                settings,
+                image_ids,
+                background_images,
+                alpha_gs_names,
+            );
+        }
+    };
+
     // `visibility: hidden` (with `collapse` treated the same). This box's own decoration and
     // content are not drawn, but recursion into the `Blocks`/`Table` children continues (if a
     // descendant overrides it with `visibility: visible`, `render_box` re-evaluates that
@@ -1198,6 +1397,7 @@ fn render_box_with_style_inner(
     // `border-collapse` merged drawing (in the rare case of overriding one cell to `visible`
     // inside a hidden table, borders are not merged with the neighbours).
     if style.visibility.is_hidden() {
+        decide(content);
         match &b.content {
             LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
                 for child in children_to_paint(b, children, styles) {
@@ -1269,38 +1469,21 @@ fn render_box_with_style_inner(
             }
             LaidOutContent::Inline(_) | LaidOutContent::Image(_) => {}
         }
+        content.backgrounds = outer;
         return;
     }
 
-    // Unlike `<img>`, a `background-image` is decoration rather than the box's content, so
-    // the `Ref` and intrinsic size are resolved from the side map keyed on `b.node`.
-    let background_image_paint = b
-        .node
-        .and_then(|n| background_images.get(&n))
-        .and_then(|image| {
-            image_ids
-                .get(&(Rc::as_ptr(image) as usize))
-                .map(|ids| BackgroundImagePaint {
-                    resource: ids.root,
-                    intrinsic_width: image.width,
-                    intrinsic_height: image.height,
-                })
-        });
-
-    // A page only the content reaches has nothing of the box itself.
     let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
-    if !content_only {
-        let decoration = content.mark_artifact_begin();
-        render_box_decoration(
+    if backgrounds != BlockBackgrounds::Drawn {
+        render_own_decoration(
             content,
-            &b.layout,
+            b,
             style,
             settings,
-            background_image_paint,
+            image_ids,
+            background_images,
             alpha_gs_names,
         );
-        render_outline(content, &b.layout, style, settings);
-        content.mark_end(decoration);
     }
 
     // The marker of a `display: list-item`. It reuses the same `render_line` as an ordinary
@@ -1326,6 +1509,7 @@ fn render_box_with_style_inner(
         content.save_state();
         clip_to_box(content, b.layout.padding_box(), radii, settings);
     }
+    decide(content);
 
     match &b.content {
         LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
@@ -1519,6 +1703,7 @@ fn render_box_with_style_inner(
     if clips {
         content.restore_state();
     }
+    content.backgrounds = outer;
 }
 
 /// The children of `b` in the order they are drawn: that of [`paint_order`], except in a
