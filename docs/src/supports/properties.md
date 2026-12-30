@@ -64,7 +64,7 @@
 
 | プロパティ | 対応 | 備考 |
 | - | - | - |
-| `float` | ✅ | `none`/`left`/`right`。`width: auto`のshrink-to-fitに対応 |
+| `float` | ✅ | `none`/`left`/`right`。`width: auto`のshrink-to-fitに対応。文中のfloatはその行と同じ高さに置く(`white-space: pre`の文中では次の行から) |
 | `clear` | ✅ | `none`/`left`/`right`/`both` |
 | `position` | ⚠️ | `static`/`relative`/`absolute`/`fixed`。`sticky`は非対応。`absolute`/`fixed`には後述の制約あり |
 | `top` / `right` / `bottom` / `left` | ⚠️ | `absolute`/`fixed`では`bottom`単独指定による下端揃えが非対応(高さの循環参照を避けるため`top`基準に解決する)。`relative`では背景・枠線と中身(テキスト・画像・子ボックス)をまとめてずらすオフセットとして機能する。`relative`の`top`/`bottom`のパーセンテージは0扱い |

@@ -358,3 +358,17 @@ fn table_boxes_directly_under_body_are_drawn_where_batch_draws_them() {
         );
     }
 }
+
+/// A float directly in `<body>` joins the text before it.
+#[test]
+fn floats_in_text_are_drawn_where_batch_draws_them() {
+    let float = |side: &str| format!(r#"<span style="float: {side}; width: 50px">f</span>"#);
+    let (left, right) = (float("left"), float("right"));
+    for body in [
+        format!("one {right} two <b>three</b>{left} four<p>five</p>"),
+        format!("<p>one {right} two</p><p>three <b>four {left} five</b></p>"),
+        format!("<b>one {right}</b> two<p>three</p>"),
+    ] {
+        assert_streaming_matches_batch(&format!("<body>{body}</body>"));
+    }
+}

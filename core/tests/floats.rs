@@ -1,0 +1,215 @@
+//! Floats and the text around them, as in browsers (CSS2.1 section 9.5).
+
+use sghtmltopdf::fonts::{Font, FontCollection};
+use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
+use sghtmltopdf::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings};
+use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
+
+mod common;
+
+/// Pages with a content area of 300px by 200px, lines of 20px, and floats of 60px by 50px.
+const CSS: &str = "@page { size: 300px 200px; margin: 0 } body, p { margin: 0 } \
+                   body { font-size: 14px; line-height: 20px } \
+                   table { border-spacing: 0 } td { padding: 0 } \
+                   .f { float: left; width: 60px; height: 50px } .r { float: right } \
+                   .s { height: 10px } .wide { width: 250px } \
+                   .after::after { content: 'after'; float: right; width: 50px }";
+
+/// Where the elements with an `id` and the lines of text are on the first page.
+#[derive(Default)]
+struct Layout {
+    /// The `id`, top and height of the border box.
+    boxes: Vec<(String, f32, f32)>,
+    /// The text, left edge and top.
+    lines: Vec<(String, f32, f32)>,
+}
+
+fn id(dom: &Dom, node: NodeId) -> Option<String> {
+    if node.pseudo_element_of().is_some() {
+        return None;
+    }
+    match &dom.node(node).data {
+        NodeData::Element { attrs, .. } => attrs
+            .iter()
+            .find(|attr| &*attr.name.local == "id")
+            .map(|attr| attr.value.to_string()),
+        _ => None,
+    }
+}
+
+fn collect(dom: &Dom, b: &LaidOutBox, out: &mut Layout) {
+    if let Some(id) = b.node.and_then(|node| id(dom, node)) {
+        let rect = b.layout.border_box();
+        out.boxes.push((id, rect.y, rect.height));
+    }
+    match &b.content {
+        LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
+            children.iter().for_each(|b| collect(dom, b, out))
+        }
+        LaidOutContent::Table(table) => table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .for_each(|cell| collect(dom, cell, out)),
+        LaidOutContent::Inline(lines) => {
+            for line in lines {
+                let mut text = String::new();
+                let mut end = 0.0;
+                for run in &line.runs {
+                    // The space between two words is a gap between their runs.
+                    if run.x_offset > end + 1.0 {
+                        text.push(' ');
+                    }
+                    text.push_str(&run.text);
+                    end = run.x_offset + run.width;
+                }
+                if !text.is_empty() {
+                    out.lines.push((text, line.rect.x, line.rect.y));
+                }
+                for atomic in &line.atomics {
+                    collect(dom, &atomic.content, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn layout(body: &str) -> Layout {
+    let dom = html::parse(format!("<!doctype html><body>{body}").as_bytes());
+    let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(CSS));
+    let fonts = FontCollection::new(vec![Font::load(common::font("DejaVuSans.ttf")).unwrap()]);
+    let mut settings = PageSettings::default();
+    (settings.size.width, settings.size.height) = (300.0, 200.0);
+    settings.margin = Default::default();
+    let mut out = Layout::default();
+    for b in &paginate_document(&dom, &styles, &fonts, &settings)[0].boxes {
+        collect(&dom, b, &mut out);
+    }
+    out
+}
+
+/// Assert the top and the height of each element in `body` that has an `id`.
+#[track_caller]
+fn assert_boxes(body: &str, expected: &[(&str, f32, f32)]) {
+    let actual = layout(body).boxes;
+    let actual: Vec<_> = actual
+        .iter()
+        .map(|(id, y, h)| (id.as_str(), *y, *h))
+        .collect();
+    assert_close(body, &actual, expected);
+}
+
+/// Assert the text, the left edge and the top of each line in `body`.
+#[track_caller]
+fn assert_lines(body: &str, expected: &[(&str, f32, f32)]) {
+    let actual = layout(body).lines;
+    let actual: Vec<_> = actual
+        .iter()
+        .map(|(text, x, y)| (text.trim(), *x, *y))
+        .collect();
+    assert_close(body, &actual, expected);
+}
+
+#[track_caller]
+fn assert_close(body: &str, actual: &[(&str, f32, f32)], expected: &[(&str, f32, f32)]) {
+    assert!(
+        actual.len() == expected.len()
+            && actual
+                .iter()
+                .zip(expected)
+                .all(|(a, e)| { a.0 == e.0 && (a.1 - e.1).abs() < 0.1 && (a.2 - e.2).abs() < 0.1 }),
+        "{body}: got {actual:?}, expected {expected:?}"
+    );
+}
+
+// ---- Floats in a line of text (section 9.5.1) ----
+
+/// The text before the float and after it stays on one line, and a left float moves the line.
+#[test]
+fn a_float_in_a_line_of_text_is_level_with_that_line() {
+    assert_boxes(
+        "<p>one <span id=a class='f r'></span></p>",
+        &[("a", 0.0, 50.0)],
+    );
+    assert_lines(
+        "<p>one <span class='f r'></span>two</p>",
+        &[("one two", 0.0, 0.0)],
+    );
+    assert_boxes(
+        "<p>one<br>two <span id=a class=f></span></p>",
+        &[("a", 20.0, 50.0)],
+    );
+    assert_lines(
+        "<p>one <span class='f s'></span>two<br>three</p>",
+        &[("one two", 60.0, 0.0), ("three", 0.0, 20.0)],
+    );
+}
+
+/// The text goes on around the float, and only as far as there is room on its line.
+#[test]
+fn a_float_takes_its_room_from_the_rest_of_the_line() {
+    let word = "<span style='display: inline-block; width: 100px; height: 20px' id=";
+    assert_boxes(
+        &format!("<p>{word}a></span>{word}b></span><span class='f r'></span>{word}c></span></p>"),
+        &[("a", 0.0, 20.0), ("b", 0.0, 20.0), ("c", 20.0, 20.0)],
+    );
+}
+
+/// A float with no room left on the line goes below it, and so do the floats after that one.
+#[test]
+fn a_float_with_no_room_on_the_line_goes_below_it() {
+    assert_boxes(
+        "<p>some text <span id=a class='f s wide'></span><span id=b class='f s r'></span>on</p>",
+        &[("a", 20.0, 10.0), ("b", 20.0, 10.0)],
+    );
+    assert_lines(
+        "<p>some text <span class='f s wide'></span>on</p>",
+        &[("some text on", 0.0, 0.0)],
+    );
+    assert_boxes(
+        "<p>a <span id=a class='f r'></span><span id=b class='f r' style='clear: right'></span>b</p>",
+        &[("a", 0.0, 50.0), ("b", 50.0, 50.0)],
+    );
+}
+
+#[test]
+fn a_float_inside_an_inline_element_is_level_with_the_line() {
+    assert_lines(
+        "<p>one <b>two <i class='f r'></i>three</b> four</p>",
+        &[("one two three four", 0.0, 0.0)],
+    );
+    assert_boxes(
+        "<p>one <b>two <i id=a class='f r'></i></b></p>",
+        &[("a", 0.0, 50.0)],
+    );
+    // One that starts the text, and one the stylesheet generates.
+    assert_lines(
+        "<p><b><i class='f s'></i>one</b></p><p>two <b class=after>three</b></p>",
+        &[
+            ("one", 60.0, 0.0),
+            ("two three", 0.0, 20.0),
+            ("after", 250.0, 20.0),
+        ],
+    );
+}
+
+/// Shrink-to-fit makes room for the float beside the text.
+#[test]
+fn a_box_as_wide_as_its_content_is_wide_enough_for_the_text_and_the_float() {
+    for wrapper in ["<div style='float: left'>", "<table><td>"] {
+        assert_boxes(
+            &format!("{wrapper}one two <span id=a class='f r'></span></table></div>"),
+            &[("a", 0.0, 50.0)],
+        );
+    }
+}
+
+/// `white-space: pre` text cannot hold boxes: the float starts below the text before it.
+#[test]
+fn a_float_after_preformatted_text_is_kept() {
+    assert_boxes(
+        "<pre style='margin: 0'>one<span id=a class='f r'></span></pre>",
+        &[("a", 20.0, 50.0)],
+    );
+}

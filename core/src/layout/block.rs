@@ -13,14 +13,16 @@ use crate::style::{
     Overflow, Position, TableLayout,
 };
 
-use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
+use super::box_tree::{
+    BoxContent, ImageBoxContent, InlineSpan, LayoutBox, RelativeInset, TableSection,
+};
 use super::flex::layout_flex;
 use super::float_ctx::FloatContext;
 use super::geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
 use super::grid::{layout_grid, LaidOutGrid};
 use super::inline::{
     apply_text_overflow, clear_word_width_cache, finish_line, layout_inline_content, shape_run,
-    LineBox,
+    InlineFloats, LineBox,
 };
 use super::table::{fills_containing_block, layout_table};
 
@@ -1032,6 +1034,29 @@ fn layout_box_impl(
                     continue;
                 }
 
+                if let BoxContent::Inline(spans) = &child.content {
+                    if spans.iter().any(|span| span.is_float) {
+                        let before = laid_children.len();
+                        cursor_y = layout_text_with_floats(
+                            spans,
+                            styles,
+                            fonts,
+                            content_width,
+                            content_x,
+                            cursor_y,
+                            float_ctx,
+                            pos,
+                            &mut laid_children,
+                        );
+                        for float in laid_children[before..].iter().filter(|c| c.is_float) {
+                            let top = float.layout.border_box().y - float.layout.margin.top;
+                            max_float_bottom =
+                                max_float_bottom.max(top + float.layout.margin_box_height());
+                        }
+                        continue;
+                    }
+                }
+
                 let child_margin_top = resolve_lpa_or_zero(child_style.margin_top, content_width);
 
                 // Margin collapsing between adjacent siblings (CSS2.1 section 8.3.1). The
@@ -1072,7 +1097,7 @@ fn layout_box_impl(
                 content_width,
                 content_x,
                 content_y,
-                Some(&*float_ctx),
+                Some(&mut InlineFloats::new(styles, fonts, float_ctx)),
                 // An anonymous box has no style of its own (`style` holds the initial values).
                 b.node.is_some().then_some(&style),
                 pos,
@@ -1272,7 +1297,7 @@ fn layout_list_marker(
 /// it can decide the placement coordinates (and getting an accurate width requires resolving
 /// auto-size for a replaced element such as `<img>`, so the precomputation cannot be skipped).
 #[allow(clippy::too_many_arguments)]
-fn layout_float_child(
+pub(super) fn layout_float_child(
     child: &LayoutBox,
     child_style: &ComputedStyle,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
@@ -1283,15 +1308,7 @@ fn layout_float_child(
     preferred_top: f32,
     pos: &mut PosCtx,
 ) -> LaidOutBox {
-    let (_, padding, border, margin, child_content_width) =
-        resolve_box_geometry(child, styles, fonts, containing_width, None, pos.cb_height);
-    let margin_box_width = margin.left
-        + border.left
-        + padding.left
-        + child_content_width
-        + padding.right
-        + border.right
-        + margin.right;
+    let margin_box_width = float_margin_box_width(child, styles, fonts, containing_width, pos);
 
     let (float_x, float_y) = float_ctx.place(
         child_style.float,
@@ -1319,6 +1336,89 @@ fn layout_float_child(
         child_laid.layout.margin_box_height(),
     );
     child_laid
+}
+
+/// The width of a float's margin box in a block `containing_width` wide.
+pub(super) fn float_margin_box_width(
+    float: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    pos: &PosCtx,
+) -> f32 {
+    let (_, padding, border, margin, content_width) =
+        resolve_box_geometry(float, styles, fonts, containing_width, None, pos.cb_height);
+    margin.left
+        + border.left
+        + padding.left
+        + content_width
+        + padding.right
+        + border.right
+        + margin.right
+}
+
+/// Lay out the text `spans` with the floats in it from `y` down, in a block that starts at `x`
+/// and is `width` wide. Adds the lines and the floats to `out` as siblings, the lines in an
+/// anonymous block for each run of them between two floats, and returns the bottom of the text.
+#[allow(clippy::too_many_arguments)]
+fn layout_text_with_floats(
+    spans: &[InlineSpan],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    width: f32,
+    x: f32,
+    y: f32,
+    float_ctx: &mut FloatContext,
+    pos: &mut PosCtx,
+    out: &mut Vec<LaidOutBox>,
+) -> f32 {
+    let mut floats = InlineFloats::new(styles, fonts, float_ctx);
+    let mut lines = layout_inline_content(
+        spans,
+        styles,
+        fonts,
+        width,
+        x,
+        y,
+        Some(&mut floats),
+        None,
+        pos,
+    );
+    place_atomic_inlines(&mut lines);
+    let mut lines = lines.into_iter();
+    let mut taken = 0;
+    let mut bottom = y;
+    let mut add_lines = |out: &mut Vec<LaidOutBox>, lines: Vec<LineBox>| {
+        let Some(last) = lines.last() else {
+            return;
+        };
+        let top = std::mem::replace(&mut bottom, last.rect.y + last.rect.height);
+        out.push(LaidOutBox {
+            node: None,
+            layout: Layout {
+                content: Rect {
+                    x,
+                    y: top,
+                    width,
+                    height: bottom - top,
+                },
+                ..Layout::default()
+            },
+            fragmentation: FragmentationHints::from(&ComputedStyle::default()),
+            has_visible_decoration: false,
+            is_float: false,
+            content: LaidOutContent::Inline(lines),
+            marker: None,
+            link: None,
+        });
+    };
+    for (line, float) in floats.placed {
+        add_lines(out, lines.by_ref().take(line - taken).collect());
+        taken = line;
+        out.push(float);
+    }
+    add_lines(out, lines.collect());
+    bottom
 }
 
 /// Resolves the visual offset `(dx, dy)` from the top/right/bottom/left of a
