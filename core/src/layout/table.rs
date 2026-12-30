@@ -20,6 +20,7 @@
 //!   (a nested table, a replaced element) falls back to the equivalent of `bottom`
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::fonts::FontCollection;
@@ -32,12 +33,14 @@ use crate::style::{
 
 use super::block::resolve_lpa_or_zero;
 use super::block::{
-    apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box,
-    layout_box_with_forced_width, resolve_border, resolve_lp, resolve_padding, shift_box_y,
-    shift_box_y_in_place, shift_content_vertical, to_content_box_width, CollapsedBoundary,
+    apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box, layout_table_cell,
+    resolve_border, resolve_lp, resolve_padding, shift_box_y, shift_box_y_in_place,
+    shift_content_vertical, table_cell_min_height, to_content_box_width, CollapsedBoundary,
     FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx,
 };
-use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, TableBox, TableCell, TableRow};
+use super::box_tree::{
+    BoxContent, ImageBoxContent, LayoutBox, TableBox, TableCell, TableRow, TableSection,
+};
 use super::float_ctx::FloatContext;
 use super::inline::{clear_word_width_cache, layout_inline_content, plain_text_min_content_width};
 
@@ -50,7 +53,8 @@ const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
 /// caller). `h_spacing`/`v_spacing` are the resolved `border-spacing` values (the caller
 /// collapses them to 0 under `border-collapse: collapse`). `collapse` is whether the table
 /// uses `border-collapse: collapse`, under which row and row-group borders take space between
-/// the rows (see [`collapsed_boundaries`]).
+/// the rows (see [`collapsed_boundaries`]). `rows_target` is the height the table's own `height`
+/// asks for, given that of its rows and of its caption, which is not part of it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout_table(
     table: &TableBox,
@@ -61,6 +65,7 @@ pub(super) fn layout_table(
     h_spacing: f32,
     v_spacing: f32,
     collapse: bool,
+    rows_target: impl FnOnce(f32, f32) -> f32,
     x: f32,
     y: f32,
     pos: &mut PosCtx,
@@ -115,6 +120,7 @@ pub(super) fn layout_table(
         // No row has a cell, so there is nothing to draw, but the rows still take their
         // `height`. Like Chrome, leave out the `border-spacing`.
         let rows_height: f32 = row_heights.iter().flatten().sum();
+        let rows_height = rows_height.max(rows_target(rows_height, caption_height));
         let total_height = caption_height + rows_height;
         let caption = laid_caption.map(|mut c| {
             if !caption_is_top {
@@ -206,24 +212,18 @@ pub(super) fn layout_table(
                         - cell_border.right)
                         .max(0.0);
 
-                    // A `display: table` cell establishes a new Block Formatting Context
-                    // (CSS2.1 9.4.1), so it gets an empty context independent of the outer floats.
-                    //
                     // A cell is laid out at the provisional y=0 and moved down once the row
                     // height is known, but the `absolute`s collected need no moving:
                     // an absolute position is determined solely by the containing block
                     // (static position is unsupported), and where the containing block is
                     // inside the cell, page composition corrects it by the ancestor's real offset.
-                    let mut cell_float_ctx = FloatContext::new();
-                    layout_box_with_forced_width(
+                    layout_table_cell(
                         &gc.cell.content,
                         styles,
                         fonts,
                         outer_width,
                         content_width,
-                        &mut cell_float_ctx,
                         cell_x,
-                        0.0,
                         pos,
                     )
                 })
@@ -234,13 +234,34 @@ pub(super) fn layout_table(
     let row_count = table.rows.len();
     // Where the rows a cell spans end. A `rowspan` past the last row stops there.
     let span_end = |gc: &GridCell<'_>| (gc.row_index + gc.cell.rowspan).min(row_count);
+    // For baseline-aligned cells, find how far the baseline of the cell's own first line sits
+    // below the top of the cell, and use the largest across the row as the row's baseline
+    // position to align to (only cells starting in that row count, as CSS2.1 defines).
+    let row_baselines: Vec<f32> = laid_grid
+        .iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .filter(|cell| is_baseline_aligned(cell, styles))
+                .filter_map(|cell| own_baseline_offset(cell, fonts))
+                .fold(0.0f32, f32::max)
+        })
+        .collect();
+
     // Pass 2: find each row's maximum natural height using only the cells of one row
     // (the same two-pass approach as colspan column widths). The row's own `height` is the
     // least it can be.
     let mut row_natural: Vec<f32> = row_heights.iter().map(|h| h.unwrap_or(0.0)).collect();
     let mut rowspans: Vec<RowspanCell> = Vec::new();
     for (gc, laid_cell) in grid.iter().flatten().zip(laid_grid.iter().flatten()) {
-        let height = laid_cell.layout.margin_box_height();
+        let mut height = laid_cell.layout.margin_box_height();
+        if is_baseline_aligned(laid_cell, styles) {
+            if let Some(offset) = own_baseline_offset(laid_cell, fonts) {
+                height += row_baselines[gc.row_index] - offset;
+            }
+        }
+        let style = box_style(&gc.cell.content, styles);
+        let height = height.max(table_cell_min_height(laid_cell, &style));
         if span_end(gc) > gc.row_index + 1 {
             rowspans.push(RowspanCell {
                 start: gc.row_index,
@@ -253,14 +274,8 @@ pub(super) fn layout_table(
     }
     // Pass 3: make the rows tall enough for the cells spanning several of them.
     if !rowspans.is_empty() {
-        let mut has_height: Vec<bool> = row_heights.iter().map(Option::is_some).collect();
-        for gc in grid.iter().flatten() {
-            if span_end(gc) == gc.row_index + 1 && !has_height[gc.row_index] {
-                let style = box_style(&gc.cell.content, styles);
-                has_height[gc.row_index] = definite_lpa_px(style.height).is_some();
-            }
-        }
-        grow_rows_for_rowspans(&mut row_natural, &mut rowspans, &has_height, v_spacing);
+        let heights = row_height_kinds(&table.rows, &grid, styles);
+        grow_rows_for_rowspans(&mut row_natural, &mut rowspans, &heights, v_spacing);
     }
 
     // Pass 4: find each row's absolute Y position (cumulative from the start of the row group, `v_spacing` before and after included).
@@ -272,6 +287,13 @@ pub(super) fn layout_table(
         vec![CollapsedBoundary::default(); row_count + 1]
     };
     let row_gaps: Vec<f32> = boundaries.iter().map(CollapsedBoundary::gap).collect();
+    let rows_height =
+        row_natural.iter().chain(&row_gaps).sum::<f32>() + v_spacing * (row_count + 1) as f32;
+    let extra = rows_target(rows_height, caption_height) - rows_height;
+    if extra > 0.0 {
+        let heights = row_height_kinds(&table.rows, &grid, styles);
+        grow_rows_for_table(&mut row_natural, &table.rows, &heights, v_spacing, extra);
+    }
     let mut row_y = vec![0.0f32; row_count + 1];
     let mut row_top = vec![0.0f32; row_count + 1];
     row_y[0] = rows_start_y;
@@ -301,16 +323,6 @@ pub(super) fn layout_table(
             })
             .collect();
 
-        // For baseline-aligned cells, find how far the baseline of the cell's own first line
-        // sits below the top of the cell, and use the largest across the row as the row's
-        // baseline position to align to (only cells starting in that row count, as CSS2.1 defines).
-        let row_baseline_offset = laid_cells
-            .iter()
-            .zip(row_cells.iter())
-            .filter(|(cell, _)| cell_vertical_align(cell, styles) == VerticalAlign::Baseline)
-            .filter_map(|(cell, _)| own_baseline_offset(cell, fonts))
-            .fold(0.0f32, f32::max);
-
         for (cell, gc) in laid_cells.iter_mut().zip(row_cells.iter()) {
             let span_end = (gc.row_index + gc.cell.rowspan).min(row_count);
             let final_height = if span_end > gc.row_index {
@@ -328,16 +340,14 @@ pub(super) fn layout_table(
                 VerticalAlign::Top => 0.0,
                 VerticalAlign::Middle => deficit / 2.0,
                 VerticalAlign::Bottom => deficit,
-                // `sub`/`super`/`text-top`/`text-bottom` and lengths are inline-context-only
-                // values and do not apply to a table cell in CSS2.1. They are treated as
-                // `baseline`.
+                // Baseline-aligned (see [`is_baseline_aligned`]).
                 VerticalAlign::Baseline
                 | VerticalAlign::Sub
                 | VerticalAlign::Super
                 | VerticalAlign::TextTop
                 | VerticalAlign::TextBottom
                 | VerticalAlign::LengthPercentage(_) => match own_baseline_offset(cell, fonts) {
-                    Some(own_offset) => row_baseline_offset - own_offset,
+                    Some(own_offset) => row_baselines[r] - own_offset,
                     // Cell content that cannot provide a baseline falls back to the
                     // equivalent of `bottom` (a known simplification; see the comment at the top of this file).
                     None => deficit,
@@ -406,8 +416,145 @@ struct RowspanCell {
     height: f32,
 }
 
-/// Grow the rows (`row_natural`) until every cell spanning several of them fits. `has_height`
-/// is whether a row, or a cell of that row alone, has a `height` of its own.
+/// What the `height` of a row, or of the cells of that row alone, asks for.
+#[derive(Clone, Copy, PartialEq)]
+enum RowHeight {
+    Auto,
+    Length,
+    /// A share of the height of the row group.
+    Percentage(f32),
+}
+
+fn row_height_kinds(
+    rows: &[TableRow],
+    grid: &[Vec<GridCell<'_>>],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+) -> Vec<RowHeight> {
+    let kind = |height: LengthPercentageOrAuto| match height {
+        LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Percentage(p)) if p > 0.0 => {
+            RowHeight::Percentage(p)
+        }
+        height if definite_lpa_px(height).is_some() => RowHeight::Length,
+        _ => RowHeight::Auto,
+    };
+    let last_row = rows.len();
+    rows.iter()
+        .zip(grid)
+        .map(|(row, cells)| {
+            let row_style = row.node.and_then(|node| styles.get(&node));
+            let cells = cells
+                .iter()
+                .filter(|gc| gc.cell.rowspan == 1 || gc.row_index + 1 == last_row)
+                .map(|gc| box_style(&gc.cell.content, styles).height);
+            row_style
+                .map(|style| style.height)
+                .into_iter()
+                .chain(cells)
+                .map(kind)
+                .fold(RowHeight::Auto, |a, b| match (a, b) {
+                    (RowHeight::Percentage(a), RowHeight::Percentage(b)) => {
+                        RowHeight::Percentage(a.max(b))
+                    }
+                    (percentage @ RowHeight::Percentage(_), _)
+                    | (_, percentage @ RowHeight::Percentage(_)) => percentage,
+                    (RowHeight::Length, _) | (_, RowHeight::Length) => RowHeight::Length,
+                    _ => RowHeight::Auto,
+                })
+        })
+        .collect()
+}
+
+/// Share `extra`, the height that the table's own `height` leaves, between the rows. CSS2.1
+/// 17.5.3 leaves this open, so it follows Chrome: the `<tbody>`s take it, or all the row groups
+/// in a table without one, in proportion to how tall they are.
+fn grow_rows_for_table(
+    row_natural: &mut [f32],
+    rows: &[TableRow],
+    heights: &[RowHeight],
+    v_spacing: f32,
+    extra: f32,
+) {
+    let mut groups: Vec<Range<usize>> = Vec::new();
+    for r in 0..rows.len() {
+        match groups.last_mut() {
+            Some(group) if rows[r - 1].group == rows[r].group => group.end = r + 1,
+            _ => groups.push(r..r + 1),
+        }
+    }
+    let is_body = |group: &Range<usize>| rows[group.start].section == TableSection::Body;
+    if groups.iter().any(is_body) {
+        groups.retain(is_body);
+    }
+    let group_heights: Vec<f32> = groups
+        .iter()
+        .map(|group| {
+            row_natural[group.clone()].iter().sum::<f32>() + v_spacing * (group.len() - 1) as f32
+        })
+        .collect();
+    let total: f32 = group_heights.iter().sum();
+    for (group, height) in groups.iter().zip(&group_heights) {
+        let share = if total > 0.0 {
+            extra * height / total
+        } else {
+            extra / groups.len() as f32
+        };
+        let rows = &mut row_natural[group.clone()];
+        grow_rows_of_group(rows, &heights[group.clone()], height + share, share);
+    }
+}
+
+/// Share `extra` between the rows of a group that is `group_height` tall with it. The first of
+/// these that applies takes what is left:
+///
+/// 1. the rows with a percentage, up to that share of the group
+/// 2. the rows without a `height`, in proportion to how tall they are
+/// 3. the empty rows, in equal shares
+/// 4. all the rows, in proportion to how tall they are
+fn grow_rows_of_group(rows: &mut [f32], heights: &[RowHeight], group_height: f32, extra: f32) {
+    // The percentages stop at 100%.
+    let mut left = 1.0f32;
+    let missing: Vec<f32> = rows
+        .iter()
+        .zip(heights)
+        .map(|(row, height)| match height {
+            RowHeight::Percentage(p) => {
+                let p = p.min(left);
+                left -= p;
+                (group_height * p - row).max(0.0)
+            }
+            _ => 0.0,
+        })
+        .collect();
+    let given = missing.iter().sum::<f32>().min(extra);
+    grow_in_proportion(rows, &missing, given);
+
+    let weights = |weight: &dyn Fn(f32, RowHeight) -> f32| -> Vec<f32> {
+        let rows = rows.iter().zip(heights);
+        rows.map(|(row, height)| weight(*row, *height)).collect()
+    };
+    let auto = weights(&|row, height| if height == RowHeight::Auto { row } else { 0.0 });
+    let empty = weights(&|row, _| if row <= 0.0 { 1.0 } else { 0.0 });
+    let all = weights(&|row, _| row);
+    if let Some(weights) = [auto, empty, all]
+        .iter()
+        .find(|w| w.iter().any(|w| *w > 0.0))
+    {
+        grow_in_proportion(rows, weights, extra - given);
+    }
+}
+
+/// Share `extra` between the rows in proportion to `weights`.
+fn grow_in_proportion(rows: &mut [f32], weights: &[f32], extra: f32) {
+    let total: f32 = weights.iter().sum();
+    if total > 0.0 {
+        for (row, weight) in rows.iter_mut().zip(weights) {
+            *row += extra * weight / total;
+        }
+    }
+}
+
+/// Grow the rows (`row_natural`) until every cell spanning several of them fits. `heights` is
+/// what each row's `height` asks for.
 ///
 /// CSS2.1 17.5.3 only asks that the spanned rows add up to the cell. Which of them grow follows
 /// Chrome, where the first of these that applies takes what is missing:
@@ -419,7 +566,7 @@ struct RowspanCell {
 fn grow_rows_for_rowspans(
     row_natural: &mut [f32],
     rowspans: &mut [RowspanCell],
-    has_height: &[bool],
+    heights: &[RowHeight],
     v_spacing: f32,
 ) {
     let mut starts_rowspan = vec![false; row_natural.len()];
@@ -448,13 +595,13 @@ fn grow_rows_for_rowspans(
             continue;
         }
         let free_sum: f32 = (start..end)
-            .filter(|&r| !has_height[r])
+            .filter(|&r| heights[r] != RowHeight::Length)
             .map(|r| row_natural[r])
             .sum();
         for r in start..end {
             if free_sum <= 0.0 {
                 row_natural[r] += deficit * row_natural[r] / rows_sum;
-            } else if !has_height[r] {
+            } else if heights[r] != RowHeight::Length {
                 row_natural[r] += deficit * row_natural[r] / free_sum;
             }
         }
@@ -525,13 +672,23 @@ fn cell_vertical_align(
         .unwrap_or_default()
 }
 
+/// Whether the cell lines up with the baseline of its row. `sub`/`super`/`text-top`/
+/// `text-bottom` and lengths are inline-context-only values and do not apply to a table cell in
+/// CSS2.1. They are treated as `baseline`.
+fn is_baseline_aligned(cell: &LaidOutBox, styles: &HashMap<NodeId, Rc<ComputedStyle>>) -> bool {
+    !matches!(
+        cell_vertical_align(cell, styles),
+        VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom
+    )
+}
+
 /// Find how far the baseline of the first line of the cell's content sits below the top of
-/// the cell itself (`cell.layout.content.y`). Content with no text (a nested table, a
+/// the cell's border box. Content with no text (a nested table, a
 /// replaced element and so on) cannot provide one, so `None` is returned (a known
 /// simplification; the caller falls back to the equivalent of `bottom`).
 fn own_baseline_offset(cell: &LaidOutBox, fonts: &FontCollection) -> Option<f32> {
     let absolute = first_baseline_absolute_y(cell, fonts)?;
-    Some(absolute - cell.layout.content.y)
+    Some(absolute - cell.layout.border_box().y)
 }
 
 /// Walk `b`'s content depth-first in document order and return the absolute Y coordinate
@@ -2196,7 +2353,7 @@ mod tests {
     }
 
     #[test]
-    fn vertical_align_bottom_pushes_the_shorter_cells_content_to_the_bottom() {
+    fn vertical_align_bottom_puts_the_content_of_every_cell_at_the_bottom() {
         let table = layout_table_html(
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
@@ -2205,22 +2362,17 @@ mod tests {
             700.0,
         );
         let cells = row_cells(&table, 0);
-        assert!(
-            first_line_y(&cells[1]).abs() < 0.5,
-            "the tallest cell defines the row height so its own content shouldn't shift: {}",
-            first_line_y(&cells[1])
-        );
         // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
         let line_height = first_line_height(&cells[0]);
-        assert!(
-            (first_line_y(&cells[0]) - (80.0 - line_height)).abs() < 0.5,
-            "the shorter cell's line should end at the bottom of the row (80-{line_height}px): {}",
-            first_line_y(&cells[0])
-        );
+        let expected = 80.0 - line_height;
+        for cell in cells {
+            let top = first_line_y(cell);
+            assert!((top - expected).abs() < 0.5, "{top} rather than {expected}");
+        }
     }
 
     #[test]
-    fn vertical_align_middle_centers_the_shorter_cells_content() {
+    fn vertical_align_middle_centers_the_content_of_every_cell() {
         let table = layout_table_html(
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
@@ -2229,18 +2381,13 @@ mod tests {
             700.0,
         );
         let cells = row_cells(&table, 0);
-        assert!(
-            first_line_y(&cells[1]).abs() < 0.5,
-            "the tallest cell defines the row height so its own content shouldn't shift: {}",
-            first_line_y(&cells[1])
-        );
         // The 10px cell is as tall as its line, since a cell's `height` is a minimum.
         let line_height = first_line_height(&cells[0]);
-        assert!(
-            (first_line_y(&cells[0]) - (80.0 - line_height) / 2.0).abs() < 0.5,
-            "the shorter cell's line should be centred in the row ((80-{line_height})/2px): {}",
-            first_line_y(&cells[0])
-        );
+        let expected = (80.0 - line_height) / 2.0;
+        for cell in cells {
+            let top = first_line_y(cell);
+            assert!((top - expected).abs() < 0.5, "{top} rather than {expected}");
+        }
     }
 
     #[test]
@@ -2270,6 +2417,40 @@ mod tests {
         assert!(
             (small_baseline - large_baseline).abs() < 0.5,
             "baseline-aligned cells should share the same baseline Y: small={small_baseline} large={large_baseline}"
+        );
+    }
+
+    #[test]
+    fn vertical_align_baseline_counts_the_padding_of_the_cells() {
+        let table = layout_table_html(
+            r#"<table><tr><td style="padding-top: 20px;">a</td><td>b</td></tr></table>"#,
+            "body { margin: 0; } td { vertical-align: baseline; padding: 0; }",
+            700.0,
+        );
+        let cells = row_cells(&table, 0);
+        assert!((first_line_y(&cells[0]) - 20.0).abs() < 0.5);
+        assert!((first_line_y(&cells[1]) - 20.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_row_has_room_for_the_cells_moved_down_to_the_baseline() {
+        let table = layout_table_html(
+            r#"<table>
+                <tr><td>a<br>b<br>c</td><td style="font-size: 40px;">d</td></tr>
+            </table>"#,
+            "body { margin: 0; } td { vertical-align: baseline; padding: 0; }",
+            700.0,
+        );
+        let cells = row_cells(&table, 0);
+        let LaidOutContent::Inline(lines) = &cells[0].content else {
+            panic!("expected inline content");
+        };
+        assert!(lines[0].rect.y > 10.0);
+        let bottom = lines[2].rect.y + lines[2].rect.height;
+        let row_bottom = cells[0].layout.border_box().height;
+        assert!(
+            (bottom - row_bottom).abs() < 0.5,
+            "the last line ends at {bottom} in a row {row_bottom} high"
         );
     }
 

@@ -524,7 +524,7 @@ pub(super) fn layout_box(
         fonts,
         containing_width,
         None,
-        None,
+        HeightSource::Style,
         false,
         float_ctx,
         x,
@@ -558,7 +558,7 @@ pub(super) fn layout_box_with_forced_width(
         fonts,
         containing_width,
         Some(forced_content_width),
-        None,
+        HeightSource::Style,
         true,
         float_ctx,
         x,
@@ -591,13 +591,56 @@ pub(super) fn layout_box_with_forced_size(
         fonts,
         containing_width,
         Some(forced_content_width),
-        Some(forced_content_height),
+        HeightSource::Forced(forced_content_height),
         true,
         float_ctx,
         x,
         y,
         pos,
     )
+}
+
+/// Lay out a table cell with its border box `outer_width` wide and as tall as its content. Its
+/// `height` counts for the height of its row instead (see [`table_cell_min_height`]).
+pub(super) fn layout_table_cell(
+    cell: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    outer_width: f32,
+    content_width: f32,
+    x: f32,
+    pos: &mut PosCtx,
+) -> LaidOutBox {
+    // A table cell establishes a new Block Formatting Context (CSS2.1 9.4.1), so it gets an
+    // empty context independent of the outer floats.
+    layout_box_impl(
+        cell,
+        styles,
+        fonts,
+        outer_width,
+        Some(content_width),
+        HeightSource::Content,
+        true,
+        &mut FloatContext::new(),
+        x,
+        0.0,
+        pos,
+    )
+}
+
+/// The least height of a table cell's margin box: that of its content, or its own `height` when
+/// that is more (CSS 2.1 section 17.5.3).
+pub(super) fn table_cell_min_height(cell: &LaidOutBox, style: &ComputedStyle) -> f32 {
+    let layout = &cell.layout;
+    let content = layout.content;
+    let height = resolve_used_height(
+        style,
+        &layout.padding,
+        &layout.border,
+        content.width,
+        content.height,
+    );
+    layout.margin_box_height() + (height - content.height).max(0.0)
 }
 
 /// A wrapper specific to the measuring pass, whose result is thrown away. Used on the path
@@ -916,6 +959,16 @@ fn resolve_box_geometry(
     (style, padding, border, margin, content_width)
 }
 
+/// Where the content height of a box comes from.
+#[derive(Clone, Copy)]
+enum HeightSource {
+    /// Its style, or its content under `height: auto`.
+    Style,
+    Forced(f32),
+    /// Its content, whatever its `height`.
+    Content,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn layout_box_impl(
     b: &LayoutBox,
@@ -923,14 +976,14 @@ fn layout_box_impl(
     fonts: &FontCollection,
     containing_width: f32,
     forced_content_width: Option<f32>,
-    forced_content_height: Option<f32>,
+    height_source: HeightSource,
     own_formatting_context: bool,
     float_ctx: &mut FloatContext,
     x: f32,
     y: f32,
     pos: &mut PosCtx,
 ) -> LaidOutBox {
-    let (style, padding, border, mut margin, mut content_width) = resolve_box_geometry(
+    let (mut style, padding, border, mut margin, mut content_width) = resolve_box_geometry(
         b,
         styles,
         fonts,
@@ -965,6 +1018,12 @@ fn layout_box_impl(
     // its children resolve against. The block-level content kinds below that do not take part
     // in this (table, flex and grid) reset it to `None` for their items.
     let own_definite_height = resolve_definite_content_height(&style, &padding, &border);
+    if let HeightSource::Content = height_source {
+        style.height = LengthPercentageOrAuto::Auto;
+        style.min_height = LengthPercentage::Length(0.0);
+        style.max_height = MaxSize::None;
+        style.aspect_ratio.ratio = None;
+    }
     if style.position != Position::Static {
         if let Some(node) = b.node {
             pos.abs_cb = AbsCB::Ancestor {
@@ -1109,16 +1168,18 @@ fn layout_box_impl(
                 h_spacing,
                 v_spacing,
                 style.border_collapse == BorderCollapse::Collapse,
+                |rows_height, caption_height| match height_source {
+                    HeightSource::Forced(height) => height - caption_height,
+                    _ => resolve_used_height(&style, &padding, &border, content_width, rows_height),
+                },
                 content_x,
                 content_y,
                 pos,
             );
-            let height =
-                resolve_used_height(&style, &padding, &border, content_width, table_height);
             // A table whose columns cannot fit (a `white-space: nowrap` cell wider than the
             // table's width) grows past it, so its own background and border cover them all.
             content_width = content_width.max(table_width);
-            (LaidOutContent::Table(laid_table), height)
+            (LaidOutContent::Table(laid_table), table_height)
         }
         BoxContent::Grid(grid) => {
             // A grid container also establishes a new formatting context, like flex and
@@ -1169,7 +1230,10 @@ fn layout_box_impl(
     pos.cb_height = saved_cb_height;
     // Reflect the height taffy settled directly in the final layout pass
     // (specific to `layout_box_with_forced_size`).
-    let mut content_height = forced_content_height.unwrap_or(content_height);
+    let mut content_height = match height_source {
+        HeightSource::Forced(height) => height,
+        _ => content_height,
+    };
 
     // Parent/child and empty-block margin collapsing. `layout.margin` becomes the effective
     // (collapsed) value, and `content.y`/`content_height` are adjusted to match. Parent/child
@@ -1182,8 +1246,8 @@ fn layout_box_impl(
     // parent/child collapsing off, so a margin lifted out while measuring would be lost and
     // the content would overflow onto whatever follows.
     if !own_formatting_context && !establishes_formatting_context(&style) {
-        let height_is_auto =
-            forced_content_height.is_none() && matches!(style.height, LengthPercentageOrAuto::Auto);
+        let height_is_auto = !matches!(height_source, HeightSource::Forced(_))
+            && matches!(style.height, LengthPercentageOrAuto::Auto);
         apply_margin_collapse(
             &mut content,
             &mut content_height,
@@ -1552,8 +1616,7 @@ pub(crate) fn resolve_border(style: &ComputedStyle) -> EdgeSizes {
 
 /// The used height: the value chosen in the order "explicit `height`, then derived from
 /// `aspect-ratio`, then `auto_height` (the height derived from the content)", clamped by
-/// `min-height`/`max-height`. A table cell is never shorter than `auto_height`: its `height`
-/// is a minimum (CSS 2.1 section 17.5.3).
+/// `min-height`/`max-height`.
 pub(crate) fn resolve_used_height(
     style: &ComputedStyle,
     padding: &EdgeSizes,
@@ -1566,12 +1629,7 @@ pub(crate) fn resolve_used_height(
     let height = resolve_height(style, padding_tb, border_tb)
         .or_else(|| aspect_ratio_height(style, padding, border, content_width))
         .unwrap_or(auto_height);
-    let used = clamp_used_height(style, padding_tb, border_tb, height);
-    if style.display == Display::TableCell {
-        used.max(auto_height)
-    } else {
-        used
-    }
+    clamp_used_height(style, padding_tb, border_tb, height)
 }
 
 /// The content height derived from `aspect-ratio`. `None` if there is no ratio. The box the

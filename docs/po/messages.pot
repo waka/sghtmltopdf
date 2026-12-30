@@ -4966,9 +4966,9 @@ msgstr ""
 
 #: src/supports/properties.md:140
 msgid ""
-"`<tr>`の`height`(`height`属性を含む)は、CSS2.1 "
-"§17.5.3のとおり行の高さの下限になる。セルの中身がそれより高ければ行も高くなる。 "
-"セルの無い`<tr>`も`height`の分の高さをとる。パーセンテージは`auto`扱い。"
+"`<tr>`とセルの`height`(`height`属性を含む)は、CSS2.1 "
+"§17.5.3のとおり行の高さの下限になる。セルの中身がそれより高ければ行も高くなる。セルの中身は、その高さの中で`vertical-align`に従って揃える。 "
+"セルの無い`<tr>`も`height`の分の高さをとる。表の`height`/`min-height`も下限で、`<caption>`を含まない。余った高さはChromeと同じ規則で行に配る(`<tbody>`を優先し、その中では割合(`%`)の行、`height`の無い行の順)。`height`の無い表では、行とセルのパーセンテージは`auto`扱い。"
 msgstr ""
 
 #: src/supports/properties.md:143
