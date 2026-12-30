@@ -2003,7 +2003,7 @@ fn layout_atomic_inline(
         super::block::apply_replaced_element_auto_size(&mut style, image_content, available_width);
     }
     let padding = super::block::resolve_padding(&style, available_width);
-    let border = super::block::resolve_border(&style);
+    let border = super::block::used_border(b, &style);
 
     // The normal-flow `resolve_width_and_horizontal_margins` is not used. Its
     // over-constrained rule (CSS2.1 section 10.3.3, recomputing margin-right to fill the

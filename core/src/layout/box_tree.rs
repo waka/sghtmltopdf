@@ -14,10 +14,12 @@ use std::rc::Rc;
 use crate::html::{Dom, NodeData, NodeId};
 use crate::pdf::{ImageAssetCache, PreparedImage};
 use crate::style::{
-    CaptionSide, ComputedStyle, Display, Float, LengthPercentage, LengthPercentageOrAuto,
-    ListStylePosition, ListStyleType, Position, RgbaColor, WhiteSpace,
+    BorderCollapse, CaptionSide, ComputedStyle, Display, Float, LengthPercentage,
+    LengthPercentageOrAuto, ListStylePosition, ListStyleType, Position, RgbaColor, WhiteSpace,
 };
 
+use super::collapsed_borders::{collapse_borders, CollapsedBorders};
+use super::geometry::EdgeSizes;
 use super::white_space;
 
 #[derive(Debug, Clone)]
@@ -35,6 +37,10 @@ pub struct LayoutBox {
     /// `inline-block` and so on, or a flex or grid item). The whole box becomes the link
     /// area. An inline `<a>` makes no box: its href is carried on its spans instead.
     pub link: Option<Rc<str>>,
+    /// The border widths of a table with `border-collapse: collapse` or of one of its cells,
+    /// which replace those of the box's style (see [`collapse_borders`]). `None` for any other
+    /// box.
+    pub collapsed_border: Option<Box<EdgeSizes>>,
     /// Memoised measurements. See [`MeasureMemo`].
     pub measured: MeasureMemo,
 }
@@ -47,6 +53,7 @@ impl LayoutBox {
             content,
             marker: None,
             link: None,
+            collapsed_border: None,
             measured: MeasureMemo::default(),
         }
     }
@@ -58,6 +65,7 @@ impl LayoutBox {
             content,
             marker: None,
             link: None,
+            collapsed_border: None,
             measured: MeasureMemo::default(),
         }
     }
@@ -176,6 +184,8 @@ pub struct TableBox {
     /// unspecified). It holds the `width` from the `<col>` element's computed style as-is.
     /// Any beyond the real column count are discarded by `layout::table`, and any shortfall counts as unspecified.
     pub column_widths: Vec<Option<LengthPercentage>>,
+    /// The borders of the table and all its parts under `border-collapse: collapse`.
+    pub collapsed_borders: Option<Box<CollapsedBorders>>,
 }
 
 /// The section a table row belongs to. `<thead>`/`<tbody>`/`<tfoot>` have no `display`
@@ -496,10 +506,13 @@ fn build_element_box(
         return Some(LayoutBox::for_node(node, BoxContent::Inline(Vec::new())));
     }
     if style.display == Display::Table {
-        return Some(LayoutBox::for_node(
-            node,
-            BoxContent::Table(build_table_box(dom, styles, node)),
-        ));
+        let mut table = build_table_box(dom, styles, node);
+        let collapsed_border = (style.border_collapse == BorderCollapse::Collapse)
+            .then(|| Box::new(collapse_borders(&mut table, style, styles)));
+        return Some(LayoutBox {
+            collapsed_border,
+            ..LayoutBox::for_node(node, BoxContent::Table(table))
+        });
     }
     if matches!(style.display, Display::Flex | Display::InlineFlex) {
         return Some(LayoutBox::for_node(
@@ -971,6 +984,7 @@ fn build_table_box_from(
         caption_side,
         rows,
         column_widths,
+        collapsed_borders: None,
     }
 }
 

@@ -31,8 +31,8 @@ use crate::layout::{
 };
 use crate::sink::Sink;
 use crate::style::{
-    compose_transform, BorderCollapse, ComputedStyle, EmphasisStyle, EmptyCells, LengthPercentage,
-    Position,
+    compose_transform, BorderCollapse, BorderStyle, ComputedStyle, CornerRadius, EmphasisStyle,
+    EmptyCells, LengthPercentage, Position,
 };
 
 use super::backgrounds::{
@@ -52,9 +52,7 @@ use super::links::{
 use super::options::{producer_string, DocumentMetadata, PdfOutputOptions};
 use super::outline::{collect_bookmark_positions, write_outline, OutlineEntry};
 use super::replaced::render_replaced_image;
-use super::table_borders::{
-    render_collapsed_row_gaps, resolve_collapsed_cell_style, CollapsedRows,
-};
+use super::table_borders::render_collapsed_borders;
 use super::tagging::{strip_empty_artifacts, Bounds, RowTag, Tagger, CONTENT_TAG};
 use super::text::{cluster_text, render_line, TextFonts};
 use super::xmp::xmp_packet;
@@ -960,6 +958,7 @@ pub(super) fn render_box(
         content,
         b,
         &style,
+        Decoration::ToDraw,
         styles,
         fonts,
         settings,
@@ -973,9 +972,8 @@ pub(super) fn render_box(
 }
 
 /// The body of [`render_box`]. It normally draws with the plain `style` looked up from
-/// `b.node`, but `style` is a separate parameter so the caller can draw with an overridden
-/// style, as with a cell under `border-collapse: collapse` (which needs the borders merged
-/// with its neighbours).
+/// `b.node`, but `style` and `decoration` are separate parameters because the borders of a cell
+/// under `border-collapse: collapse` are drawn with those of the whole table.
 ///
 /// Where a `transform` is set, the actual drawing
 /// ([`render_box_with_style_inner`]) is wrapped in a `q cm ... Q` (a CTM operation) in the
@@ -985,6 +983,7 @@ fn render_box_with_style(
     content: &mut RenderTarget<'_>,
     b: &LaidOutBox,
     style: &ComputedStyle,
+    decoration: Decoration,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -1003,6 +1002,7 @@ fn render_box_with_style(
             content,
             b,
             style,
+            decoration,
             styles,
             fonts,
             settings,
@@ -1024,6 +1024,7 @@ fn render_box_with_style(
         content,
         b,
         style,
+        decoration,
         styles,
         fonts,
         settings,
@@ -1048,6 +1049,7 @@ fn render_box_opacity_wrapped(
     content: &mut RenderTarget<'_>,
     b: &LaidOutBox,
     style: &ComputedStyle,
+    decoration: Decoration,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -1063,6 +1065,7 @@ fn render_box_opacity_wrapped(
             content,
             b,
             style,
+            decoration,
             styles,
             fonts,
             settings,
@@ -1095,6 +1098,7 @@ fn render_box_opacity_wrapped(
             &mut sub_target,
             b,
             style,
+            decoration,
             styles,
             fonts,
             settings,
@@ -1180,6 +1184,7 @@ fn render_box_with_style_inner(
     content: &mut RenderTarget<'_>,
     b: &LaidOutBox,
     style: &ComputedStyle,
+    decoration: Decoration,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
     fonts: &FontCollection,
     settings: &PageSettings,
@@ -1272,35 +1277,23 @@ fn render_box_with_style_inner(
         return;
     }
 
-    // Unlike `<img>`, a `background-image` is decoration rather than the box's content, so
-    // the `Ref` and intrinsic size are resolved from the side map keyed on `b.node`.
-    let background_image_paint = b
-        .node
-        .and_then(|n| background_images.get(&n))
-        .and_then(|image| {
-            image_ids
-                .get(&(Rc::as_ptr(image) as usize))
-                .map(|ids| BackgroundImagePaint {
-                    resource: ids.root,
-                    intrinsic_width: image.width,
-                    intrinsic_height: image.height,
-                })
-        });
-
     // A page only the content reaches has nothing of the box itself.
     let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
     if !content_only {
-        let decoration = content.mark_artifact_begin();
-        render_box_decoration(
-            content,
-            &b.layout,
-            style,
-            settings,
-            background_image_paint,
-            alpha_gs_names,
-        );
+        let artifact = content.mark_artifact_begin();
+        if decoration == Decoration::ToDraw {
+            render_own_decoration(
+                content,
+                b,
+                style,
+                settings,
+                image_ids,
+                background_images,
+                alpha_gs_names,
+            );
+        }
         render_outline(content, &b.layout, style, settings);
-        content.mark_end(decoration);
+        content.mark_end(artifact);
     }
 
     // The marker of a `display: list-item`. It reuses the same `render_line` as an ordinary
@@ -1417,32 +1410,44 @@ fn render_box_with_style_inner(
             // CSS spec says). A cell with empty content draws nothing but decoration anyway,
             // so the `render_box` call itself can be skipped.
             let collapse = style.border_collapse == BorderCollapse::Collapse;
-            // Under `border-collapse: collapse`, a flat list of every cell is needed to merge
-            // the borders between neighbours
-            // (adjacency is decided geometrically, by rectangles touching).
-            let all_cells: Vec<&LaidOutBox> = if collapse {
-                table.rows.iter().flat_map(|row| &row.cells).collect()
-            } else {
-                Vec::new()
-            };
-            // Row and row-group borders are drawn only in the collapsing model (CSS2.1
-            // 17.6.1: in the separate model rows and row groups cannot have borders).
-            let collapse_rows = if collapse {
-                CollapsedRows::new(table, &all_cells, styles)
-            } else {
-                CollapsedRows::default()
-            };
             // Row groups are the layer below rows and cells (CSS2.1 17.5.1), so every group is
             // painted before the first row.
             let backgrounds = content.mark_artifact_begin();
             render_row_group_backgrounds(content, &table.rows, styles, settings, alpha_gs_names);
+            // Collapsed borders lie half over each of the cells beside them: above the
+            // backgrounds of all the cells and below what the cells hold (CSS2.1 Appendix E).
+            if collapse {
+                for row in &table.rows {
+                    render_row_background(content, row, styles, settings, alpha_gs_names);
+                    for cell in &row.cells {
+                        let Some(cell_style) = cell.node.and_then(|n| styles.get(&n)) else {
+                            continue;
+                        };
+                        if cell_style.visibility.is_hidden() || is_drawn_as_group(cell_style) {
+                            continue;
+                        }
+                        render_own_decoration(
+                            content,
+                            cell,
+                            &without_border(cell_style),
+                            settings,
+                            image_ids,
+                            background_images,
+                            alpha_gs_names,
+                        );
+                    }
+                }
+                render_collapsed_borders(content, b, table, settings);
+            }
             content.mark_end(backgrounds);
             let mut row_group = None;
             let mut group_tag = false;
             for row in &table.rows {
-                let background = content.mark_artifact_begin();
-                render_row_background(content, row, styles, settings, alpha_gs_names);
-                content.mark_end(background);
+                if !collapse {
+                    let background = content.mark_artifact_begin();
+                    render_row_background(content, row, styles, settings, alpha_gs_names);
+                    content.mark_end(background);
+                }
                 // A `<thead>`, `<tbody>` or `<tfoot>` encloses the consecutive rows it holds.
                 if row.group != row_group {
                     content.tag_end(group_tag);
@@ -1463,23 +1468,19 @@ fn render_box_with_style_inner(
                         continue;
                     }
                     if collapse {
-                        let (resolved_style, resolved_border) = resolve_collapsed_cell_style(
-                            cell,
-                            &cell_style,
-                            &all_cells,
-                            &collapse_rows,
-                            styles,
-                        );
-                        // The drawn border thickness comes from `layout.border` (computed
-                        // when layout settled) rather than `ComputedStyle`
-                        // (see [`render_border`]), so a clone reflecting the merged
-                        // thickness is made and drawn.
-                        let mut resolved_cell = cell.clone();
-                        resolved_cell.layout.border = resolved_border;
+                        // The background of a cell drawn as a group (`opacity`, `transform`)
+                        // belongs to that group, so it covers a part of the borders.
+                        let group = is_drawn_as_group(&cell_style);
+                        let (cell_style, decoration) = if group {
+                            (Rc::new(without_border(&cell_style)), Decoration::ToDraw)
+                        } else {
+                            (cell_style, Decoration::Drawn)
+                        };
                         render_box_with_style(
                             content,
-                            &resolved_cell,
-                            &resolved_style,
+                            cell,
+                            &cell_style,
+                            decoration,
                             styles,
                             fonts,
                             settings,
@@ -1509,15 +1510,80 @@ fn render_box_with_style_inner(
                 content.tag_end_row(row_tag);
             }
             content.tag_end(group_tag);
-            if collapse {
-                render_collapsed_row_gaps(content, &collapse_rows, &all_cells, styles, settings);
-            }
         }
     }
 
     content.tag_end(list_body);
     if clips {
         content.restore_state();
+    }
+}
+
+/// Whether the decoration of a box (its background, borders and shadows) is still to be drawn,
+/// or the caller has drawn it already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decoration {
+    ToDraw,
+    Drawn,
+}
+
+/// Draw the background, borders and shadows of `b`.
+fn render_own_decoration(
+    content: &mut RenderTarget<'_>,
+    b: &LaidOutBox,
+    style: &ComputedStyle,
+    settings: &PageSettings,
+    image_ids: &HashMap<usize, ImageIds>,
+    background_images: &HashMap<NodeId, Rc<PreparedImage>>,
+    alpha_gs_names: &[String],
+) {
+    // Unlike `<img>`, a `background-image` is decoration rather than the box's content, so
+    // the `Ref` and intrinsic size are resolved from the side map keyed on `b.node`.
+    let background_image_paint = b
+        .node
+        .and_then(|n| background_images.get(&n))
+        .and_then(|image| {
+            image_ids
+                .get(&(Rc::as_ptr(image) as usize))
+                .map(|ids| BackgroundImagePaint {
+                    resource: ids.root,
+                    intrinsic_width: image.width,
+                    intrinsic_height: image.height,
+                })
+        });
+    // The borders of a table with collapsed borders are drawn above its cells' backgrounds.
+    let collapses = matches!(&b.content, LaidOutContent::Table(_))
+        && style.border_collapse == BorderCollapse::Collapse;
+    let borderless = collapses.then(|| without_border(style));
+    render_box_decoration(
+        content,
+        &b.layout,
+        borderless.as_ref().unwrap_or(style),
+        settings,
+        background_image_paint,
+        alpha_gs_names,
+    );
+}
+
+/// Whether `opacity` or `transform` makes the box with this style, and all it holds, one unit.
+fn is_drawn_as_group(style: &ComputedStyle) -> bool {
+    style.opacity < 1.0 || !style.transform.is_empty()
+}
+
+/// `style` for the background of a table with collapsed borders or of one of its cells: its
+/// borders are drawn with those of the whole table, and `border-radius` has no effect there, as
+/// in browsers.
+fn without_border(style: &ComputedStyle) -> ComputedStyle {
+    ComputedStyle {
+        border_top_style: BorderStyle::None,
+        border_right_style: BorderStyle::None,
+        border_bottom_style: BorderStyle::None,
+        border_left_style: BorderStyle::None,
+        border_top_left_radius: CornerRadius::default(),
+        border_top_right_radius: CornerRadius::default(),
+        border_bottom_right_radius: CornerRadius::default(),
+        border_bottom_left_radius: CornerRadius::default(),
+        ..style.clone()
     }
 }
 
@@ -3076,9 +3142,8 @@ mod tests {
     #[test]
     fn border_collapse_avoids_drawing_a_double_thick_border_at_a_shared_edge() {
         // Where two adjacent cells set the same border, the separate model has each cell draw
-        // all four edges independently (2+2 cells' worth = 8 times). The collapse model
-        // suppresses one of the two drawings of the shared internal edge and merges it into
-        // one, so the total should be 7, one fewer.
+        // all four edges independently (2+2 cells' worth = 8 times). The collapse model draws
+        // one line above and one below both cells, and three between and beside them.
         let html_src = r#"<table><tr><td>a</td><td>b</td></tr></table>"#;
         let base_css = "body { margin: 0; } td { border: 1px solid black; }";
 
@@ -3093,8 +3158,8 @@ mod tests {
             "each cell should draw all 4 sides independently in separate mode"
         );
         assert_eq!(
-            collapse, 7,
-            "collapse should merge the shared edge into a single draw (8-1=7): {collapse}"
+            collapse, 5,
+            "collapse should draw every line of the table once (2+3=5): {collapse}"
         );
     }
 
@@ -3111,8 +3176,7 @@ mod tests {
                    .b { border: 2px solid black; }";
 
         let fills = fill_operator_count(html_src, css);
-        // The right cell's top, right and bottom edges (3; its left is suppressed by the
-        // neighbour) plus the left cell's right edge (1, inheriting the neighbour's border) = 4 in total.
+        // The four edges of the right cell, one of which it shares with the left cell.
         assert_eq!(
             fills, 4,
             "the shared edge should still be drawn using the neighbor's border spec: {fills}"

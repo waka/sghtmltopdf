@@ -3407,7 +3407,7 @@ mod tests {
     }
 
     #[test]
-    fn a_break_moved_by_break_after_avoid_splits_the_collapsed_border_between_the_right_rows() {
+    fn a_break_moved_by_break_after_avoid_leaves_each_page_its_own_collapsed_borders() {
         let css = "table { border-collapse: collapse; } td { border: 4px solid black; } \
                    tr { border-top: 8px solid black; }";
         let fitting = laid_out_rows_per_page(&rows_with_one_styled(None, css))[0].len();
@@ -3420,26 +3420,13 @@ mod tests {
             "the row avoiding the break moves"
         );
 
-        // The last row that stays and the first one carried meet across the break.
-        let last_kept = rows[0].last().unwrap();
-        let first_moved = rows[1].first().unwrap();
-        let below = last_kept
-            .break_below
-            .as_ref()
-            .expect("a break below the last kept row");
-        let above = first_moved
-            .break_above
-            .as_ref()
-            .expect("a break above the first moved row");
-        assert_eq!(below.row.node, first_moved.node);
-        assert_eq!(above.row.node, last_kept.node);
-        assert_eq!(below.row.boundary_above, first_moved.boundary_above);
-        assert!((below.share + above.share - 1.0).abs() < 1e-6);
-        // Only the first and the last row of a fragment carry a break.
-        assert!(rows[0][..fitting - 2]
-            .iter()
-            .all(|r| r.break_below.is_none()));
-        assert!(rows[1][1..].iter().all(|r| r.break_above.is_none()));
+        // The last row that stays and the first one carried have the same border between them,
+        // which is not at an outer edge of the table on either page.
+        let last_kept = rows[0].last().unwrap().collapsed.as_ref().unwrap();
+        let first_moved = rows[1].first().unwrap().collapsed.as_ref().unwrap();
+        assert_eq!(last_kept.below, first_moved.above);
+        assert_eq!(last_kept.below[0].width, 8.0);
+        assert!(!last_kept.last && !first_moved.first);
         // Every row is placed once, in order, within the page.
         let total: usize = rows.iter().map(Vec::len).sum();
         assert_eq!(total, 40);
