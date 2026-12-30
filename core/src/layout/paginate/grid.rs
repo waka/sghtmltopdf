@@ -85,15 +85,28 @@ pub(super) fn place_grid(
     // (handled the same way as in `place_split`/`place_table`).
     *cursor += top_extra;
 
+    let last_bottom = grid.rows.last().map_or(0.0, |row| row.bottom);
+    let edge_below = container.edge_below(last_bottom, 0.0);
+
     for (index, row) in grid.rows.iter().enumerate() {
         // With an item carried over from the previous band, no cut is possible at that boundary.
         let can_break_before = index > 0 && !grid.rows[index - 1].spans_bottom;
         // Only read where the page can break before the band.
-        let fit_bottom = if index == 0 || can_break_before {
+        let mut fit_bottom = if index == 0 || can_break_before {
             grid_run_fit_bottom(&grid.rows, index, page_height)
         } else {
             row.bottom
         };
+        // The page cannot break after this band: the edge below the grid has to fit too, unless
+        // no page has room for both.
+        let is_last_run = grid.rows[index..]
+            .iter()
+            .rev()
+            .skip(1)
+            .all(|row| row.spans_bottom);
+        if is_last_run && last_bottom + edge_below - row.top <= page_height {
+            fit_bottom = fit_bottom.max(last_bottom + edge_below);
+        }
 
         if !overflow.is_empty() && can_break_before {
             flush_grid_fragment(

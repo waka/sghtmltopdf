@@ -223,10 +223,10 @@ fn a_child_taller_than_the_page_is_still_enclosed() {
     );
 }
 
-/// The rectangles the background of a box split over two pages is painted in, page by page:
+/// The rectangles the background of a box with `count` paragraphs is painted in, page by page:
 /// x, y from the bottom of the paper, width and height. The paper is 700px high, with page
 /// margins of 50px above and below the content.
-fn painted_backgrounds(mode: Mode) -> Vec<Vec<[f32; 4]>> {
+fn painted_backgrounds(mode: Mode, count: usize) -> Vec<Vec<[f32; 4]>> {
     let mut options = EngineOptions::default();
     options.mode = mode;
     options.fonts = vec![FontSpec {
@@ -238,7 +238,7 @@ fn painted_backgrounds(mode: Mode) -> Vec<Vec<[f32; 4]>> {
     let html = format!(
         "<style>@page {{ size: 400px 700px; margin: 50px 0 }} {CSS} \
          .box {{ background: #cc0000 }}</style><body><div class=\"box\">{}</div>{}</body>",
-        paragraphs(9),
+        paragraphs(count),
         paragraphs(9)
     );
     engine.feed(html.as_bytes()).unwrap();
@@ -272,6 +272,182 @@ fn the_background_stops_at_the_page_foot_in_batch_and_streaming() {
         vec![],
     ];
     for mode in [Mode::Batch, Mode::Streaming] {
-        assert_eq!(painted_backgrounds(mode), expected, "{mode:?}");
+        assert_eq!(painted_backgrounds(mode, 9), expected, "{mode:?}");
+        // The fifth paragraph fits the page, but not with its margin and the border below.
+        assert_eq!(
+            painted_backgrounds(mode, 5)[..2],
+            [
+                vec![[0.0, 50.0, 400.0, 600.0]],
+                vec![[0.0, 524.0, 400.0, 126.0]]
+            ],
+            "{mode:?}"
+        );
     }
+}
+
+/// For the tests of the bottom edge of a box. `.fill` puts the box where all of its content fits
+/// the page, but not the 24px or so of padding and border below that.
+const EDGE_CSS: &str = ".box { border: 4px solid; padding-bottom: 20px } .plain p { margin: 0; \
+                        height: 100px } table { border-spacing: 0 } td { padding: 0; height: 100px }";
+
+fn fill(height: u32) -> String {
+    format!(r#"<div style="height: {height}px"></div>"#)
+}
+
+/// `fragments` with [`EDGE_CSS`].
+fn edge_fragments(class: &str, body: &str) -> Vec<(usize, f32, f32)> {
+    fragments(
+        class,
+        &format!(r#"<div class="plain">{body}</div>"#),
+        EDGE_CSS,
+    )
+}
+
+// The page cannot break between the last thing in a box and the bottom padding and border below
+// it (CSS Fragmentation 3 section 4.1), so when those do not fit, the break comes before that
+// last thing. The positions in these tests are also Chrome's.
+
+#[test]
+fn the_last_child_moves_on_when_its_margin_and_the_border_below_do_not_fit() {
+    let html = format!(
+        r#"<div class="b">{}</div><p class="next"></p>"#,
+        paragraphs(5)
+    );
+    let css = ".b { border: 4px solid }";
+    assert_eq!(
+        fragments("b", &html, css),
+        [(0, 0.0, 600.0), (1, 0.0, 129.0)]
+    );
+    assert_eq!(fragments("next", &html, css), [(1, 129.0, 209.0)]);
+
+    // An item of a column flex container as well.
+    let css = ".b { border: 4px solid; display: flex; flex-direction: column }";
+    assert_eq!(
+        fragments("b", &html, css),
+        [(0, 0.0, 600.0), (1, 0.0, 129.0)]
+    );
+}
+
+#[test]
+fn the_last_child_moves_on_when_the_padding_below_does_not_fit() {
+    let html = format!(r#"{}<div class="box">{}</div>"#, fill(80), paragraphs(5));
+    assert_eq!(
+        edge_fragments("box", &html),
+        [(0, 80.0, 600.0), (1, 0.0, 124.0)]
+    );
+    // With 24px less above it, everything fits exactly.
+    let html = format!(r#"{}<div class="box">{}</div>"#, fill(72), paragraphs(5));
+    assert_eq!(edge_fragments("box", &html), [(0, 72.0, 600.0)]);
+}
+
+#[test]
+fn the_edges_of_nested_boxes_add_up() {
+    let html = format!(
+        r#"{}<div class="box outer"><div class="box inner">{}</div></div>"#,
+        fill(75),
+        paragraphs(5)
+    );
+    assert_eq!(
+        edge_fragments("outer", &html),
+        [(0, 75.0, 600.0), (1, 0.0, 148.0)]
+    );
+    assert_eq!(
+        edge_fragments("inner", &html),
+        [(0, 79.0, 600.0), (1, 0.0, 124.0)]
+    );
+}
+
+#[test]
+fn the_last_lines_move_on_with_the_edge_of_their_box() {
+    // `widows` takes two of the 25 lines of 20px.
+    let lines = vec!["x"; 25].join("<br>");
+    for content in [lines.clone(), format!("<article>{lines}</article>")] {
+        let html = format!(r#"{}<div class="box">{content}</div>"#, fill(80));
+        assert_eq!(
+            edge_fragments("box", &html),
+            [(0, 80.0, 600.0), (1, 0.0, 64.0)]
+        );
+    }
+}
+
+#[test]
+fn a_box_that_cannot_break_inside_moves_on_whole() {
+    let html = format!(r#"{}<div class="box">{}</div>"#, fill(480), paragraphs(1));
+    assert_eq!(edge_fragments("box", &html), [(1, 0.0, 128.0)]);
+
+    // Nor can it break inside a single row.
+    for row in [
+        "<table><thead><tr><td></td></tr></thead></table>",
+        "<table><tr><td></td></tr></table>",
+        r#"<div style="display: grid"><p></p></div>"#,
+        r#"<div style="display: flex"><p></p></div>"#,
+    ] {
+        let html = format!(r#"{}<div class="box">{row}</div>"#, fill(480));
+        assert_eq!(edge_fragments("box", &html), [(1, 0.0, 128.0)], "{row}");
+    }
+
+    // A heading kept with the box goes with it.
+    let html = format!(
+        r#"{}<div class="head" style="height: 20px; break-after: avoid"></div><div class="box">{}</div>"#,
+        fill(460),
+        paragraphs(1)
+    );
+    assert_eq!(edge_fragments("head", &html), [(1, 0.0, 20.0)]);
+    assert_eq!(edge_fragments("box", &html), [(1, 20.0, 148.0)]);
+}
+
+#[test]
+fn children_kept_together_move_on_together() {
+    let html = format!(
+        r#"{}<div class="box">{}<p style="break-before: avoid"></p></div>"#,
+        fill(80),
+        paragraphs(4)
+    );
+    assert_eq!(
+        edge_fragments("box", &html),
+        [(0, 80.0, 600.0), (1, 0.0, 224.0)]
+    );
+}
+
+#[test]
+fn the_last_row_moves_on_with_the_edge_below_it() {
+    let rows = "<tr><td></td></tr>".repeat(5);
+    let html = format!(
+        r#"{}<div class="box"><table>{rows}</table></div>"#,
+        fill(80)
+    );
+    assert_eq!(
+        edge_fragments("box", &html),
+        [(0, 80.0, 600.0), (1, 0.0, 124.0)]
+    );
+
+    // The edge of the table or grid itself.
+    let table = format!(r#"<table class="box">{rows}</table>"#);
+    let grid = format!(
+        r#"<div class="box" style="display: grid">{}</div>"#,
+        paragraphs(5)
+    );
+    for container in [table, grid] {
+        let boxes = edge_fragments("box", &format!("{}{container}", fill(80)));
+        assert_eq!(boxes.len(), 2, "{boxes:?}");
+        assert!(boxes[0].2 <= 600.0, "{boxes:?}");
+        assert_eq!(boxes[1], (1, 0.0, 124.0));
+    }
+}
+
+/// Moving the last child gains nothing when it does not fit a page with the edge either.
+#[test]
+fn a_child_that_fits_no_page_with_the_edge_below_it_stays() {
+    let html = r#"<div class="box"><p class="p" style="height: 590px"></p></div>"#;
+    assert_eq!(edge_fragments("p", html), [(0, 4.0, 594.0)]);
+}
+
+/// The padding of a box that paints nothing shows nowhere, so it may cross the page foot.
+#[test]
+fn the_padding_of_an_undecorated_box_moves_nothing() {
+    let html = format!(
+        r#"{}<div style="padding-bottom: 20px"><p class="p"></p></div>"#,
+        fill(490)
+    );
+    assert_eq!(edge_fragments("p", &html), [(0, 490.0, 590.0)]);
 }

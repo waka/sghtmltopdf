@@ -39,7 +39,7 @@ use std::rc::Rc;
 
 use crate::fonts::FontCollection;
 use crate::html::{Dom, NodeId};
-use crate::style::{BreakBetween, BreakInside, ComputedStyle};
+use crate::style::{BreakBetween, BreakInside, CaptionSide, ComputedStyle};
 
 use crate::pdf::ImageAssetCache;
 
@@ -118,6 +118,10 @@ struct PaginationBuffer {
     /// Whether the first page holds content that is not in `buffer`: that above a table row
     /// whose cells are paginated on their own (see [`current_page_is_occupied`]).
     starts_below_content: bool,
+    /// What has to fit on the page below the box or line about to be placed: the bottom edges
+    /// of the boxes it is the last thing in (see [`SplitContainer::edge_below`]). Set right
+    /// before placing it, and taken by what places it.
+    edge_below: f32,
 }
 
 impl PaginationBuffer {
@@ -130,6 +134,7 @@ impl PaginationBuffer {
             flow_entry: vec![0],
             unforced_page_start: false,
             starts_below_content: false,
+            edge_below: 0.0,
         }
     }
 }
@@ -575,13 +580,16 @@ fn place_box(
     state: &mut PaginationState<'_>,
     cursor: &mut f32,
 ) {
+    let edge_below = std::mem::take(&mut state.inner.edge_below);
     let height = unbroken_height(b);
+    // The same with the bottom edges of the boxes around it that end with it.
+    let height_with_edge = height.max(border_box_bottom(b) - margin_box_top(b) + edge_below);
     let has_forced_break_inside = subtree_requires_child_walk(b);
     let orphans = b.fragmentation.orphans as usize;
     let widows = b.fragmentation.widows as usize;
     let break_inside_avoid = b.fragmentation.break_inside == BreakInside::Avoid;
 
-    if *cursor + height <= page_height && !has_forced_break_inside {
+    if *cursor + height_with_edge <= page_height && !has_forced_break_inside {
         place_leaf(b, state, cursor);
         return;
     }
@@ -593,18 +601,26 @@ fn place_box(
     // If the current page has no real content on it (including the case where only an
     // ancestor's margin has advanced `cursor`), moving it is pointless, so it is placed on
     // the current page.
-    if break_inside_avoid
-        && current_page_has_content(state)
-        && height <= page_height
-        && !has_forced_break_inside
-    {
-        new_page(state, cursor);
-        place_leaf(b, state, cursor);
-        return;
+    //
+    // The same goes for a box with no place to break inside, whose bottom edge would otherwise
+    // cross the page foot, and for one that only lacks room for the edges below it.
+    let fits_alone = *cursor + height <= page_height;
+    let unbreakable = break_inside_avoid
+        || ((b.has_visible_decoration || edge_below > 0.0) && !can_break_inside(b, page_height));
+    if unbreakable && height <= page_height && !has_forced_break_inside {
+        if current_page_has_content(state) && (!fits_alone || height_with_edge <= page_height) {
+            new_page(state, cursor);
+            place_leaf(b, state, cursor);
+            return;
+        }
+        if fits_alone {
+            place_leaf(b, state, cursor);
+            return;
+        }
     }
 
     // While the children are handed out by `&mut`, the container's own scalar information is kept aside.
-    let mut container = SplitContainer::take_from(b);
+    let mut container = SplitContainer::take_from(b, edge_below);
     match &mut b.content {
         LaidOutContent::Blocks(children) if !children.is_empty() => {
             place_split(
@@ -655,8 +671,17 @@ fn place_box(
             // the real placement.
             let initial_cursor = *cursor + container.top_extra()
                 - truncated_top_margin(state, *cursor, container.layout.margin.top);
-            let forced_breaks =
-                compute_orphans_widows_breaks(lines, orphans, widows, page_height, initial_cursor);
+            let edge_below = lines.last().map_or(0.0, |line| {
+                container.edge_below(line.rect.y + line.rect.height, 0.0)
+            });
+            let forced_breaks = compute_orphans_widows_breaks(
+                lines,
+                orphans,
+                widows,
+                page_height,
+                initial_cursor,
+                edge_below,
+            );
             place_split(
                 &mut container,
                 lines,
@@ -725,6 +750,10 @@ fn border_box_bottom(b: &LaidOutBox) -> f32 {
     margin_box_top(b) + b.layout.margin_box_height() - b.layout.margin.bottom
 }
 
+/// How much (px) blank space below the content of a box counts as a place to break the page.
+/// Large enough for the rounding of the coordinates far down a long document.
+const BLANK_EPSILON: f32 = 0.5;
+
 /// How far (px) content has to reach below a box to count as overflowing it, so that the
 /// rounding in adding up the heights of the content does not.
 const OVERFLOW_EPSILON: f32 = 0.01;
@@ -772,6 +801,47 @@ fn visible_bottom(b: &LaidOutBox) -> f32 {
 /// to [`visible_bottom`].
 fn unbroken_height(b: &LaidOutBox) -> f32 {
     visible_bottom(b) - margin_box_top(b)
+}
+
+/// Whether the page can break somewhere inside `b`.
+fn can_break_inside(b: &LaidOutBox, page_height: f32) -> bool {
+    if b.fragmentation.break_inside == BreakInside::Avoid && unbroken_height(b) <= page_height {
+        return false;
+    }
+    match &b.content {
+        LaidOutContent::Blocks(children) => {
+            let Some(last) = children.last() else {
+                return false;
+            };
+            children.iter().any(|child| child.is_float)
+                || children
+                    .windows(2)
+                    .any(|pair| !avoids_break_between(&pair[0], &pair[1]))
+                || children
+                    .iter()
+                    .any(|child| can_break_inside(child, page_height))
+                // The blank space below the content of a box with a larger `height`.
+                || b.layout.content.y + b.layout.content.height
+                    > border_box_bottom(last) + last.layout.margin.bottom.max(0.0) + BLANK_EPSILON
+        }
+        LaidOutContent::Inline(lines) => {
+            lines.len() > 1
+                && lines.len()
+                    >= usize::from(b.fragmentation.orphans) + usize::from(b.fragmentation.widows)
+        }
+        LaidOutContent::Table(table) => {
+            let first_piece = table_first_piece_bottom(&table.rows, page_height);
+            unbroken_height(b) > page_height
+                || (table.caption.is_some() && table.caption_side == CaptionSide::Bottom)
+                || first_piece < table.rows.last().map(table_row_bottom)
+        }
+        LaidOutContent::Grid(grid) => {
+            unbroken_height(b) > page_height
+                || grid.rows.iter().rev().skip(1).any(|row| !row.spans_bottom)
+        }
+        LaidOutContent::Flex(_) => can_be_split(b, page_height),
+        LaidOutContent::Image(_) => false,
+    }
 }
 
 /// Whether the page must not break between two adjacent in-flow siblings.
@@ -834,7 +904,9 @@ fn keep_with_next_bottom(children: &[LaidOutBox], i: usize, page_height: f32) ->
 /// container, one with `break-inside: avoid` that fits a page) counts whole.
 fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
     let bottom = visible_bottom(b);
-    if b.fragmentation.break_inside == BreakInside::Avoid && unbroken_height(b) <= page_height {
+    if b.fragmentation.break_inside == BreakInside::Avoid && unbroken_height(b) <= page_height
+        || b.has_visible_decoration && !can_break_inside(b, page_height)
+    {
         return bottom;
     }
     match &b.content {
@@ -924,12 +996,15 @@ fn subtree_requires_child_walk(b: &LaidOutBox) -> bool {
 ///
 /// A paragraph too short to have `orphans + widows` lines cannot satisfy both at any break
 /// point, so it ends up moved whole to the next page (if the current page has real content).
+///
+/// `edge_below` is what has to fit below the last line (see [`SplitContainer::edge_below`]).
 fn compute_orphans_widows_breaks(
     lines: &[LineBox],
     orphans: usize,
     widows: usize,
     page_height: f32,
     initial_cursor: f32,
+    edge_below: f32,
 ) -> Vec<bool> {
     let n = lines.len();
     let mut force_break_before = vec![false; n];
@@ -939,7 +1014,10 @@ fn compute_orphans_widows_breaks(
     let mut i = 0usize;
 
     while i < n {
-        let height = lines[i].rect.height;
+        let mut height = lines[i].rect.height;
+        if i + 1 == n && height + edge_below <= page_height {
+            height += edge_below;
+        }
         if !(cursor > 0.0 && cursor + height > page_height) {
             cursor += height;
             i += 1;
@@ -1035,11 +1113,13 @@ struct SplitContainer {
     clips: bool,
     /// See [`FragmentationHints::drawn_as_unit()`].
     drawn_as_unit: bool,
+    /// The bottom edges of the boxes around this one that end with it.
+    outer_edge_below: f32,
 }
 
 impl SplitContainer {
     /// Extract the scalar information from `b` (taking ownership of the marker).
-    fn take_from(b: &mut LaidOutBox) -> Self {
+    fn take_from(b: &mut LaidOutBox, outer_edge_below: f32) -> Self {
         Self {
             node: b.node,
             layout: b.layout,
@@ -1050,7 +1130,30 @@ impl SplitContainer {
             content_overflows: visible_bottom(b) > border_box_bottom(b),
             clips: b.fragmentation.clips,
             drawn_as_unit: b.fragmentation.drawn_as_unit(),
+            outer_edge_below,
         }
+    }
+
+    /// What has to fit on the page below the last thing in the box, whose border box ends at the
+    /// absolute Y `last_bottom`: its bottom margin (`margin`) where that is inside the box, the
+    /// box's bottom padding and border, and those of the boxes around it that end with it. The
+    /// page cannot break between them (CSS Fragmentation 3 section 4.1), so when they do not
+    /// fit, it breaks before that last thing.
+    ///
+    /// Zero for boxes that paint nothing, whose padding may cross the page foot unseen, and
+    /// where blank space follows (a larger `height`) or the content overflows the box.
+    fn edge_below(&self, last_bottom: f32, margin: f32) -> f32 {
+        if !self.has_visible_decoration && self.outer_edge_below <= 0.0 {
+            return 0.0;
+        }
+        let gap = self.layout.content.y + self.layout.content.height - last_bottom;
+        if gap < -BLANK_EPSILON || gap > margin.max(0.0) + BLANK_EPSILON {
+            return 0.0;
+        }
+        gap.max(0.0)
+            + self.layout.padding.bottom
+            + self.layout.border.bottom
+            + self.outer_edge_below
     }
 
     /// See [`enclose_content`].
@@ -1228,6 +1331,13 @@ fn place_split<T>(
     let mut has_in_flow_item = false;
 
     let item_count = items.len();
+    let last_in_flow = items.iter().rposition(|item| !is_float(item));
+    // The bottom of the border box of the last in-flow item, and what has to fit below it.
+    let (last_bottom, edge_below) = last_in_flow.map_or((f32::INFINITY, 0.0), |last| {
+        let margin = trailing_margin(&items[last]);
+        let bottom = item_extent(&items[last]).1 - margin;
+        (bottom, container.edge_below(bottom, margin))
+    });
     // Right after a forced break, `shift_reference` still belongs to the
     // previous page. The next item goes to the top of the new one, so it is
     // derived again before use.
@@ -1272,8 +1382,13 @@ fn place_split<T>(
             // here, but the start of what follows it does not, so the two would be parted.
             // Move the item to the next page with it, unless the page holds nothing yet (the
             // break would gain nothing) or the two do not fit on a page together either.
-            if let Some(keep_bottom) = keep_bottom {
+            if let Some(mut keep_bottom) = keep_bottom {
                 let (top, bottom) = item_extent(item);
+                if keep_bottom > last_bottom - OVERFLOW_EPSILON
+                    && last_bottom + edge_below - top <= page_height
+                {
+                    keep_bottom = keep_bottom.max(last_bottom + edge_below);
+                }
                 if bottom - trailing_margin(item) - shift_reference <= page_height
                     && keep_bottom - shift_reference > page_height
                     && keep_bottom - top <= page_height
@@ -1288,6 +1403,9 @@ fn place_split<T>(
             let start_y = *cursor;
             // Only read when the pages are held back for the fragments (`enter_split`).
             let boxes_before = state.active().boxes.len();
+            if Some(i) == last_in_flow {
+                state.inner.edge_below = edge_below;
+            }
             place_one(item, page_height, state, cursor);
             let item_top = item_extent(item).0;
             if needs_fragments
@@ -1586,7 +1704,10 @@ fn fragment_layout(
 }
 
 fn place_line(line: &LineBox, page_height: f32, state: &mut PaginationState<'_>, cursor: &mut f32) {
-    if *cursor > 0.0 && *cursor + line.rect.height > page_height {
+    let edge_below = std::mem::take(&mut state.inner.edge_below);
+    if *cursor > 0.0 && *cursor + line.rect.height > page_height
+        || moves_for_edge(state, *cursor, line.rect.height, edge_below, page_height)
+    {
         new_page(state, cursor);
     }
 
@@ -1622,6 +1743,22 @@ fn place_line(line: &LineBox, page_height: f32, state: &mut PaginationState<'_>,
     };
     *cursor += line.rect.height;
     state.active_mut().boxes.push(fragment);
+}
+
+/// Whether something `height` tall that is about to be placed at `cursor` has to go to the next
+/// page for `edge_below` (see [`SplitContainer::edge_below`]) to fit below it. It stays where
+/// the two do not fit a page together, or the page holds nothing yet.
+fn moves_for_edge(
+    state: &PaginationState<'_>,
+    cursor: f32,
+    height: f32,
+    edge_below: f32,
+    page_height: f32,
+) -> bool {
+    edge_below > 0.0
+        && cursor + height + edge_below > page_height
+        && height + edge_below <= page_height
+        && current_page_has_content(state)
 }
 
 /// Whether [`place_box`] can split `b` instead of moving it whole to the next page.

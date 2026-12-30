@@ -3,8 +3,8 @@
 use super::super::block::LaidOutBox;
 use super::overflow::{row_fit_bottom, Overflow};
 use super::{
-    current_page_has_content, margin_box_top, new_page, place_box, place_leaf, visible_bottom,
-    PaginationState,
+    current_page_has_content, margin_box_top, moves_for_edge, new_page, place_box, place_leaf,
+    visible_bottom, PaginationState,
 };
 
 /// The unit a flex container taller than a page is split into: a band grouping
@@ -70,9 +70,14 @@ pub(super) fn place_flex_band(
     cursor: &mut f32,
 ) {
     if let [item] = band.items.as_mut_slice() {
+        // The band ends with the item's margin box, a box placed by itself with its border box.
+        if state.inner.edge_below > 0.0 {
+            state.inner.edge_below += item.layout.margin.bottom.max(0.0);
+        }
         place_box(item, page_height, state, cursor);
         return;
     }
+    let edge_below = std::mem::take(&mut state.inner.edge_below);
     let height = band.bottom - band.top;
     let fit_bottom = row_fit_bottom(band.items.iter(), band.top, band.bottom, page_height);
     // Overflow alone does not move the band off a page that holds nothing yet: the break would
@@ -80,6 +85,7 @@ pub(super) fn place_flex_band(
     let overflow_fits = *cursor + (fit_bottom - band.top) <= page_height;
     if (*cursor > 0.0 && *cursor + height > page_height)
         || (!overflow_fits && current_page_has_content(state))
+        || moves_for_edge(state, *cursor, height, edge_below, page_height)
     {
         new_page(state, cursor);
     }
