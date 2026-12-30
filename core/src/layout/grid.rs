@@ -74,7 +74,7 @@ pub(super) fn layout_grid(
 /// algorithm, with no guarantee that it corresponds to the order of the leaves. So we decide
 /// geometrically instead, matching each item's actual y coordinate against the band extents
 /// derived from the row tracks' used sizes (an item belongs to the band its top falls in,
-/// and `spans_bottom` is set if its bottom crosses the band).
+/// and `spans_bottom` is set on every band whose bottom it crosses).
 fn group_into_rows(
     items: Vec<LaidOutBox>,
     row_tracks: Option<&super::flex::GridRowTracks>,
@@ -124,7 +124,9 @@ fn group_into_rows(
         // The band the top falls in (the last band if none is found).
         let mut index = bands
             .iter()
-            .position(|(top, bottom)| margin_box_top < *bottom || margin_box_top <= *top)
+            .position(|(top, bottom)| {
+                margin_box_top < *bottom || margin_box_top <= *top + BAND_EPSILON
+            })
             .unwrap_or(bands.len() - 1);
         // An item that starts where the next band does as well belongs to that one, unless it
         // ends in this one: a band of height 0 (a row of empty items) starts and ends where
@@ -136,9 +138,12 @@ fn group_into_rows(
         {
             index += 1;
         }
-        // If the bottom crosses out of its own band, no break is possible at that band's boundary.
-        if margin_box_bottom > bands[index].1 + BAND_EPSILON {
-            rows[index].spans_bottom = true;
+        // No break is possible at the bottom of any band the item goes on below.
+        for row in &mut rows[index..] {
+            if margin_box_bottom <= row.bottom + BAND_EPSILON {
+                break;
+            }
+            row.spans_bottom = true;
         }
         rows[index].items.push(item);
     }

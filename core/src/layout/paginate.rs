@@ -61,7 +61,7 @@ mod streaming;
 mod table;
 
 use flex::{group_flex_items_into_bands, place_flex_band, FlexBand};
-use grid::{grid_run_fit_bottom, place_grid, single_row_overflows};
+use grid::{grid_fit_bottom, place_grid, single_row_overflows};
 use overflow::row_fit_bottom;
 pub(crate) use streaming::PositionedLeftovers;
 pub use streaming::StreamingPaginator;
@@ -849,7 +849,7 @@ fn first_piece_bottom(b: &LaidOutBox, page_height: f32) -> f32 {
         LaidOutContent::Grid(grid)
             if grid.rows.len() > 1 || single_row_overflows(grid, page_height) =>
         {
-            grid_run_fit_bottom(&grid.rows, 0, page_height)
+            grid_fit_bottom(&b.layout, grid, page_height)
         }
         // Lines too few for `orphans` and `widows` are moved whole, like a single line.
         LaidOutContent::Inline(lines)
