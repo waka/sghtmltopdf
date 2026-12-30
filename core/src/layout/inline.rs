@@ -493,19 +493,29 @@ fn layout_inline_content_in_flow<'a>(
                 };
                 let style = span_styles.get(span_index).cloned().unwrap_or_default();
 
-                // For an empty line, query the band first (the same procedure as an ordinary word).
-                if current_runs.is_empty() && current_atomics.is_empty() {
-                    (line_left, line_available_width) =
-                        line_band(band_ctx(&floats), cursor_y, 0.0, origin_x, available_width);
-                    if lines.is_empty() {
-                        line_left += text_indent;
-                        line_available_width -= text_indent;
-                    }
-                }
-
-                let laid = layout_atomic_inline(atomic, styles, fonts, line_available_width, pos);
+                let laid = layout_atomic_inline(atomic, styles, fonts, available_width, pos);
                 let margin_box_width = margin_box_width_of(&laid);
                 let margin_box_height = laid.layout.margin_box_height();
+                let needed_width = if white_space == WhiteSpace::Nowrap {
+                    0.0
+                } else {
+                    margin_box_width
+                };
+
+                // For an empty line, query the band first (the same procedure as an ordinary word).
+                if current_runs.is_empty() && current_atomics.is_empty() {
+                    let indent = if lines.is_empty() { text_indent } else { 0.0 };
+                    (line_left, line_available_width) = start_line(
+                        band_ctx(&floats),
+                        &mut cursor_y,
+                        margin_box_height,
+                        needed_width + indent,
+                        origin_x,
+                        available_width,
+                    );
+                    line_left += indent;
+                    line_available_width -= indent;
+                }
                 let baseline_from_bottom = if style.display == Display::InlineFlex {
                     first_baseline_from_bottom(&laid).unwrap_or(0.0)
                 } else {
@@ -553,10 +563,11 @@ fn layout_inline_content_in_flow<'a>(
                         floats.end_line(lines.len(), cursor_y, origin_x, available_width, pos);
                     }
                     current_width = 0.0;
-                    (line_left, line_available_width) = line_band(
+                    (line_left, line_available_width) = start_line(
                         band_ctx(&floats),
-                        cursor_y,
+                        &mut cursor_y,
                         margin_box_height,
+                        needed_width,
                         origin_x,
                         available_width,
                     );
@@ -719,13 +730,30 @@ fn layout_inline_content_in_flow<'a>(
                 // (a known simplification: with wildly mixed font sizes on one line the band
                 // decision can be slightly inaccurate, but that is rare in business documents).
                 let hint = line_height_hint_for_chunk(&chunk);
-                (line_left, line_available_width) =
-                    line_band(band_ctx(&floats), cursor_y, hint, origin_x, available_width);
                 // `text-indent` applies only to the first physical line (CSS2.1 section 16.1).
-                if lines.is_empty() {
-                    line_left += text_indent;
-                    line_available_width -= text_indent;
-                }
+                let indent = if lines.is_empty() { text_indent } else { 0.0 };
+                // A line that cannot be broken here overflows the band where it is, and
+                // `overflow-wrap: break-word` breaks the chunk to fit it, as in browsers.
+                let needed_width = if white_space == WhiteSpace::Nowrap {
+                    0.0
+                } else if overflow_wrap == OverflowWrap::BreakWord {
+                    chunk
+                        .first()
+                        .and_then(|run| run.glyphs.first())
+                        .map_or(0.0, |glyph| glyph.x_advance)
+                } else {
+                    chunk_width
+                };
+                (line_left, line_available_width) = start_line(
+                    band_ctx(&floats),
+                    &mut cursor_y,
+                    hint,
+                    needed_width + indent,
+                    origin_x,
+                    available_width,
+                );
+                line_left += indent;
+                line_available_width -= indent;
             }
 
             // Only a word's first chunk gets an inter-word space before it. Later chunks
@@ -1068,6 +1096,29 @@ fn line_band(
     match float_ctx {
         Some(ctx) => ctx.available_band(y, height, origin_x, origin_x + available_width),
         None => (origin_x, available_width),
+    }
+}
+
+/// Start a line at `cursor_y`: the band ([`line_band`]) for content `needed_width` wide. Where
+/// the floats leave too little room for it, `cursor_y` moves below them, one after the other,
+/// until it fits or no float is in the way (CSS2.1 section 9.5).
+fn start_line(
+    float_ctx: Option<&FloatContext>,
+    cursor_y: &mut f32,
+    height: f32,
+    needed_width: f32,
+    origin_x: f32,
+    available_width: f32,
+) -> (f32, f32) {
+    loop {
+        let band = line_band(float_ctx, *cursor_y, height, origin_x, available_width);
+        if needed_width <= band.1 + LINE_FIT_EPSILON || band.1 >= available_width {
+            return band;
+        }
+        match float_ctx.and_then(|ctx| ctx.next_bottom(*cursor_y)) {
+            Some(next_y) => *cursor_y = next_y,
+            None => return band,
+        }
     }
 }
 

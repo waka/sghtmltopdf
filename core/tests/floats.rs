@@ -213,3 +213,66 @@ fn a_float_after_preformatted_text_is_kept() {
         &[("a", 20.0, 50.0)],
     );
 }
+
+// ---- Lines with no room beside a float ----
+
+#[test]
+fn a_line_with_no_room_beside_a_float_moves_below_it() {
+    let float = "<div class='f wide'></div>";
+    assert_lines(
+        &format!("{float}<div id=a>unbreakable word</div>"),
+        &[("unbreakable word", 0.0, 50.0)],
+    );
+    assert_lines(
+        &format!("{float}a bb unbreakable"),
+        &[("a bb", 250.0, 0.0), ("unbreakable", 0.0, 50.0)],
+    );
+    let inline_block =
+        "<span id=a style='display: inline-block; width: 80px; height: 20px'></span>";
+    assert_boxes(&format!("{float}{inline_block}"), &[("a", 50.0, 20.0)]);
+    assert_boxes(&format!("{float}a {inline_block}"), &[("a", 50.0, 20.0)]);
+}
+
+/// The block holds the space the line left, like the line itself.
+#[test]
+fn a_line_below_a_float_adds_to_the_height_of_its_block() {
+    assert_boxes(
+        "<div class='f wide'></div><div id=a>unbreakable</div><div id=b>b</div>",
+        &[("a", 0.0, 70.0), ("b", 70.0, 20.0)],
+    );
+}
+
+#[test]
+fn a_line_moves_only_as_far_as_the_first_float_that_leaves_room() {
+    assert_lines(
+        "<div class='f wide' style='height: 30px; width: 200px'></div>\
+         <div class=f style='float: right; height: 70px'></div>unbreakable",
+        &[("unbreakable", 0.0, 30.0)],
+    );
+}
+
+/// `white-space: nowrap` overflows the band where it is, and `overflow-wrap: break-word` breaks
+/// the word to fit it.
+#[test]
+fn a_line_that_need_not_move_stays_beside_the_float() {
+    let float = "<div class='f wide'></div>";
+    assert_lines(
+        &format!("{float}<div style='white-space: nowrap'>unbreakable word</div>"),
+        &[("unbreakable word", 250.0, 0.0)],
+    );
+    let broken = layout(&format!(
+        "{float}<div style='overflow-wrap: break-word'>unbreakable</div>"
+    ));
+    assert_eq!((broken.lines[0].1, broken.lines[0].2), (250.0, 0.0));
+    assert!(broken.lines.len() > 1, "{:?}", broken.lines);
+}
+
+/// The floats beside it leave the containing block as wide as it is.
+#[test]
+fn the_width_of_an_inline_block_is_relative_to_the_block_and_not_to_the_space_beside_a_float() {
+    assert_boxes(
+        "<div class=f style='width: 150px'></div>\
+         <span id=a style='display: inline-block; width: 60%; height: 20px'></span>",
+        &[("a", 50.0, 20.0)],
+    );
+}

@@ -159,6 +159,17 @@ impl FloatContext {
         (left_edge, (right_edge - left_edge).max(0.0))
     }
 
+    /// The bottom edge of the first float to end below `y` (where a box that has no room at `y`
+    /// is tried next).
+    pub fn next_bottom(&self, y: f32) -> Option<f32> {
+        self.left
+            .iter()
+            .chain(&self.right)
+            .map(|e| e.bottom)
+            .filter(|&bottom| bottom > y)
+            .min_by(f32::total_cmp)
+    }
+
     /// The Y after pushing down past the lowest float on the `clear` side (or `current_y` if there is none).
     pub fn clearance(&self, clear: Clear, current_y: f32) -> f32 {
         let max_bottom =
