@@ -106,10 +106,8 @@ struct PaginationBuffer {
     /// last buffered page, but a float crossing a page boundary leaves pages after it, which
     /// the flow then reuses when it reaches them (see [`PaginationState::advance_page`]).
     active: usize,
-    /// For each buffered page (parallel to `buffer`), how many boxes it already held when the
-    /// flow last moved onto it. A page created fresh holds none; a page a float filled first
-    /// holds the float's boxes, which a container entering it must not count as its own.
-    flow_entry: Vec<usize>,
+    /// For each buffered page (parallel to `buffer`), how the flow last moved onto it.
+    flow_entry: Vec<FlowEntry>,
     /// Whether the flow reached the current page through an unforced break (overflow, or a
     /// break moved by `break-*: avoid`) rather than a `break-before`/`break-after: always`
     /// or the start of the document. Until something is placed on the page, a top margin
@@ -118,6 +116,53 @@ struct PaginationBuffer {
     /// Whether the first page holds content that is not in `buffer`: that above a table row
     /// whose cells are paginated on their own (see [`current_page_is_occupied`]).
     starts_below_content: bool,
+    /// The floats a page break moved down (see [`FloatEnd`]), except those that ended on a page
+    /// already flushed.
+    float_ends: Vec<FloatEnd>,
+    /// How many [`FloatEnd`]s have been recorded so far.
+    float_end_count: usize,
+}
+
+/// How the flow moved onto a page.
+#[derive(Debug, Clone, Copy, Default)]
+struct FlowEntry {
+    /// How many boxes the page already held. A page created fresh holds none; a page a float
+    /// filled first holds the float's boxes, which a container entering it must not count as
+    /// its own.
+    boxes: usize,
+    /// Whether the flow moved down past a float on this page (see
+    /// [`PaginationState::move_below_float`]). The page is in use above the flow then, though
+    /// the flow itself may have placed nothing there.
+    below_float: bool,
+}
+
+/// Where a float ended that a page break moved down, because it was split or did not fit.
+///
+/// The layout knows nothing of page breaks, so what it put below the float is only below it on
+/// the page when it goes no higher than this (see [`PaginationState::below_floats`]).
+#[derive(Debug, Clone, Copy)]
+struct FloatEnd {
+    /// Its number, counting from the start of the document.
+    serial: usize,
+    /// The left and right edges of its border box.
+    left: f32,
+    right: f32,
+    /// The absolute Y of the bottom of its margin box, as laid out.
+    bottom: f32,
+    /// The page (absolute index) and the in-page Y at which it ended.
+    end: (usize, f32),
+}
+
+impl FloatEnd {
+    /// Whether part of `area` is straight above or below the float.
+    fn shares_width_with(&self, area: &Rect) -> bool {
+        self.left < area.x + area.width && area.x < self.right
+    }
+
+    /// Whether the float ended below where `position`, a page and the in-page Y on it, is.
+    fn ends_below(&self, (page_index, y): (usize, f32)) -> bool {
+        self.end > (page_index, y + OVERFLOW_EPSILON)
+    }
 }
 
 impl PaginationBuffer {
@@ -127,9 +172,11 @@ impl PaginationBuffer {
             flushed: 0,
             active_min_page: Vec::new(),
             active: 0,
-            flow_entry: vec![0],
+            flow_entry: vec![FlowEntry::default()],
             unforced_page_start: false,
             starts_below_content: false,
+            float_ends: Vec::new(),
+            float_end_count: 0,
         }
     }
 }
@@ -196,18 +243,24 @@ impl<'a> PaginationState<'a> {
     fn advance_page(&mut self) {
         self.inner.active += 1;
         if self.inner.active < self.len() {
-            let entry = self.active().boxes.len();
-            let i = self.inner.active - self.inner.flushed;
-            self.inner.flow_entry[i] = entry;
+            let entry = FlowEntry {
+                boxes: self.active().boxes.len(),
+                below_float: false,
+            };
+            *self.flow_entry_mut(self.inner.active) = entry;
         } else {
             self.inner.buffer.push(Page::default());
-            self.inner.flow_entry.push(0);
+            self.inner.flow_entry.push(FlowEntry::default());
         }
     }
 
-    /// How many boxes page `absolute` held when the flow moved onto it.
-    fn flow_entry(&self, absolute: usize) -> usize {
+    /// How the flow moved onto page `absolute`.
+    fn flow_entry(&self, absolute: usize) -> FlowEntry {
         self.inner.flow_entry[absolute - self.inner.flushed]
+    }
+
+    fn flow_entry_mut(&mut self, absolute: usize) -> &mut FlowEntry {
+        &mut self.inner.flow_entry[absolute - self.inner.flushed]
     }
 
     /// A box was inserted at `index` on page `absolute`. Whatever sat at or after `index` moved
@@ -215,9 +268,9 @@ impl<'a> PaginationState<'a> {
     /// an enclosing container sizes its fragment from the boxes after it, and must keep
     /// leaving out the floats before it.
     fn shift_flow_entry(&mut self, absolute: usize, index: usize) {
-        let entry = &mut self.inner.flow_entry[absolute - self.inner.flushed];
-        if index < *entry {
-            *entry += 1;
+        let entry = self.flow_entry_mut(absolute);
+        if index < entry.boxes {
+            entry.boxes += 1;
         }
     }
 
@@ -269,20 +322,127 @@ impl<'a> PaginationState<'a> {
                 boxes.push(fragment);
             }
             if page != first_page {
-                self.inner.flow_entry[page - self.inner.flushed] = index;
+                self.flow_entry_mut(page).boxes = index;
             }
         }
     }
 
     /// Place a float, whose pages run independently of the flow beside it: the flow comes
     /// back to the page it was on afterwards, and that page is kept from being flushed while
-    /// the float moves on past it.
-    fn place_float(&mut self, place: impl FnOnce(&mut Self)) {
+    /// the float moves on past it. Returns the page the float ended on.
+    fn place_float(&mut self, place: impl FnOnce(&mut Self)) -> usize {
         let origin = self.current_index();
+        let below_float = self.flow_entry(origin).below_float;
+        let unforced_page_start = self.inner.unforced_page_start;
         self.enter_split();
         place(self);
-        self.inner.active = origin;
+        let end_page = std::mem::replace(&mut self.inner.active, origin);
+        self.flow_entry_mut(origin).below_float = below_float;
+        self.inner.unforced_page_start = unforced_page_start;
         self.exit_split();
+        end_page
+    }
+
+    /// Record where a float ended, if a page break moved it down: `end` is the page and the
+    /// in-page Y of the bottom of its margin box, and `expected` that Y on the current page had
+    /// there been no break. The float was laid out at `border_box`, with the bottom of its
+    /// margin box at `bottom`.
+    fn record_float_end(
+        &mut self,
+        border_box: &Rect,
+        bottom: f32,
+        expected: f32,
+        end: (usize, f32),
+    ) {
+        let float = FloatEnd {
+            serial: self.inner.float_end_count,
+            left: border_box.x,
+            right: border_box.x + border_box.width,
+            bottom,
+            end,
+        };
+        if !float.ends_below((self.current_index(), expected)) {
+            return;
+        }
+        let flushed = self.inner.flushed;
+        self.inner.float_ends.retain(|f| f.end.0 >= flushed);
+        self.inner.float_ends.push(float);
+        self.inner.float_end_count += 1;
+    }
+
+    /// Where to move something laid out at `area`, about to be placed at `position` (a page and
+    /// the in-page Y), so that it stays below the floats it was laid out below. Returns the page
+    /// and the new amount to subtract from an absolute Y there, or `None` when it is below them
+    /// already.
+    fn below_floats(&self, area: &Rect, position: (usize, f32)) -> Option<(usize, f32)> {
+        self.lowest_float_end(area.y, position, |f| f.shares_width_with(area))
+    }
+
+    /// [`Self::below_floats`] for `y`, the bottom of the content of a box, and the floats inside
+    /// that box: those recorded since there were `first` of them.
+    fn below_own_floats(
+        &self,
+        first: usize,
+        y: f32,
+        position: (usize, f32),
+    ) -> Option<(usize, f32)> {
+        if self.inner.float_end_count == first {
+            return None;
+        }
+        self.lowest_float_end(y, position, |f| f.serial >= first)
+    }
+
+    /// The page and the new amount to subtract for `y`, below the lowest end of the floats that
+    /// `applies` selects among those laid out above it. The distance the layout left between
+    /// them and `y` is kept. `None` when `position` is below them all.
+    fn lowest_float_end(
+        &self,
+        y: f32,
+        position: (usize, f32),
+        applies: impl Fn(&FloatEnd) -> bool,
+    ) -> Option<(usize, f32)> {
+        let mut floats = self
+            .inner
+            .float_ends
+            .iter()
+            .filter(|f| f.bottom <= y + OVERFLOW_EPSILON && applies(f));
+        let mut lowest = *floats.next()?;
+        for f in floats {
+            lowest.bottom = lowest.bottom.max(f.bottom);
+            if f.end > lowest.end {
+                lowest.end = f.end;
+            }
+        }
+        let (page_index, end_y) = lowest.end;
+        lowest
+            .ends_below(position)
+            .then_some((page_index, lowest.bottom - end_y))
+    }
+
+    /// Whether `b`, placed whole on the current page with `shift` subtracted from its absolute
+    /// Ys, would run into a float: it was laid out partly beside the float and partly below it,
+    /// and the float has moved down.
+    fn runs_into_float(&self, b: &LaidOutBox, shift: f32) -> bool {
+        if self.inner.float_ends.is_empty() {
+            return false;
+        }
+        let border_box = b.layout.border_box();
+        let bottom = visible_bottom(b);
+        self.inner.float_ends.iter().any(|f| {
+            f.bottom < bottom - OVERFLOW_EPSILON
+                && f.shares_width_with(&border_box)
+                && f.ends_below((self.current_index(), f.bottom - shift))
+        })
+    }
+
+    /// Move the flow on to page `page_index`, where it goes on below a float. The pages up to
+    /// that one are in use too, by the float.
+    fn move_below_float(&mut self, page_index: usize) {
+        self.flow_entry_mut(self.inner.active).below_float = true;
+        while self.inner.active < page_index {
+            new_page(self, &mut 0.0);
+            self.flow_entry_mut(self.inner.active).below_float = true;
+        }
     }
 
     /// On entering [`place_split`], record the current page as "the first page this container
@@ -581,7 +741,17 @@ fn place_box(
     let widows = b.fragmentation.widows as usize;
     let break_inside_avoid = b.fragmentation.break_inside == BreakInside::Avoid;
 
-    if *cursor + height <= page_height && !has_forced_break_inside {
+    // A box beside a float that ended lower than the layout expected is walked too, so that what
+    // is below the float in it can move down.
+    let walks_past_float = !break_inside_avoid
+        && match &b.content {
+            LaidOutContent::Blocks(children) => !children.is_empty(),
+            LaidOutContent::Inline(lines) => lines.len() > 1,
+            _ => false,
+        }
+        && state.runs_into_float(b, margin_box_top(b) - *cursor);
+
+    if *cursor + height <= page_height && !has_forced_break_inside && !walks_past_float {
         place_leaf(b, state, cursor);
         return;
     }
@@ -621,6 +791,7 @@ fn place_box(
                 },
                 |children: &[LaidOutBox], i| keep_with_next_bottom(children, i, page_height),
                 |child: &LaidOutBox| child.is_float,
+                |child: &LaidOutBox| child.layout.border_box(),
                 |child: &LaidOutBox| {
                     let top = margin_box_top(child);
                     (top, top + child.layout.margin_box_height())
@@ -655,8 +826,14 @@ fn place_box(
             // the real placement.
             let initial_cursor = *cursor + container.top_extra()
                 - truncated_top_margin(state, *cursor, container.layout.margin.top);
-            let forced_breaks =
-                compute_orphans_widows_breaks(lines, orphans, widows, page_height, initial_cursor);
+            let forced_breaks = compute_orphans_widows_breaks(
+                lines,
+                orphans,
+                widows,
+                page_height,
+                state,
+                initial_cursor,
+            );
             place_split(
                 &mut container,
                 lines,
@@ -670,6 +847,7 @@ fn place_box(
                 |_lines: &[LineBox], _i| None,
                 // A line has no concept of a float.
                 |_line: &LineBox| false,
+                |line: &LineBox| line.rect,
                 |line: &LineBox| (line.rect.y, line.rect.y + line.rect.height),
                 |_line: &LineBox| 0.0,
                 |line, ph, ps, c| {
@@ -699,6 +877,8 @@ fn place_box(
                 |_i, _band: &FlexBand| (false, false),
                 |_bands: &[FlexBand], _i| None,
                 |_band: &FlexBand| false,
+                // No float is beside only part of a flex container, which moves whole.
+                |_band: &FlexBand| Rect::default(),
                 |band: &FlexBand| (band.top, band.bottom),
                 |_band: &FlexBand| 0.0,
                 |band, ph, ps, c| {
@@ -924,22 +1104,35 @@ fn subtree_requires_child_walk(b: &LaidOutBox) -> bool {
 ///
 /// A paragraph too short to have `orphans + widows` lines cannot satisfy both at any break
 /// point, so it ends up moved whole to the next page (if the current page has real content).
+///
+/// Lines that [`place_split`] moves below a float are followed there. Where that takes them to
+/// another page, neither `orphans` nor `widows` applies.
 fn compute_orphans_widows_breaks(
     lines: &[LineBox],
     orphans: usize,
     widows: usize,
     page_height: f32,
+    state: &PaginationState<'_>,
     initial_cursor: f32,
 ) -> Vec<bool> {
     let n = lines.len();
     let mut force_break_before = vec![false; n];
 
+    let mut page = state.current_index();
     let mut cursor = initial_cursor;
     let mut page_start = 0usize;
     let mut i = 0usize;
 
     while i < n {
-        let height = lines[i].rect.height;
+        let line = &lines[i].rect;
+        let height = line.height;
+        if let Some((float_page, shift)) = state.below_floats(line, (page, cursor)) {
+            if float_page > page {
+                page = float_page;
+                page_start = i;
+            }
+            cursor = line.y - shift;
+        }
         if !(cursor > 0.0 && cursor + height > page_height) {
             cursor += height;
             i += 1;
@@ -954,6 +1147,7 @@ fn compute_orphans_widows_breaks(
         if orphans_ok && widows_ok {
             // Take the natural break point as-is (no marker needed).
             page_start = i;
+            page += 1;
             cursor = 0.0;
             continue;
         }
@@ -961,12 +1155,14 @@ fn compute_orphans_widows_breaks(
         if force_break_before[page_start] {
             // To avoid an infinite loop, natural break points are accepted best-effort from here on.
             page_start = i;
+            page += 1;
             cursor = 0.0;
             continue;
         }
 
         if !orphans_ok {
             force_break_before[page_start] = true;
+            page += 1;
             cursor = 0.0;
             i = page_start;
             continue;
@@ -979,10 +1175,12 @@ fn compute_orphans_widows_breaks(
         if candidate >= page_start + orphans && candidate < i {
             force_break_before[candidate] = true;
             page_start = candidate;
+            page += 1;
             cursor = 0.0;
             i = candidate;
         } else {
             force_break_before[page_start] = true;
+            page += 1;
             cursor = 0.0;
             i = page_start;
         }
@@ -1109,6 +1307,7 @@ fn place_split<T>(
     break_hints: impl Fn(usize, &T) -> (bool, bool),
     keep_with_next: impl Fn(&[T], usize) -> Option<f32>,
     is_float: impl Fn(&T) -> bool,
+    item_border_box: impl Fn(&T) -> Rect,
     item_extent: impl Fn(&T) -> (f32, f32),
     trailing_margin: impl Fn(&T) -> f32,
     place_one: impl Fn(&mut T, f32, &mut PaginationState<'_>, &mut f32),
@@ -1173,6 +1372,7 @@ fn place_split<T>(
         insert_index: usize,
     }
 
+    let first_float_end = state.inner.float_end_count;
     let mut current_page = state.current_index();
     let first_page = current_page;
     let first_index = state.get(first_page).boxes.len();
@@ -1204,11 +1404,26 @@ fn place_split<T>(
         if needs_fragments {
             segments.push(Segment {
                 page_index: *current_page,
-                start_index: state.flow_entry(*current_page),
+                start_index: state.flow_entry(*current_page).boxes,
                 insert_index: 0,
             });
         }
     };
+
+    // The flow may have moved on to a new page. Only a float placed earlier can have filled that
+    // page before the flow reached it, and that is not part of this fragment.
+    let follow_flow =
+        |state: &PaginationState<'_>, current_page: &mut usize, segments: &mut Vec<Segment>| {
+            let now_page = state.current_index();
+            if needs_fragments {
+                segments.extend((*current_page + 1..=now_page).map(|p| Segment {
+                    page_index: p,
+                    start_index: state.flow_entry(p).boxes,
+                    insert_index: 0,
+                }));
+            }
+            *current_page = now_page;
+        };
 
     // Where the box itself ends when its content overflows it: `height` below `y` on the page
     // `page_index`, going on at the top of the next page where that one is too short. It is
@@ -1259,9 +1474,30 @@ fn place_split<T>(
             //
             // Its pages run independently of the flow too: a float crossing a
             // page boundary must not carry the flow beside it onto the next page.
-            let mut local_cursor = item_extent(item).0 - shift_reference;
-            state.place_float(|state| place_one(item, page_height, state, &mut local_cursor));
+            let border_box = item_border_box(item);
+            let (top, bottom) = item_extent(item);
+            let position = (current_page, border_box.y - shift_reference);
+            let below = state.below_floats(&border_box, position);
+            let mut local_cursor = top - below.map_or(shift_reference, |(_, shift)| shift);
+            let end_page = state.place_float(|state| {
+                if let Some((page_index, _)) = below {
+                    state.move_below_float(page_index);
+                }
+                place_one(item, page_height, state, &mut local_cursor);
+            });
+            let expected = bottom - shift_reference;
+            state.record_float_end(&border_box, bottom, expected, (end_page, local_cursor));
         } else {
+            // What was laid out below a float stays below it, wherever a page break moved its
+            // end.
+            let border_box = item_border_box(item);
+            let position = (current_page, border_box.y - shift_reference);
+            if let Some((page_index, shift)) = state.below_floats(&border_box, position) {
+                state.move_below_float(page_index);
+                follow_flow(state, &mut current_page, &mut segments);
+                shift_reference = shift;
+            }
+
             // Map the absolute coordinates layout produced straight into the
             // page. Stacking margin box heights instead would count margin boxes
             // that overlap through margin collapsing twice, reopening the very
@@ -1308,22 +1544,7 @@ fn place_split<T>(
             // from the result: the in-page coordinate of the item's bottom.
             shift_reference = item_extent(item).1 - *cursor;
 
-            let now_page = state.current_index();
-            if now_page != current_page {
-                // Moved on to a new page. Only a float placed earlier can have
-                // filled it before the flow reached it, and that is not part of
-                // this fragment.
-                if needs_fragments {
-                    for p in (current_page + 1)..=now_page {
-                        segments.push(Segment {
-                            page_index: p,
-                            start_index: state.flow_entry(p),
-                            insert_index: 0,
-                        });
-                    }
-                }
-                current_page = now_page;
-            }
+            follow_flow(state, &mut current_page, &mut segments);
         }
 
         // Break only when there is something left to place, so that no empty
@@ -1332,6 +1553,20 @@ fn place_split<T>(
             force_new_page(state, cursor, &mut current_page, &mut segments, true);
             forced_page_start = true;
         }
+    }
+
+    // The floats the box is tall enough to enclose end inside it, on the page they went on to.
+    let position = (
+        current_page,
+        (content_bottom - shift_reference).max(*cursor),
+    );
+    if let Some((page_index, shift)) =
+        state.below_own_floats(first_float_end, content_bottom, position)
+    {
+        state.move_below_float(page_index);
+        follow_flow(state, &mut current_page, &mut segments);
+        shift_reference = shift;
+        *cursor = content_bottom - shift;
     }
 
     // Hand the caller (the following sibling) the container's own bottom
@@ -1361,10 +1596,12 @@ fn place_split<T>(
 
     // Keep only the segments that actually received content (the first child
     // may have forced a break at the top of a page, for one, leaving the page
-    // before it empty).
+    // before it empty), or that the box passes on its way below a float.
+    let passes_float =
+        |s: &Segment| s.page_index != first_page && state.flow_entry(s.page_index).below_float;
     let mut valid: Vec<&Segment> = segments
         .iter()
-        .filter(|s| state.get(s.page_index).boxes.len() > s.start_index)
+        .filter(|s| state.get(s.page_index).boxes.len() > s.start_index || passes_float(s))
         .collect();
 
     // The background and borders of a box its content overflows end where the box does, not
@@ -1405,8 +1642,12 @@ fn place_split<T>(
                 return None;
             }
             let end_index = state.get(seg.page_index).boxes.len();
-            let (top, mut bottom) =
+            let (mut top, mut bottom) =
                 extent_of(&state.get(seg.page_index).boxes[seg.start_index..end_index]);
+            if passes_float(seg) {
+                top = 0.0;
+                bottom = bottom.max(0.0);
+            }
             // The children alone leave out blank space the box still owns: a fragment that
             // continues on the next page runs to the page break, and the last one covers the
             // rest of its declared height.
@@ -1686,8 +1927,12 @@ fn truncated_top_margin(state: &PaginationState<'_>, cursor: f32, margin_top: f3
 /// have advanced by an ancestor's margin, border or padding (so `cursor > 0.0` is possible
 /// with nothing drawn yet), so this, rather than `cursor`, is what decides "is a forced break
 /// really a meaningful move (that is, does it avoid discarding the current page while empty)".
+///
+/// What a float put on the page before the flow reached it does not count, unless the flow goes
+/// on below it.
 fn current_page_has_content(state: &PaginationState<'_>) -> bool {
-    !state.active().boxes.is_empty()
+    let entry = state.flow_entry(state.current_index());
+    entry.below_float || state.active().boxes.len() > entry.boxes
 }
 
 /// [`current_page_has_content`], also counting what is above a table cell paginated on its own:
