@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
 use sghtmltopdf::layout::{
-    build_box_tree, layout_document, paginate_document, LaidOutBox, LaidOutContent, PageSettings,
+    build_box_tree, layout_document, paginate_document, LaidOutBox, LaidOutContent, Page,
+    PageSettings,
 };
 use sghtmltopdf::pdf::encode_pdf;
 use sghtmltopdf::style::{compute_styles, parse_stylesheet, user_agent_stylesheet};
@@ -665,4 +666,192 @@ fn a_float_after_a_forced_break_starts_at_the_top_of_the_next_page() {
         0.0,
         "the flow beside it should start there too"
     );
+}
+
+/// Paginate `body` on 400px by 600px pages without margins, with 20px lines and a `<header>`
+/// 540px tall before it, which leaves room for three lines on page 1. `body` marks its columns
+/// `.l` and `.r`, left floats of half the page width.
+fn paginate_below_header(body: &str, css: &str) -> (Dom, Vec<Page>) {
+    let html_src = format!("<header></header>{body}");
+    let css = format!(
+        "body, p {{ margin: 0; font-size: 12px; line-height: 20px; }} \
+         header {{ height: 540px; }} \
+         .l, .r {{ float: left; width: 50%; }} {css}"
+    );
+    let dom = html::parse(html_src.as_bytes());
+    let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(&css));
+    let fonts = test_fonts();
+    let mut settings = PageSettings::default();
+    settings.size.width = 400.0;
+    settings.size.height = 600.0;
+    settings.margin = Default::default();
+    let pages = paginate_document(&dom, &styles, &fonts, &settings);
+    (dom, pages)
+}
+
+/// The page number and the in-page Y of the line with the text `text`.
+fn line_position(pages: &[Page], text: &str) -> (usize, f32) {
+    fn find(b: &LaidOutBox, text: &str) -> Option<f32> {
+        match &b.content {
+            LaidOutContent::Inline(lines) => lines
+                .iter()
+                .find(|l| {
+                    let line: String = l.runs.iter().map(|r| r.text.as_str()).collect();
+                    line.trim() == text
+                })
+                .map(|l| l.rect.y),
+            LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => {
+                children.iter().find_map(|c| find(c, text))
+            }
+            _ => None,
+        }
+    }
+    pages
+        .iter()
+        .enumerate()
+        .find_map(|(i, page)| Some((i + 1, page.boxes.iter().find_map(|b| find(b, text))?)))
+        .unwrap_or_else(|| panic!("no line {text:?} on any page"))
+}
+
+/// `count` lines `<name>1`, `<name>2`, and so on.
+fn numbered_lines(name: &str, count: usize) -> String {
+    (1..=count).map(|i| format!("{name}{i}<br>")).collect()
+}
+
+/// Text after a row of columns starts below the longest of them when a page break splits the
+/// row, whichever way the row keeps its floats in. It used to start at the top of page 2, over
+/// the rest of the columns.
+#[test]
+fn text_after_columns_split_by_a_page_break_starts_below_them() {
+    let columns = format!(
+        "<div class=\"l\">{}</div><div class=\"r\">{}</div>",
+        numbered_lines("L", 6),
+        numbered_lines("R", 5)
+    );
+    for (body, css) in [
+        (
+            format!("<section>{columns}</section><p>AFTER</p>"),
+            "section::after { content: \"\"; display: table; clear: both; }",
+        ),
+        (
+            format!("<section>{columns}</section><p>AFTER</p>"),
+            "section { overflow: hidden; }",
+        ),
+        (format!("{columns}<p>AFTER</p>"), "p { clear: both; }"),
+    ] {
+        let (_, pages) = paginate_below_header(&body, css);
+        assert_eq!(pages.len(), 2, "{css}");
+        assert_eq!(line_position(&pages, "L3"), (1, 580.0), "{css}");
+        assert_eq!(line_position(&pages, "L6"), (2, 40.0), "{css}");
+        assert_eq!(line_position(&pages, "R5"), (2, 20.0), "{css}");
+        assert_eq!(line_position(&pages, "AFTER"), (2, 60.0), "{css}");
+    }
+}
+
+/// The same for columns too long for one page break: the text after them is on page 3.
+#[test]
+fn text_after_columns_that_span_three_pages_starts_below_them() {
+    let body = format!(
+        "<section><div class=\"l\">{}</div><div class=\"r\">{}</div></section><p>AFTER</p>",
+        numbered_lines("L", 35),
+        numbered_lines("R", 5)
+    );
+    let (_, pages) = paginate_below_header(&body, "section { overflow: hidden; }");
+    assert_eq!(pages.len(), 3);
+    assert_eq!(line_position(&pages, "R5"), (2, 20.0));
+    assert_eq!(line_position(&pages, "L35"), (3, 20.0));
+    assert_eq!(line_position(&pages, "AFTER"), (3, 40.0));
+}
+
+/// A second column goes on beside the first one on page 2, where the first one is already. When
+/// the margin between two of its blocks reached past the foot of page 1, it went on to page 3,
+/// because what the first column had put on page 2 counted as its own.
+#[test]
+fn the_second_column_continues_on_the_same_page_as_the_first() {
+    let column = |name: &str| format!("<b>{name}0</b>{}", numbered_lines(name, 4));
+    let body = format!(
+        "<section><div class=\"l\">{}</div><div class=\"r\">{}</div></section>",
+        column("L"),
+        column("R")
+    );
+    let (_, pages) = paginate_below_header(&body, "b { display: block; margin-bottom: 45px; }");
+    assert_eq!(pages.len(), 2);
+    for name in ["L", "R"] {
+        assert_eq!(line_position(&pages, &format!("{name}0")), (1, 540.0));
+        assert_eq!(line_position(&pages, &format!("{name}1")), (2, 0.0));
+        assert_eq!(line_position(&pages, &format!("{name}4")), (2, 60.0));
+    }
+}
+
+/// A box that encloses its columns has its background and borders behind them on every page,
+/// down to the end of the longest one.
+#[test]
+fn a_box_around_columns_has_a_fragment_on_each_page_they_reach() {
+    let body = format!(
+        "<section><div class=\"l\">{}</div><div class=\"r\">{}</div></section><p>AFTER</p>",
+        numbered_lines("L", 35),
+        numbered_lines("R", 4)
+    );
+    let css = "section { overflow: hidden; border: 2px solid red; padding-bottom: 8px; }";
+    let (dom, pages) = paginate_below_header(&body, css);
+    assert_eq!(pages.len(), 3);
+
+    let section = find_tag(&dom, dom.document(), "section").expect("the section");
+    let fragments: Vec<(f32, f32)> = pages
+        .iter()
+        .map(|page| {
+            let fragment = page.boxes.iter().find(|b| b.node == Some(section));
+            let border_box = fragment.expect("a fragment").layout.border_box();
+            (border_box.y, border_box.y + border_box.height)
+        })
+        .collect();
+    let (_, last_line) = line_position(&pages, "L35");
+    assert_eq!(
+        fragments,
+        [(540.0, 600.0), (0.0, 600.0), (0.0, last_line + 20.0 + 10.0)]
+    );
+    assert_eq!(
+        line_position(&pages, "AFTER"),
+        (3, last_line + 20.0 + 10.0),
+        "the text after the box should start below its bottom border"
+    );
+}
+
+/// A paragraph wraps around a float that moves to page 2 as a whole. The lines laid out below
+/// the float stay below it, rather than on it.
+#[test]
+fn lines_laid_out_below_a_float_stay_below_it_when_it_moves_to_the_next_page() {
+    let body = format!(
+        "<aside></aside><p>{}</p><p>AFTER</p>",
+        numbered_lines("P", 7)
+    );
+    let css = "aside { float: left; width: 100px; height: 100px; break-inside: avoid; } \
+               p { orphans: 1; widows: 1; }";
+    let (dom, pages) = paginate_below_header(&body, css);
+    assert_eq!(pages.len(), 2);
+
+    let aside = find_tag(&dom, dom.document(), "aside").expect("the float");
+    let float = pages[1].boxes.iter().find(|b| b.node == Some(aside));
+    let float = float.expect("the float on page 2").layout.border_box();
+    assert_eq!((float.y, float.height), (0.0, 100.0));
+
+    assert_eq!(line_position(&pages, "P3"), (1, 580.0));
+    assert_eq!(line_position(&pages, "P5"), (2, 20.0));
+    assert_eq!(line_position(&pages, "P6"), (2, 100.0));
+    assert_eq!(line_position(&pages, "P7"), (2, 120.0));
+    assert_eq!(line_position(&pages, "AFTER"), (2, 140.0));
+}
+
+/// A float laid out below two columns starts below them on page 2 too.
+#[test]
+fn a_float_below_split_columns_starts_below_them() {
+    let body = format!(
+        "<div class=\"l\">{}</div><div class=\"r\">{}</div><aside>FLOAT</aside>",
+        numbered_lines("L", 4),
+        numbered_lines("R", 6)
+    );
+    let (_, pages) = paginate_below_header(&body, "aside { float: left; width: 100%; }");
+    assert_eq!(pages.len(), 2);
+    assert_eq!(line_position(&pages, "R6"), (2, 40.0));
+    assert_eq!(line_position(&pages, "FLOAT"), (2, 60.0));
 }
