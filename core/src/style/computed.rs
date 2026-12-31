@@ -3500,6 +3500,98 @@ mod tests {
     }
 
     #[test]
+    fn font_shorthand_sets_its_longhands_and_resets_the_others() {
+        use super::{FontStyle, FontWeight, LineHeight};
+        let dom = html::parse(br#"<div><p>a</p></div>"#);
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        let normal = (FontStyle::Normal, FontWeight::NORMAL);
+        let arial: &[&str] = &["Arial"];
+        for (value, (style, weight), size, line_height, family) in [
+            ("12px Arial", normal, 12.0, LineHeight::Normal, arial),
+            (
+                "italic bold 12px/1.5 Arial",
+                (FontStyle::Italic, FontWeight::BOLD),
+                12.0,
+                LineHeight::Number(1.5),
+                arial,
+            ),
+            (
+                "600 small / 20px \"Open Sans\", Times New Roman, serif",
+                (FontStyle::Normal, FontWeight(600)),
+                13.0,
+                LineHeight::Length(20.0),
+                &["Open Sans", "Times New Roman", "serif"],
+            ),
+            (
+                "bold normal oblique 50% Arial",
+                (FontStyle::Italic, FontWeight::BOLD),
+                10.0,
+                LineHeight::Normal,
+                arial,
+            ),
+            // `font-variant` and `font-stretch` have no effect.
+            (
+                "small-caps condensed bold 12px Arial",
+                (FontStyle::Normal, FontWeight::BOLD),
+                12.0,
+                LineHeight::Normal,
+                arial,
+            ),
+            ("0/0 a", normal, 0.0, LineHeight::Number(0.0), &["a"]),
+        ] {
+            let css = format!(
+                "div {{ font-size: 20px; }} \
+                 p {{ font-style: italic; font-weight: bold; line-height: 3; font: {value}; }}"
+            );
+            let styles = compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(&css));
+            let computed = &styles[&p];
+            assert_eq!(computed.font_style, style, "font: {value}");
+            assert_eq!(computed.font_weight, weight, "font: {value}");
+            assert_eq!(computed.font_size, Length(size), "font: {value}");
+            assert_eq!(computed.line_height, line_height, "font: {value}");
+            assert_eq!(computed.font_family, family, "font: {value}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_font_shorthand_is_ignored() {
+        let dom = html::parse(br#"<p>a</p>"#);
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        for value in [
+            "12px",
+            "bold Arial",
+            "bold bold 12px Arial",
+            "normal normal normal normal normal 12px Arial",
+            "-12px Arial",
+            "12px/ Arial",
+            "caption",
+        ] {
+            let css = format!("p {{ font-size: 30px; font: {value}; }}");
+            let styles = compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(&css));
+            assert_eq!(styles[&p].font_size, Length(30.0), "font: {value}");
+        }
+    }
+
+    #[test]
+    fn font_shorthand_takes_var_and_css_wide_keywords() {
+        let dom = html::parse(br#"<div><p>a</p></div>"#);
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        for (value, size, weight) in [
+            ("var(--font)", 12.0, super::FontWeight::BOLD),
+            ("inherit", 20.0, super::FontWeight(300)),
+            ("initial", 16.0, super::FontWeight::NORMAL),
+        ] {
+            let css = format!(
+                "div {{ --font: bold 12px Arial; font-size: 20px; font-weight: 300; }} \
+                 p {{ font-size: 30px; font-weight: 500; font: {value}; }}"
+            );
+            let styles = compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(&css));
+            assert_eq!(styles[&p].font_size, Length(size), "font: {value}");
+            assert_eq!(styles[&p].font_weight, weight, "font: {value}");
+        }
+    }
+
+    #[test]
     fn list_style_shorthand_expands_to_all_three_longhands() {
         let dom = html::parse(br#"<li>a</li>"#);
         let li = find(&dom, dom.document(), "li").expect("li not found");

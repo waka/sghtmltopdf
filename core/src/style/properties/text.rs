@@ -205,6 +205,75 @@ pub(super) fn parse_text_decoration_line<'i>(
     Ok(line)
 }
 
+/// Whether `ident` is a value of `font-variant` or `font-stretch` that the `font` shorthand
+/// accepts. Neither property is supported, so these values have no effect.
+fn is_unsupported_font_value(ident: &str) -> bool {
+    [
+        "small-caps",
+        "ultra-condensed",
+        "extra-condensed",
+        "condensed",
+        "semi-condensed",
+        "semi-expanded",
+        "expanded",
+        "extra-expanded",
+        "ultra-expanded",
+    ]
+    .iter()
+    .any(|value| ident.eq_ignore_ascii_case(value))
+}
+
+/// `font: [ <font-style> || <font-variant> || <font-weight> || <font-stretch> ]? <font-size>
+/// [ / <line-height> ]? <font-family>#`. A part that is left out gets its initial value.
+/// The system fonts (`caption`, `menu` and so on) are not supported.
+pub(super) fn parse_font<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<Vec<PropertyDeclaration>, ParseError<'i, ()>> {
+    let mut style = None;
+    let mut weight = None;
+    // Each of the four values can be given once, and `normal` can stand for any of them.
+    for _ in 0..4 {
+        let keyword = input.try_parse(|input| {
+            let ident = input.expect_ident()?;
+            if ident.eq_ignore_ascii_case("normal") || is_unsupported_font_value(ident) {
+                Ok(())
+            } else {
+                Err(input.new_custom_error::<(), ()>(()))
+            }
+        });
+        if keyword.is_ok() {
+            continue;
+        }
+        if style.is_none() {
+            style = input.try_parse(parse_font_style).ok();
+            if style.is_some() {
+                continue;
+            }
+        }
+        if weight.is_none() {
+            weight = input.try_parse(parse_font_weight).ok();
+            if weight.is_some() {
+                continue;
+            }
+        }
+        break;
+    }
+    let size = parse_font_size(input)?;
+    let line_height = if input.try_parse(|input| input.expect_delim('/')).is_ok() {
+        parse_line_height(input)?
+    } else {
+        SpecifiedLineHeight::Normal
+    };
+    let family = parse_font_family(input)?;
+    Ok(vec![
+        PropertyDeclaration::FontStyle(style.unwrap_or(FontStyle::Normal)),
+        PropertyDeclaration::FontWeight(weight.unwrap_or(FontWeight::NORMAL)),
+        PropertyDeclaration::FontSize(size),
+        PropertyDeclaration::LineHeight(line_height),
+        PropertyDeclaration::FontFamily(family),
+    ])
+}
+
 pub(super) fn parse_font_family<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<Vec<String>, ParseError<'i, ()>> {

@@ -89,7 +89,7 @@
 | `font-size` | ✅ | `<length>`(`px`/`em`/`rem`と絶対単位)/`<percentage>`/`xx-small`〜`xxx-large`/`smaller`/`larger`/`calc()`。`medium`は16pxで、`smaller`/`larger`は親要素のサイズの1.2分の1/1.2倍 |
 | `font-weight` | ⚠️ | `normal`/`bold`/`1`〜`1000`の数値(`bolder`/`lighter`は非対応)。同じファミリーの`@font-face`が複数の太さを持つ場合は、CSS Fonts 4の照合規則で最も近い太さのフェイスを選ぶ(宣言順によらない)。システムフォントは600以上をBold、それ未満をRegularとして探す。600以上の指定に600以上のフェイスが無い場合は塗り+縁取りの疑似ボールドで描画 |
 | `font-style` | ⚠️ | `normal`/`italic`/`oblique`(`oblique`は`italic`と同一視、傾斜角の指定は不可)。イタリック字形が無い場合はテキスト行列のせん断による疑似イタリック |
-| `font`(ショートハンド) | ❌ | 個別のロングハンドを使う |
+| `font`(ショートハンド) | ⚠️ | `<font-style>`/`<font-weight>`(省略可)、`<font-size>[ / <line-height>]`、`<font-family>`の順で受け付ける。省略した部分は初期値へリセットされる。`small-caps`と`condensed`等の幅のキーワードは読み飛ばす。システムフォント(`caption`/`menu`等)は非対応 |
 | `color` | ✅ | 継承プロパティ。指定できる色の記法は[セレクタ・値・at-rule](selectors.md#色)を参照 |
 | `line-height` | ✅ | `normal`/`<number>`/`<length>`/`<percentage>`。`normal`はフォント自身の推奨行送り(アセント+ディセント+行間)から求めるため、フォントによって値が変わる |
 | `text-align` | ⚠️ | `left`/`right`/`center`/`justify`。`justify`は最終行以外の単語間で余白を配分する。`start`/`end`は非対応(`direction`自体が非対応のため) |
@@ -272,7 +272,7 @@ CSSで`width`/`height`の片方だけを指定した場合は内在アスペク�
 実装が無いだけで、意図的に永久除外と決めたものだけではない。
 カテゴリ表の`❌`行も参照。
 
-* ショートハンド: `font`/`place-content`/`place-items`/`place-self`/`text-decoration`の色・線種部分
+* ショートハンド: `place-content`/`place-items`/`place-self`/`text-decoration`の色・線種部分
 * 論理プロパティのうち寸法系: `inline-size`/`block-size`/`min-inline-size`/`max-block-size`等(`margin`/`padding`/`inset`/`border`の論理プロパティは対応済み)
 * 書字方向: `direction`/`unicode-bidi`/`writing-mode`/`text-orientation`/`text-combine-upright`
 * テキスト詳細: `text-decoration-color`/`-style`/`-thickness`/`text-underline-offset`/`text-emphasis-skip`/`tab-size`/`ruby-*`/`text-justify`/`line-break`

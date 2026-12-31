@@ -878,6 +878,7 @@ mod tests {
             ("width", 1),
             ("display", 1),
             ("color", 1),
+            ("font", 5),
             ("font-family", 1),
             ("box-sizing", 1),
             ("background-repeat", 1),

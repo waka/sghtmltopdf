@@ -107,8 +107,8 @@ headless Chromeで必要だった`document.fonts.ready`待ちのような処理�
 | `font-weight` | `normal`/`bold`/`1`〜`1000`の数値。同じファミリーの`@font-face`が複数の太さを持つ場合は、CSS Fonts 4の照合規則で最も近い太さのフェイスを選びます(宣言順にはよりません)。システムフォントは600以上をBold、それ未満をRegularとして探します。600以上の指定に600以上のフェイスが無い場合は、塗りに縁取りを足した疑似ボールドで描画します |
 | `font-style` | `normal`/`italic`/`oblique`(`oblique`は`italic`と同一視)。イタリック字形が無い場合は、テキスト行列のせん断による疑似イタリックになります |
 
-`font`ショートハンドは非対応です。
-`font-size`・`font-family`などのロングハンドを個別に書いてください。
+`font`ショートハンドは、`font-style`・`font-weight`・`font-size`・`line-height`・`font-family`に展開し、省略した部分は初期値に戻します。
+`small-caps`と`condensed`などの幅のキーワードは読み飛ばします。システムフォント(`caption`・`menu`など)は非対応です。
 
 ## 絵文字
 

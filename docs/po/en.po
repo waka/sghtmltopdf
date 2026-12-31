@@ -6067,8 +6067,17 @@ msgid "`font`(ショートハンド)"
 msgstr "`font`, the shorthand"
 
 #: src/supports/properties.md:92
-msgid "個別のロングハンドを使う"
-msgstr "Use the individual longhands"
+msgid ""
+"`<font-style>`/`<font-weight>`(省略可)、`<font-size>[ / <line-height>]`、"
+"`<font-family>`の順で受け付ける。省略した部分は初期値へリセットされる。"
+"`small-caps`と`condensed`等の幅のキーワードは読み飛ばす。システムフォント"
+"(`caption`/`menu`等)は非対応"
+msgstr ""
+"Accepts `<font-style>` and `<font-weight>` (both optional), then `<font-"
+"size>[ / <line-height>]` and `<font-family>`. A part that is left out is "
+"reset to its initial value. `small-caps` and width keywords such as "
+"`condensed` are skipped. The system fonts (`caption`, `menu`, and so on) are "
+"not supported"
 
 #: src/supports/properties.md:93
 msgid "`color`"
@@ -7154,11 +7163,11 @@ msgstr ""
 
 #: src/supports/properties.md:275
 msgid ""
-"ショートハンド: `font`/`place-content`/`place-items`/`place-self`/`text-"
-"decoration`の色・線種部分"
+"ショートハンド: `place-content`/`place-items`/`place-self`/`text-decoration`"
+"の色・線種部分"
 msgstr ""
-"Shorthands: `font`, `place-content`, `place-items`, `place-self`, and the "
-"colour and line-style parts of `text-decoration`"
+"Shorthands: `place-content`, `place-items`, `place-self`, and the colour and "
+"line-style parts of `text-decoration`"
 
 #: src/supports/properties.md:276
 msgid ""
@@ -8349,11 +8358,15 @@ msgstr ""
 
 #: src/supports/fonts.md:110
 msgid ""
-"`font`ショートハンドは非対応です。 `font-size`・`font-family`などのロングハン"
-"ドを個別に書いてください。"
+"`font`ショートハンドは、`font-style`・`font-weight`・`font-size`・`line-"
+"height`・`font-family`に展開し、省略した部分は初期値に戻します。 `small-caps`"
+"と`condensed`などの幅のキーワードは読み飛ばします。システムフォント"
+"(`caption`・`menu`など)は非対応です。"
 msgstr ""
-"The `font` shorthand is not supported. Write the longhands, such as `font-"
-"size` and `font-family`, individually."
+"The `font` shorthand sets `font-style`, `font-weight`, `font-size`, `line-"
+"height`, and `font-family`, and resets a part that is left out to its "
+"initial value. `small-caps` and width keywords such as `condensed` are "
+"skipped. The system fonts (`caption`, `menu`, and so on) are not supported."
 
 #: src/supports/fonts.md:113
 msgid "絵文字"
