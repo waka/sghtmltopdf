@@ -6134,13 +6134,14 @@ msgstr "`text-decoration`, `text-decoration-line`"
 #: src/supports/properties.md:98
 msgid ""
 "`none`/`underline`/`line-through`(併記可)。`overline`/`blink`は非対応。ショー"
-"トハンドの`text-decoration-color`/`-style`/`-thickness`部分も非対応。祖先から"
+"トハンドの色・線種・太さの部分は読み飛ばし、線は文字色の実線で描く。祖先から"
 "子孫への伝播は「継承プロパティとして扱う」簡略実装"
 msgstr ""
 "`none`, `underline`, and `line-through`, which may be combined. `overline` "
-"and `blink` are not supported, nor are the `text-decoration-color`, `-"
-"style`, and `-thickness` parts of the shorthand. Propagation from ancestor "
-"to descendant is simplified by treating it as an inherited property"
+"and `blink` are not supported. The colour, style, and thickness parts of the "
+"shorthand are skipped, and the line is drawn solid in the text colour. "
+"Propagation from ancestor to descendant is simplified by treating it as an "
+"inherited property"
 
 #: src/supports/properties.md:99
 msgid "`text-shadow`"
@@ -7151,12 +7152,8 @@ msgstr ""
 "`❌` rows in the tables above as well."
 
 #: src/supports/properties.md:275
-msgid ""
-"ショートハンド: `font`/`place-content`/`place-items`/`place-self`/`text-"
-"decoration`の色・線種部分"
-msgstr ""
-"Shorthands: `font`, `place-content`, `place-items`, `place-self`, and the "
-"colour and line-style parts of `text-decoration`"
+msgid "ショートハンド: `font`/`place-content`/`place-items`/`place-self`"
+msgstr "Shorthands: `font`, `place-content`, `place-items`, and `place-self`"
 
 #: src/supports/properties.md:276
 msgid ""

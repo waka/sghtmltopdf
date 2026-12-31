@@ -66,10 +66,10 @@ use tables::{
 pub(crate) use text::{parse_family_name, parse_font_style, parse_font_weight};
 use text::{
     parse_font_family, parse_hyphens, parse_line_height, parse_overflow_wrap, parse_spacing,
-    parse_text_align, parse_text_decoration_line, parse_text_emphasis_position,
-    parse_text_emphasis_shorthand, parse_text_emphasis_style, parse_text_overflow,
-    parse_text_shadow, parse_text_transform, parse_vertical_align, parse_white_space,
-    parse_word_break,
+    parse_text_align, parse_text_decoration, parse_text_decoration_line,
+    parse_text_emphasis_position, parse_text_emphasis_shorthand, parse_text_emphasis_style,
+    parse_text_overflow, parse_text_shadow, parse_text_transform, parse_vertical_align,
+    parse_white_space, parse_word_break,
 };
 use transform::parse_transform;
 
@@ -334,7 +334,8 @@ pub fn parse_declaration<'i>(
             Ok(vec![D::BackgroundAttachment(parse_background_attachment(input)?)])
         },
         "background" => parse_background_shorthand(input),
-        "text-decoration" | "text-decoration-line" => {
+        "text-decoration" => Ok(vec![D::TextDecorationLine(parse_text_decoration(input)?)]),
+        "text-decoration-line" => {
             Ok(vec![D::TextDecorationLine(parse_text_decoration_line(input)?)])
         },
         "content" => Ok(vec![D::Content(parse_content(input)?)]),

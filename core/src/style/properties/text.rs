@@ -143,9 +143,63 @@ pub(crate) fn parse_font_style<'i>(
     })
 }
 
-/// A simple implementation of `text-decoration`/`text-decoration-line`.
-/// `underline`/`line-through` may be given together (`underline line-through`).
-/// `overline`/`blink`, and the `text-decoration-style`/`text-decoration-color` parts of the `text-decoration` shorthand, are not supported.
+/// The `text-decoration` shorthand: a line, a thickness, a style and a colour in any order,
+/// each at most once. Only the line has an effect; the other parts are checked and dropped,
+/// so the line is drawn solid, in the colour of the text.
+pub(super) fn parse_text_decoration<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<TextDecorationLine, ParseError<'i, ()>> {
+    let mut line = None;
+    let (mut thickness, mut style, mut color) = (false, false, false);
+    while !input.is_exhausted() {
+        if line.is_none() {
+            line = input.try_parse(parse_text_decoration_line).ok();
+            if line.is_some() {
+                continue;
+            }
+        }
+        if !thickness && input.try_parse(parse_text_decoration_thickness).is_ok() {
+            thickness = true;
+        } else if !style && input.try_parse(parse_text_decoration_style).is_ok() {
+            style = true;
+        } else if !color && input.try_parse(parse_color).is_ok() {
+            color = true;
+        } else {
+            return Err(input.new_custom_error(()));
+        }
+    }
+    if line.is_none() && !(thickness || style || color) {
+        return Err(input.new_custom_error(()));
+    }
+    Ok(line.unwrap_or_default())
+}
+
+fn parse_text_decoration_thickness<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<(), ParseError<'i, ()>> {
+    let keyword = input.try_parse(|input| {
+        let ident = input.expect_ident_cloned()?;
+        match_ignore_ascii_case! { &ident,
+            "auto" | "from-font" => Ok(()),
+            _ => Err(input.new_custom_error::<_, ()>(())),
+        }
+    });
+    match keyword {
+        Ok(()) => Ok(()),
+        Err(_) => parse_length_percentage(input).map(|_| ()),
+    }
+}
+
+fn parse_text_decoration_style<'i>(input: &mut Parser<'i, '_>) -> Result<(), ParseError<'i, ()>> {
+    let ident = input.expect_ident_cloned()?;
+    match_ignore_ascii_case! { &ident,
+        "solid" | "double" | "dotted" | "dashed" | "wavy" => Ok(()),
+        _ => Err(input.new_custom_error(())),
+    }
+}
+
+/// `text-decoration-line`. `underline`/`line-through` may be given together
+/// (`underline line-through`). `overline`/`blink` are not supported.
 pub(super) fn parse_text_decoration_line<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<TextDecorationLine, ParseError<'i, ()>> {
@@ -158,14 +212,21 @@ pub(super) fn parse_text_decoration_line<'i>(
 
     let mut line = TextDecorationLine::default();
     loop {
-        let Ok(ident) = input.try_parse(|input| input.expect_ident_cloned()) else {
+        let keyword = input.try_parse(|input| {
+            let ident = input.expect_ident_cloned()?;
+            match_ignore_ascii_case! { &ident,
+                "underline" if !line.underline => line.underline = true,
+                "line-through" if !line.line_through => line.line_through = true,
+                _ => return Err(input.new_custom_error::<_, ()>(())),
+            }
+            Ok(())
+        });
+        if keyword.is_err() {
             break;
-        };
-        match_ignore_ascii_case! { &ident,
-            "underline" => line.underline = true,
-            "line-through" => line.line_through = true,
-            _ => return Err(input.new_custom_error(())),
         }
+    }
+    if line == TextDecorationLine::default() {
+        return Err(input.new_custom_error(()));
     }
     Ok(line)
 }

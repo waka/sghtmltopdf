@@ -2073,6 +2073,56 @@ mod tests {
     }
 
     #[test]
+    fn text_decoration_shorthand_takes_a_thickness_a_style_and_a_color() {
+        let dom = html::parse(b"<u><p>a</p></u>");
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        let lines = |value: &str| {
+            let author = parse_stylesheet(&format!("p {{ text-decoration: {value}; }}"));
+            let line = compute_styles(
+                &dom,
+                &parse_stylesheet("u { text-decoration: underline; }"),
+                &author,
+            )[&p]
+                .text_decoration_line;
+            (line.underline, line.line_through)
+        };
+
+        assert_eq!(lines("line-through red"), (false, true));
+        assert_eq!(lines("dotted line-through"), (false, true));
+        assert_eq!(lines("#333 wavy 2px underline line-through"), (true, true));
+        assert_eq!(
+            lines("line-through from-font solid rgb(0 0 0 / 50%)"),
+            (false, true)
+        );
+        assert_eq!(lines("none red"), (false, false));
+        // A line that is left out is reset to its initial value, `none`.
+        assert_eq!(lines("red"), (false, false));
+
+        // An invalid value has no effect, so the underline of `<u>` stays.
+        for invalid in [
+            "line-through red blue",
+            "line-through solid dotted",
+            "line-through red line-through",
+            "line-through line-through",
+            "none line-through",
+            "line-through 1px 2px",
+            "line-through 3",
+        ] {
+            assert_eq!(lines(invalid), (true, false), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn text_decoration_line_takes_only_lines() {
+        let dom = html::parse(b"<p>a</p>");
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        let author = parse_stylesheet("p { text-decoration-line: underline red; }");
+
+        let styles = compute_styles(&dom, &Stylesheet::default(), &author);
+        assert!(!styles[&p].text_decoration_line.underline);
+    }
+
+    #[test]
     fn text_decoration_line_propagates_to_descendants_like_font_weight() {
         // The spec makes it non-inherited, but instead of the special rule propagating an
         // ancestor's decoration to descendants, this repository treats it as inherited (see the comment in computed.rs).
