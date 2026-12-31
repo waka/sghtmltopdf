@@ -284,6 +284,20 @@ fn a_line_moves_only_as_far_as_the_first_float_that_leaves_room() {
     );
 }
 
+/// A column next to another one has its whole width, though its left edge can round to a hair
+/// before the right edge of that one.
+#[test]
+fn a_line_too_wide_for_its_column_stays_beside_the_column_before() {
+    for width in (300..350).map(|tenths| tenths as f32 / 10.0) {
+        let column = format!("float: left; width: {width}%");
+        let body = format!(
+            "<div style='padding: 0 2px'><div style='{column}; height: 50px'></div>\
+             <div style='{column}'><div style='float: left; width: 40%'>unbreakable</div></div></div>"
+        );
+        assert_lines(&body, &[("unbreakable", 2.0 + 2.96 * width, 0.0)]);
+    }
+}
+
 /// `white-space: nowrap` overflows the band where it is, and `overflow-wrap: break-word` breaks
 /// the word to fit it.
 #[test]

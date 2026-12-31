@@ -1112,7 +1112,8 @@ fn start_line(
 ) -> (f32, f32) {
     loop {
         let band = line_band(float_ctx, *cursor_y, height, origin_x, available_width);
-        if needed_width <= band.1 + LINE_FIT_EPSILON || band.1 >= available_width {
+        let beside_float = band.1 < available_width - LINE_FIT_EPSILON;
+        if needed_width <= band.1 + LINE_FIT_EPSILON || !beside_float {
             return band;
         }
         match float_ctx.and_then(|ctx| ctx.next_bottom(*cursor_y)) {
