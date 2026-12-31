@@ -22,6 +22,9 @@ pub(super) fn parse_text_align<'i>(
         "right" => TextAlign::Right,
         "center" => TextAlign::Center,
         "justify" => TextAlign::Justify,
+        "-webkit-left" => TextAlign::WebkitLeft,
+        "-webkit-right" => TextAlign::WebkitRight,
+        "-webkit-center" => TextAlign::WebkitCenter,
         _ => return Err(input.new_custom_error(())),
     })
 }

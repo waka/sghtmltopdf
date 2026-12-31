@@ -839,9 +839,9 @@ fn apply_text_align(
 ) {
     let leftover = line_available_width - line.rect.width;
     match text_align {
-        TextAlign::Left => {}
-        TextAlign::Right => shift_all_runs(line, leftover),
-        TextAlign::Center => shift_all_runs(line, leftover / 2.0),
+        TextAlign::Left | TextAlign::WebkitLeft => {}
+        TextAlign::Right | TextAlign::WebkitRight => shift_all_runs(line, leftover),
+        TextAlign::Center | TextAlign::WebkitCenter => shift_all_runs(line, leftover / 2.0),
         TextAlign::Justify if !is_last_line && !word_boundaries.is_empty() && leftover > 0.0 => {
             let extra = leftover / word_boundaries.len() as f32;
             // Both runs and boxes move right by the number of boundaries to their left

@@ -180,6 +180,8 @@ pub struct ComputedStyle {
     pub left: LengthPercentageOrAuto,
     /// An inherited property. Inside an IFC the first `InlineSpan`'s computed value represents it.
     pub text_align: TextAlign,
+    /// The `text-align` of the parent, for the values that move this box (`-webkit-center`).
+    pub(crate) parent_text_align: TextAlign,
     /// An inherited property. `Number`/`Percentage` are inherited unmultiplied, and the
     /// consumer (`layout::inline`) multiplies by the text run's font-size.
     pub line_height: LineHeight,
@@ -462,6 +464,7 @@ impl Default for ComputedStyle {
             bottom: LengthPercentageOrAuto::Auto,
             left: LengthPercentageOrAuto::Auto,
             text_align: TextAlign::Left,
+            parent_text_align: TextAlign::Left,
             line_height: LineHeight::Normal,
             text_indent: zero_lp,
             white_space: WhiteSpace::Normal,

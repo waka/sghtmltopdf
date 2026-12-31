@@ -5,10 +5,10 @@ use crate::style::css_wide::{copy_computed, is_inherited, CssWideKeyword};
 use crate::style::custom_properties::CustomProperties;
 use crate::style::properties::PropertyDeclaration;
 use crate::style::values::{
-    Color, CornerRadius, GridLine, Length, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    SpecifiedBoxShadow, SpecifiedCornerRadius, SpecifiedLength, SpecifiedLengthPercentage,
+    Color, CornerRadius, Display, GridLine, Length, LengthPercentage, LengthPercentageOrAuto,
+    MaxSize, SpecifiedBoxShadow, SpecifiedCornerRadius, SpecifiedLength, SpecifiedLengthPercentage,
     SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedTextShadow,
-    SpecifiedTrackSize, TrackSize,
+    SpecifiedTrackSize, TextAlign, TrackSize,
 };
 
 use super::specified::{CssWideLonghands, SpecifiedValues};
@@ -183,7 +183,16 @@ pub(super) fn resolve(
         right: resolve_lp_or_auto(values.right, initial.right),
         bottom: resolve_lp_or_auto(values.bottom, initial.bottom),
         left: resolve_lp_or_auto(values.left, initial.left),
-        text_align: values.text_align.unwrap_or(base.text_align),
+        text_align: match values.text_align.unwrap_or(base.text_align) {
+            // As in browsers, `<center>` moves a table but not the text in its cells.
+            TextAlign::WebkitLeft | TextAlign::WebkitRight | TextAlign::WebkitCenter
+                if resolved_display == Display::Table =>
+            {
+                TextAlign::Left
+            }
+            text_align => text_align,
+        },
+        parent_text_align: original_parent.map_or(TextAlign::Left, |parent| parent.text_align),
         line_height: values.line_height.map_or(base.line_height, |v| {
             resolve_line_height(v, own_font_size, root_font_size)
         }),

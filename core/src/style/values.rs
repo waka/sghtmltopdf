@@ -161,6 +161,12 @@ pub enum TextAlign {
     Right,
     Center,
     Justify,
+    /// `-webkit-left`, `-webkit-right` and `-webkit-center` also move the blocks in the element
+    /// that are narrower than it. `<center>` and the `align` attribute give these values ("align
+    /// descendants" in the "Rendering" section of the HTML Standard).
+    WebkitLeft,
+    WebkitRight,
+    WebkitCenter,
 }
 
 /// `white-space`. `pre-wrap`/`pre-line`/`break-spaces` are not supported (`pre` was judged

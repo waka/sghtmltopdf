@@ -228,11 +228,11 @@ hr {
 }
 
 center {
-  text-align: center;
+  text-align: -webkit-center;
 }
 
 caption {
-  text-align: center;
+  text-align: -webkit-center;
 }
 
 thead, tbody, tfoot, table > tr {
