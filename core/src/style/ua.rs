@@ -183,11 +183,11 @@ h5 { margin: 1.67em 0; }
 h6 { margin: 2.33em 0; }
 
 p, ul, ol, menu, dl, pre {
-  margin: 16px 0;
+  margin: 1em 0;
 }
 
 blockquote, figure {
-  margin: 16px 40px;
+  margin: 1em 40px;
 }
 
 dd {
@@ -223,7 +223,7 @@ pre {
 }
 
 hr {
-  margin: 8px auto;
+  margin: 0.5em auto;
   border-top: 1px inset #808080;
 }
 

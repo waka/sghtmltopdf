@@ -426,3 +426,48 @@ fn a_document_with_brs_encodes_to_a_valid_pdf() {
     assert!(bytes.starts_with(b"%PDF-"));
     assert!(count_occurrences(&bytes, b"%%EOF") > 0);
 }
+
+#[test]
+fn the_default_vertical_margins_follow_the_font_size() {
+    // HTML Standard, Rendering, 15.3.3, 15.3.7 and 15.3.11: 1em, and 0.5em for `<hr>`.
+    for (tag, em) in [
+        ("p", 1.0),
+        ("blockquote", 1.0),
+        ("figure", 1.0),
+        ("pre", 1.0),
+        ("ul", 1.0),
+        ("ol", 1.0),
+        ("menu", 1.0),
+        ("dl", 1.0),
+        ("hr", 0.5),
+    ] {
+        for font_size in [10.0, 16.0, 24.0] {
+            let (dom, laid) = layout(
+                &format!("a<{tag}>x</{tag}>b"),
+                &format!("body {{ font-size: {font_size}px }}"),
+            );
+            let mut found = Vec::new();
+            find_all_tags(&dom, dom.document(), tag, &mut found);
+            let margin = find_laid_out(&laid, found[0]).expect(tag).layout.margin;
+            let expected = em * font_size;
+            assert_eq!(
+                (margin.top, margin.bottom),
+                (expected, expected),
+                "<{tag}> with a font size of {font_size}px"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_font_size_on_the_element_itself_sets_its_margins() {
+    let (dom, laid) = layout(
+        "<p>a</p><p>b</p>",
+        "p { font-size: 20px } p + p { font-size: 8px }",
+    );
+    let mut found = Vec::new();
+    find_all_tags(&dom, dom.document(), "p", &mut found);
+    let margin = |i: usize| find_laid_out(&laid, found[i]).expect("p").layout.margin;
+    assert_eq!((margin(0).top, margin(0).bottom), (20.0, 20.0));
+    assert_eq!((margin(1).top, margin(1).bottom), (8.0, 8.0));
+}
