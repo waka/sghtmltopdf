@@ -111,7 +111,7 @@
       "alloc_bytes": 95204787,
       "peak_live_bytes": 31282483,
       "pages": 13,
-      "pdf_bytes": 92834
+      "pdf_bytes": 93387
     },
     {
       "name": "engine/batch/images",
@@ -261,7 +261,7 @@
       "alloc_bytes": 92964553,
       "peak_live_bytes": 25987335,
       "pages": 13,
-      "pdf_bytes": 92836
+      "pdf_bytes": 93389
     },
     {
       "name": "engine/streaming/images",
