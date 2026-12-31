@@ -635,7 +635,7 @@ fn place_box(
         // A table splits per row. Without this, a row that does not fit the page is lost
         // undrawn.
         LaidOutContent::Table(table) if !table.rows.is_empty() => {
-            place_table(&container, table, page_height, state, cursor);
+            place_table(&mut container, table, page_height, state, cursor);
             return;
         }
         // A grid splits per row band. One with a single band is indivisible, except for what

@@ -21,6 +21,18 @@ pub struct EdgeSizes {
     pub left: f32,
 }
 
+impl EdgeSizes {
+    /// The two added together, side by side.
+    pub(crate) fn plus(&self, other: &EdgeSizes) -> EdgeSizes {
+        EdgeSizes {
+            top: self.top + other.top,
+            right: self.right + other.right,
+            bottom: self.bottom + other.bottom,
+            left: self.left + other.left,
+        }
+    }
+}
+
 /// Whether pagination has split the original box into fragments spanning several pages.
 ///
 /// `border-radius` is looked up from the element's computed style

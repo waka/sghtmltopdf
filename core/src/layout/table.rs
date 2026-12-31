@@ -33,24 +33,30 @@ use crate::style::{
 use super::block::resolve_lpa_or_zero;
 use super::block::{
     apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box,
-    layout_box_with_forced_width, resolve_border, resolve_lp, resolve_padding, shift_box_y,
+    layout_box_with_forced_width, resolve_border, resolve_lp, resolve_padding,
     shift_box_y_in_place, shift_content_vertical, to_content_box_width, CollapsedBoundary,
     FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx,
 };
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, TableBox, TableCell, TableRow};
 use super::float_ctx::FloatContext;
+use super::geometry::EdgeSizes;
 use super::inline::{clear_word_width_cache, layout_inline_content, plain_text_min_content_width};
 
 /// A width that can be treated as effectively infinite, used to disable wrapping.
 const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
 
-/// Lay the table out and return the laid-out table (caption plus rows and columns) and its
-/// overall height. `table_layout` is the computed `table-layout` of the `display: table`
-/// element itself (a non-inherited property, read from that element's own style by the
-/// caller). `h_spacing`/`v_spacing` are the resolved `border-spacing` values (the caller
-/// collapses them to 0 under `border-collapse: collapse`). `collapse` is whether the table
-/// uses `border-collapse: collapse`, under which row and row-group borders take space between
-/// the rows (see [`collapsed_boundaries`]).
+/// Lay the table out and return the laid-out table (caption plus rows and columns), the height
+/// of its rows and the width of its content box. `table_layout` is the computed `table-layout`
+/// of the `display: table` element itself (a non-inherited property, read from that element's
+/// own style by the caller). `h_spacing`/`v_spacing` are the resolved `border-spacing` values
+/// (the caller collapses them to 0 under `border-collapse: collapse`). `collapse` is whether the
+/// table uses `border-collapse: collapse`, under which row and row-group borders take space
+/// between the rows (see [`collapsed_boundaries`]).
+///
+/// `x` and `y` are the top left corner of the table's content area, and `edges` its padding and
+/// border added together: the caption is outside them and as wide as the border box (CSS2.1
+/// 17.4). A `caption-side: bottom` caption is returned above the table, for the caller to move
+/// down once the height of the table is known.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout_table(
     table: &TableBox,
@@ -61,42 +67,31 @@ pub(super) fn layout_table(
     h_spacing: f32,
     v_spacing: f32,
     collapse: bool,
+    edges: &EdgeSizes,
     x: f32,
     y: f32,
     pos: &mut PosCtx,
 ) -> (LaidOutTable, f32, f32) {
-    // The caption is laid out independently even when there are no rows (so the empty-table-
-    // plus-caption case works too, this happens before the column_count == 0 early return).
-    // The caption is also taken to establish a new Block Formatting Context, keeping it
-    // independent of the outer floats (the same policy as the table body's cells).
-    let laid_caption = table.caption.as_deref().map(|caption| {
-        let mut caption_float_ctx = FloatContext::new();
-        layout_box(
-            caption,
-            styles,
-            fonts,
-            containing_width,
-            &mut caption_float_ctx,
-            x,
-            y,
-            pos,
-        )
-    });
-    let caption_height = laid_caption
-        .as_ref()
-        .map(|c| c.layout.margin_box_height())
-        .unwrap_or(0.0);
-    let caption_is_top = table.caption_side == CaptionSide::Top;
-    // With `caption-side: top`, the rows start lower by the height of the caption.
-    // With `bottom`, the rows start at `y` as usual and the caption is shifted below them
-    // after the rows are laid out (see below). `rows_block_start` is the start of the whole
-    // row group (including the `v_spacing` before and after) and `rows_start_y` is where the first row actually goes.
-    let rows_block_start = if caption_is_top {
-        y + caption_height
-    } else {
-        y
+    // The table is never narrower than its caption's minimum width (CAPMIN, CSS2.1 17.5.2),
+    // whatever its `width`.
+    let containing_width = containing_width.max(caption_min_width(table, edges, styles, fonts));
+    let edges_width = edges.left + edges.right;
+    // The caption is taken to establish a new Block Formatting Context, keeping it independent
+    // of the outer floats (the same policy as the table body's cells).
+    let lay_out_caption = |content_width: f32, pos: &mut PosCtx| {
+        table.caption.as_deref().map(|caption| {
+            Box::new(layout_box(
+                caption,
+                styles,
+                fonts,
+                content_width + edges_width,
+                &mut FloatContext::new(),
+                x - edges.left,
+                y - edges.top,
+                pos,
+            ))
+        })
     };
-    let rows_start_y = rows_block_start + v_spacing;
 
     // Grid placement accounting for rowspan/colspan occupancy. Every later calculation of
     // column widths, row heights and cell placement goes through this grid. The column count
@@ -115,21 +110,14 @@ pub(super) fn layout_table(
         // No row has a cell, so there is nothing to draw, but the rows still take their
         // `height`. Like Chrome, leave out the `border-spacing`.
         let rows_height: f32 = row_heights.iter().flatten().sum();
-        let total_height = caption_height + rows_height;
-        let caption = laid_caption.map(|mut c| {
-            if !caption_is_top {
-                shift_box_y_in_place(&mut c, -rows_height);
-            }
-            Box::new(c)
-        });
         return (
             LaidOutTable {
-                caption,
+                caption: lay_out_caption(containing_width, pos),
                 caption_side: table.caption_side,
                 rows: Vec::new(),
                 trailing_gap: 0.0,
             },
-            total_height,
+            rows_height,
             containing_width,
         );
     }
@@ -179,6 +167,21 @@ pub(super) fn layout_table(
     for i in 0..column_count {
         col_x[i + 1] = col_x[i] + col_widths[i] + h_spacing;
     }
+    // The columns can add up to more than the width offered (min-content floors), in which
+    // case the table is wider than its box.
+    let content_width = containing_width.max(col_x[column_count]);
+
+    let laid_table_caption = lay_out_caption(content_width, pos);
+    // With `caption-side: top`, the rows start lower by the height of the caption.
+    // `rows_block_start` is the start of the whole row group (including the `v_spacing` before
+    // and after) and `rows_start_y` is where the first row actually goes.
+    let rows_block_start = match &laid_table_caption {
+        Some(caption) if table.caption_side == CaptionSide::Top => {
+            y + caption.layout.margin_box_height()
+        }
+        _ => y,
+    };
+    let rows_start_y = rows_block_start + v_spacing;
 
     // Pass 1: lay each cell out at a provisional position of y=0 to get its "natural
     // height", before the row heights are settled (cells spanning several rows via rowspan
@@ -372,31 +375,30 @@ pub(super) fn layout_table(
         });
     }
 
-    let rows_height = row_top[row_count] - rows_block_start;
-    let total_height = caption_height + rows_height;
-
-    let final_caption = match (laid_caption, caption_is_top) {
-        (Some(c), true) => Some(Box::new(c)),
-        (Some(c), false) => {
-            // The caption is already laid out at `y`, so it is shifted below the rows (down
-            // by `rows_height`). `shift_box_y`'s delta subtracts, so a negative value is passed.
-            Some(Box::new(shift_box_y(&c, -rows_height)))
-        }
-        (None, _) => None,
-    };
-
     (
         LaidOutTable {
-            caption: final_caption,
+            caption: laid_table_caption,
             caption_side: table.caption_side,
             rows: laid_rows,
             trailing_gap: boundaries[row_count].gap(),
         },
-        total_height,
-        // The columns can add up to more than the width offered (min-content floors), in which
-        // case the table is wider than its box.
-        containing_width.max(col_x[column_count]),
+        row_top[row_count] - rows_block_start,
+        content_width,
     )
+}
+
+/// The least content width a table has for its caption's minimum width (CAPMIN, CSS2.1
+/// 17.5.2.2). The caption is as wide as the table's border box, `edges` around its content.
+fn caption_min_width(
+    table: &TableBox,
+    edges: &EdgeSizes,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+) -> f32 {
+    table.caption.as_deref().map_or(0.0, |caption| {
+        let width = outer_content_width(caption, styles, fonts, Basis::Min);
+        (width - edges.left - edges.right).max(0.0)
+    })
 }
 
 /// A cell spanning the rows `start..end` (more than one), with its natural height.
@@ -1424,10 +1426,10 @@ fn table_content_width(
             .sum();
         sum + h_spacing * (column_count + 1) as f32
     };
-    let caption = table.caption.as_deref().map_or(0.0, |caption| {
-        outer_content_width(caption, styles, fonts, Basis::Min)
-    });
-    columns.max(caption)
+    // The percentages of the padding have no width to resolve against here.
+    let style = box_style(b, styles);
+    let edges = resolve_padding(&style, 0.0).plus(&resolve_border(&style));
+    columns.max(caption_min_width(table, &edges, styles, fonts))
 }
 
 /// A block-level replaced element's (`<img>`) content-box contribution to an intrinsic size.
