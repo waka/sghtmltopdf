@@ -1574,8 +1574,14 @@ pub(crate) fn resolve_used_height(
     }
 }
 
-/// The content height derived from `aspect-ratio`. `None` if there is no ratio. The box the
-/// ratio applies to follows `box-sizing`.
+/// Whether the aspect ratio is that of the border box. A ratio follows `box-sizing`, but with
+/// `auto` (so also for the intrinsic ratio of an image) it always is that of the content box
+/// (CSS Sizing 4 section 4).
+fn ratio_is_of_border_box(style: &ComputedStyle) -> bool {
+    style.box_sizing == BoxSizing::BorderBox && !style.aspect_ratio.auto
+}
+
+/// The content height derived from `aspect-ratio`. `None` if there is no ratio.
 fn aspect_ratio_height(
     style: &ComputedStyle,
     padding: &EdgeSizes,
@@ -1583,7 +1589,7 @@ fn aspect_ratio_height(
     content_width: f32,
 ) -> Option<f32> {
     let ratio = style.aspect_ratio.ratio?;
-    if style.box_sizing == BoxSizing::BorderBox {
+    if ratio_is_of_border_box(style) {
         let border_box_width =
             content_width + padding.left + padding.right + border.left + border.right;
         Some(
@@ -1619,7 +1625,7 @@ fn aspect_ratio_width_for_height(
     content_height: f32,
 ) -> Option<f32> {
     let ratio = style.aspect_ratio.ratio?;
-    if style.box_sizing == BoxSizing::BorderBox {
+    if ratio_is_of_border_box(style) {
         let border_box_height =
             content_height + padding.top + padding.bottom + border.top + border.bottom;
         Some(
@@ -1688,6 +1694,12 @@ pub(super) fn apply_replaced_element_auto_size(
             .map(|height| clamp_used_height(style, padding_tb, border_tb, height))
             .and_then(|height| aspect_ratio_width_for_height(style, &padding, &border, height));
         if let Some(width) = width {
+            // Under `box-sizing: border-box`, `width` is read as a border-box length.
+            let width = if style.box_sizing == BoxSizing::BorderBox {
+                width + padding.left + padding.right + border.left + border.right
+            } else {
+                width
+            };
             style.width = LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Length(width));
         }
         return;
