@@ -4931,7 +4931,9 @@ msgid "`border-spacing`"
 msgstr ""
 
 #: src/supports/properties.md:132
-msgid "`<length>{1,2}`。`border-collapse: collapse`時は0として扱う。継承プロパティ"
+msgid ""
+"`<length>{1,2}`。`<table>`には既定で`2px`が付く(ブラウザと同じ)。`border-collapse: "
+"collapse`時は0として扱う。継承プロパティ"
 msgstr ""
 
 #: src/supports/properties.md:133

@@ -88,7 +88,7 @@ fn vertical_align_bottom_pushes_shorter_cell_content_down_end_to_end() {
     let html_src = r#"<table>
         <tr><td class="short">a</td><td class="tall">b</td></tr>
     </table>"#;
-    let css = "body { margin: 0; } \
+    let css = "body { margin: 0; } table { border-spacing: 0; } \
                td { vertical-align: bottom; padding: 0; } \
                .short { height: 10px; } \
                .tall { height: 80px; }";

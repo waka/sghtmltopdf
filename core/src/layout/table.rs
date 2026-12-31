@@ -1969,7 +1969,7 @@ mod tests {
     fn cells_in_the_same_row_are_placed_side_by_side() {
         let table = layout_table_html(
             "<table><tr><td>a</td><td>b</td><td>c</td></tr></table>",
-            "",
+            "table { border-spacing: 0; }",
             700.0,
         );
         let super::super::block::LaidOutContent::Table(laid_table) = &table.content else {
@@ -2019,7 +2019,7 @@ mod tests {
             r#"<table style="table-layout: fixed;">
                 <tr><td style="width: 100px;">a</td><td>b</td><td>c</td></tr>
             </table>"#,
-            "body { margin: 0; }",
+            "body { margin: 0; } table { border-spacing: 0; }",
             700.0,
         );
         let widths = cell_widths(&table, 0);
@@ -2035,7 +2035,7 @@ mod tests {
             r#"<table style="table-layout: fixed;">
                 <tr><td colspan="2" style="width: 400px;">a</td></tr>
             </table>"#,
-            "",
+            "table { border-spacing: 0; }",
             700.0,
         );
         let widths = cell_widths(&table, 0);
@@ -2183,7 +2183,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: top; padding: 0; }",
+            "body { margin: 0; } table { border-spacing: 0; } td { vertical-align: top; padding: 0; }",
             700.0,
         );
         for cell in row_cells(&table, 0) {
@@ -2201,7 +2201,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: bottom; padding: 0; }",
+            "body { margin: 0; } table { border-spacing: 0; } td { vertical-align: bottom; padding: 0; }",
             700.0,
         );
         let cells = row_cells(&table, 0);
@@ -2225,7 +2225,7 @@ mod tests {
             r#"<table>
                 <tr><td style="height: 10px;">a</td><td style="height: 80px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { vertical-align: middle; padding: 0; }",
+            "body { margin: 0; } table { border-spacing: 0; } td { vertical-align: middle; padding: 0; }",
             700.0,
         );
         let cells = row_cells(&table, 0);
@@ -2399,7 +2399,7 @@ mod tests {
                 <tr><td rowspan="2" style="height: 80px;">tall</td><td style="height: 10px;">a</td></tr>
                 <tr><td style="height: 10px;">b</td></tr>
             </table>"#,
-            "body { margin: 0; } td { padding: 0; }",
+            "body { margin: 0; } table { border-spacing: 0; } td { padding: 0; }",
             700.0,
         );
         let row0 = row_cells(&table, 0);
@@ -2613,7 +2613,8 @@ mod tests {
     const SHRINK_HTML: &str = "<table><tr><th>ITEM</th><th>PRICE</th><th>TOTAL</th></tr>\
         <tr><td>Refund August overpayment caused by understated sibling deposit</td>\
         <td>$300.00</td><td>$3,480.00</td></tr></table>";
-    const SHRINK_CSS: &str = "body { margin: 0; } td, th { padding: 4px; }";
+    const SHRINK_CSS: &str =
+        "body { margin: 0; } table { border-spacing: 0; } td, th { padding: 4px; }";
 
     #[test]
     fn shrinking_takes_the_space_from_the_wrappable_column() {

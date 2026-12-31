@@ -489,7 +489,8 @@ fn every_cell_of_a_split_row_spans_the_pages_the_row_reaches_and_ends_with_it() 
     // every page the row reaches, and all the cells end at the same place.
     let pages = paginate_small_page(
         &tall_cell_beside_short_one(),
-        "td { vertical-align: top; padding: 10px; border: 2px solid red; background: #eee }",
+        "table { border-spacing: 0 }
+         td { vertical-align: top; padding: 10px; border: 2px solid red; background: #eee }",
     );
     let cell_boxes = cell_border_boxes(&pages);
 
@@ -562,7 +563,8 @@ fn an_explicit_cell_height_past_the_content_goes_on_to_another_page() {
     // cell's height carries the row there instead of running past the third page's foot.
     let pages = paginate_small_page(
         &tall_cell_beside_short_one(),
-        "td { vertical-align: top; background: #eee; padding: 0 } td:last-child { height: 900px }",
+        "table { border-spacing: 0 } td { vertical-align: top; background: #eee; padding: 0 }
+         td:last-child { height: 900px }",
     );
     assert_tall_cell_intact(&pages);
     assert!(boxes_sticking_out(&pages).is_empty());
