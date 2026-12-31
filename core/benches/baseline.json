@@ -11,7 +11,7 @@
       "alloc_bytes": 46776667,
       "peak_live_bytes": 24558434,
       "pages": 5,
-      "pdf_bytes": 46812
+      "pdf_bytes": 46769
     },
     {
       "name": "engine/batch/text_cjk",
@@ -31,7 +31,7 @@
       "alloc_bytes": 51623679,
       "peak_live_bytes": 25079442,
       "pages": 12,
-      "pdf_bytes": 95013
+      "pdf_bytes": 93793
     },
     {
       "name": "engine/batch/flexbox",
@@ -91,7 +91,7 @@
       "alloc_bytes": 59299072,
       "peak_live_bytes": 25104600,
       "pages": 12,
-      "pdf_bytes": 44470
+      "pdf_bytes": 44500
     },
     {
       "name": "engine/batch/generated_content",
@@ -100,8 +100,8 @@
       "alloc_count": 131443,
       "alloc_bytes": 40449007,
       "peak_live_bytes": 25018322,
-      "pages": 11,
-      "pdf_bytes": 47627
+      "pages": 9,
+      "pdf_bytes": 44438
     },
     {
       "name": "engine/batch/style_engine",
@@ -111,7 +111,7 @@
       "alloc_bytes": 95204787,
       "peak_live_bytes": 31282483,
       "pages": 13,
-      "pdf_bytes": 92834
+      "pdf_bytes": 92845
     },
     {
       "name": "engine/batch/images",
@@ -121,7 +121,7 @@
       "alloc_bytes": 41655725,
       "peak_live_bytes": 24274962,
       "pages": 7,
-      "pdf_bytes": 38686
+      "pdf_bytes": 38670
     },
     {
       "name": "engine/batch/fonts",
@@ -130,8 +130,8 @@
       "alloc_count": 84414,
       "alloc_bytes": 45102111,
       "peak_live_bytes": 24849355,
-      "pages": 5,
-      "pdf_bytes": 87745
+      "pages": 4,
+      "pdf_bytes": 85795
     },
     {
       "name": "engine/batch/real_receipt",
@@ -151,7 +151,7 @@
       "alloc_bytes": 52827776,
       "peak_live_bytes": 25110319,
       "pages": 4,
-      "pdf_bytes": 58837
+      "pdf_bytes": 58838
     },
     {
       "name": "engine/batch/real_report",
@@ -161,7 +161,7 @@
       "alloc_bytes": 61430768,
       "peak_live_bytes": 25797809,
       "pages": 20,
-      "pdf_bytes": 153189
+      "pdf_bytes": 153316
     },
     {
       "name": "engine/streaming/text_inline",
@@ -171,7 +171,7 @@
       "alloc_bytes": 44842724,
       "peak_live_bytes": 24037349,
       "pages": 5,
-      "pdf_bytes": 46817
+      "pdf_bytes": 46769
     },
     {
       "name": "engine/streaming/text_cjk",
@@ -191,7 +191,7 @@
       "alloc_bytes": 49913062,
       "peak_live_bytes": 24450798,
       "pages": 12,
-      "pdf_bytes": 95008
+      "pdf_bytes": 93793
     },
     {
       "name": "engine/streaming/flexbox",
@@ -250,8 +250,8 @@
       "alloc_count": 109035,
       "alloc_bytes": 39406047,
       "peak_live_bytes": 23999971,
-      "pages": 11,
-      "pdf_bytes": 47622
+      "pages": 9,
+      "pdf_bytes": 44438
     },
     {
       "name": "engine/streaming/style_engine",
@@ -261,7 +261,7 @@
       "alloc_bytes": 92964553,
       "peak_live_bytes": 25987335,
       "pages": 13,
-      "pdf_bytes": 92836
+      "pdf_bytes": 92830
     },
     {
       "name": "engine/streaming/images",
@@ -271,7 +271,7 @@
       "alloc_bytes": 41802107,
       "peak_live_bytes": 24082024,
       "pages": 7,
-      "pdf_bytes": 38686
+      "pdf_bytes": 38663
     },
     {
       "name": "engine/streaming/fonts",
@@ -280,8 +280,8 @@
       "alloc_count": 58268,
       "alloc_bytes": 44197336,
       "peak_live_bytes": 24429122,
-      "pages": 5,
-      "pdf_bytes": 87745
+      "pages": 4,
+      "pdf_bytes": 85795
     },
     {
       "name": "engine/streaming/real_invoice",
@@ -291,7 +291,7 @@
       "alloc_bytes": 51426829,
       "peak_live_bytes": 25341958,
       "pages": 4,
-      "pdf_bytes": 58837
+      "pdf_bytes": 58838
     },
     {
       "name": "engine/streaming/real_report",
@@ -301,7 +301,7 @@
       "alloc_bytes": 58771517,
       "peak_live_bytes": 24403836,
       "pages": 20,
-      "pdf_bytes": 153090
+      "pdf_bytes": 152616
     },
     {
       "name": "scale/paragraphs/batch/1000",
@@ -471,7 +471,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 153189
+      "pdf_bytes": 153316
     },
     {
       "name": "cli/report_streaming",
@@ -481,7 +481,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 153090
+      "pdf_bytes": 152616
     },
     {
       "name": "cli/report_toc",
@@ -490,8 +490,8 @@
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
-      "pages": 23,
-      "pdf_bytes": 176254
+      "pages": 24,
+      "pdf_bytes": 177398
     },
     {
       "name": "cli/report_header_footer_html",
@@ -501,7 +501,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 20,
-      "pdf_bytes": 158160
+      "pdf_bytes": 158303
     },
     {
       "name": "cli/report_cover",
@@ -511,7 +511,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 21,
-      "pdf_bytes": 154925
+      "pdf_bytes": 155053
     },
     {
       "name": "cli/invoice",
@@ -521,7 +521,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 4,
-      "pdf_bytes": 58837
+      "pdf_bytes": 58838
     },
     {
       "name": "scale/universal_custom_properties/batch/1000",
