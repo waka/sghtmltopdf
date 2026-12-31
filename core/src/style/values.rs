@@ -607,6 +607,24 @@ pub enum BoxSizing {
     BorderBox,
 }
 
+/// `appearance`. Every keyword other than `none` behaves as `auto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Appearance {
+    #[default]
+    Auto,
+    None,
+}
+
+/// The mark in a checked `<input type="checkbox">` or `<input type="radio">`. It comes from
+/// the attributes of the element, never from CSS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckMark {
+    /// The tick of a checkbox.
+    Tick,
+    /// The dot of a radio button.
+    Dot,
+}
+
 /// `z-index`. It has no effect on a `position: static` element
 /// (as the spec says; the caller checks that).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

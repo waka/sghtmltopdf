@@ -285,21 +285,16 @@ button, input[type="submit"], input[type="reset"], input[type="button"] {
   text-align: center;
 }
 
-/* Checkboxes and radios are small boxes. Filled in when `checked`. */
+/* Checkboxes and radios are small boxes. A checked one gets a mark in its `color`
+   (`pdf::check_mark`). */
 input[type="checkbox"], input[type="radio"] {
   width: 11px;
   height: 11px;
   padding: 0;
 }
 
-/* Percentages in `border-radius` are not supported, so a circle is made with a px value of
-   half the box. */
 input[type="radio"] {
-  border-radius: 6px;
-}
-
-input[type="checkbox"][checked], input[type="radio"][checked] {
-  background-color: #333333;
+  border-radius: 50%;
 }
 
 /* `disabled` is shown in light grey. */
@@ -331,7 +326,9 @@ pub fn user_agent_stylesheet() -> Stylesheet {
 mod tests {
     use super::*;
     use crate::html::{self, Dom, NodeData, NodeId};
-    use crate::style::values::{Display, FontStyle, FontWeight, LengthPercentage, TextAlign};
+    use crate::style::values::{
+        CheckMark, Display, FontStyle, FontWeight, LengthPercentage, TextAlign,
+    };
     use crate::style::{compute_styles, parse_stylesheet, ComputedStyle};
 
     fn find(dom: &Dom, id: NodeId, tag: &str) -> Option<NodeId> {
@@ -449,13 +446,21 @@ mod tests {
     }
 
     #[test]
-    fn a_checked_checkbox_is_filled() {
-        let unchecked = style_of(r#"<input type="checkbox">"#, "input");
-        let checked = style_of(r#"<input type="checkbox" checked>"#, "input");
-        assert_ne!(
-            checked.background_color, unchecked.background_color,
-            "a checked box must be visually distinct"
-        );
+    fn a_checked_checkbox_or_radio_button_has_a_mark() {
+        for (html, mark) in [
+            (r#"<input type="checkbox" checked>"#, Some(CheckMark::Tick)),
+            (
+                r#"<input type="CheckBox" checked="">"#,
+                Some(CheckMark::Tick),
+            ),
+            (r#"<input type="radio" checked>"#, Some(CheckMark::Dot)),
+            (r#"<input type="checkbox">"#, None),
+            (r#"<input type="radio">"#, None),
+            (r#"<input type="text" checked>"#, None),
+            ("<input checked>", None),
+        ] {
+            assert_eq!(style_of(html, "input").check_mark, mark, "{html}");
+        }
     }
 
     #[test]

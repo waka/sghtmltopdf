@@ -14,6 +14,7 @@ use crate::html::{Dom, NodeData, NodeId};
 
 use super::properties::PropertyDeclaration;
 use super::stylesheet::parse_inline_style;
+use super::values::CheckMark;
 
 /// Font sizes (px) for `<font size>` 1 to 7. The default 16px is `size="3"`.
 const FONT_SIZE_TABLE: [f32; 7] = [10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0];
@@ -128,6 +129,14 @@ pub(super) fn presentational_hint_declarations(
                 css.push_str(&format!("font-size: {size}px;"));
             }
         }
+        "input" => {
+            // Not a CSS property, so it cannot go through the text.
+            if let Some(mark) = check_mark(attrs) {
+                let mut declarations = parse_inline_style(&css);
+                declarations.push(PropertyDeclaration::CheckMark(mark));
+                return declarations;
+            }
+        }
         "ul" | "ol" | "li" => {
             if let Some(list_style) = attr(attrs, "type").and_then(|t| legacy_list_type(&tag, t)) {
                 css.push_str(&format!("list-style-type: {list_style};"));
@@ -161,6 +170,19 @@ fn attr<'a>(attrs: &'a [Attribute], name: &str) -> Option<&'a str> {
         .iter()
         .find(|a| &*a.name.local == name)
         .map(|a| &*a.value)
+}
+
+/// The mark of an `<input>` with a `checked` attribute.
+pub(super) fn check_mark(attrs: &[Attribute]) -> Option<CheckMark> {
+    attr(attrs, "checked")?;
+    let input_type = attr(attrs, "type")?;
+    if input_type.eq_ignore_ascii_case("checkbox") {
+        Some(CheckMark::Tick)
+    } else if input_type.eq_ignore_ascii_case("radio") {
+        Some(CheckMark::Dot)
+    } else {
+        None
+    }
 }
 
 /// The `align` attribute. On a table itself it means aligning the table (in CSS terms,

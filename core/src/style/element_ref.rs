@@ -8,6 +8,7 @@ use selectors::{Element, OpaqueElement};
 
 use crate::html::{Dom, Node, NodeData, NodeId};
 
+use super::presentational::check_mark;
 use super::selector_impl::{CssLocalName, NonTSPseudoClass, PseudoElement, SgSelectorImpl};
 
 #[derive(Clone, Copy)]
@@ -27,6 +28,18 @@ impl<'a> ElementRef<'a> {
 
     fn node(&self) -> &'a Node {
         self.dom.node(self.id)
+    }
+
+    /// A checkbox or radio button with `checked`, or an `<option>` with `selected`.
+    fn is_checked(&self) -> bool {
+        let NodeData::Element { name, attrs, .. } = &self.node().data else {
+            return false;
+        };
+        match &*name.local {
+            "input" => check_mark(attrs).is_some(),
+            "option" => attrs.iter().any(|attr| &*attr.name.local == "selected"),
+            _ => false,
+        }
     }
 
     fn is_element(id: NodeId, dom: &Dom) -> bool {
@@ -132,9 +145,9 @@ impl<'a> Element for ElementRef<'a> {
     }
 
     /// Interaction states (`:hover`/`:focus` and friends), visit history (`:visited`) and
-    /// form states (`:checked` and friends) are meaningless in print output with no JS, so
-    /// they never match. Only `:link`/`:any-link` match, since they can be decided
-    /// statically as "an `<a>` with an `href`" ([`Self::is_link`]). `:visited` is the
+    /// `:enabled`/`:disabled` never match in print output with no JS. Only the states that the
+    /// attributes decide do: `:link`/`:any-link` as "an `<a>` with an `href`"
+    /// ([`Self::is_link`]), and `:checked` ([`Self::is_checked`]). `:visited` is the
     /// complement of `:link`, but with no visit history every link is unvisited.
     fn match_non_ts_pseudo_class(
         &self,
@@ -143,6 +156,7 @@ impl<'a> Element for ElementRef<'a> {
     ) -> bool {
         match pc {
             NonTSPseudoClass::Link | NonTSPseudoClass::AnyLink => self.is_link(),
+            NonTSPseudoClass::Checked => self.is_checked(),
             _ => false,
         }
     }

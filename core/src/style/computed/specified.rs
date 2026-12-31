@@ -7,17 +7,18 @@ use crate::style::css_wide::CssWideKeyword;
 use crate::style::custom_properties::{resolve_unparsed, CustomProperties};
 use crate::style::properties::PropertyDeclaration;
 use crate::style::values::{
-    AlignContent, AlignItems, AlignSelf, AspectRatio, BackgroundAttachment, BackgroundRepeat,
-    BookmarkLabelPart, BookmarkState, BorderCollapse, BorderStyle, BoxSizing, BreakBetween,
-    BreakInside, CaptionSide, Clear, Color, Display, EmphasisPosition, EmphasisStyle, EmptyCells,
-    FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow, GridLine,
-    Hyphens, JustifyContent, ListStylePosition, ListStyleType, ObjectFit, Overflow, OverflowWrap,
-    Position, QuotePair, SpecifiedBackgroundPosition, SpecifiedBackgroundSize, SpecifiedBoxShadow,
-    SpecifiedCornerRadius, SpecifiedFlexBasis, SpecifiedLength, SpecifiedLengthPercentage,
-    SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedSpacing,
-    SpecifiedTextShadow, SpecifiedTrackList, SpecifiedTrackSize, SpecifiedTransformFunction,
-    SpecifiedVerticalAlign, TableLayout, TextAlign, TextDecorationLine, TextOverflow,
-    TextTransform, Visibility, WhiteSpace, WordBreak, ZIndex,
+    AlignContent, AlignItems, AlignSelf, Appearance, AspectRatio, BackgroundAttachment,
+    BackgroundRepeat, BookmarkLabelPart, BookmarkState, BorderCollapse, BorderStyle, BoxSizing,
+    BreakBetween, BreakInside, CaptionSide, CheckMark, Clear, Color, Display, EmphasisPosition,
+    EmphasisStyle, EmptyCells, FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea,
+    GridAutoFlow, GridLine, Hyphens, JustifyContent, ListStylePosition, ListStyleType, ObjectFit,
+    Overflow, OverflowWrap, Position, QuotePair, SpecifiedBackgroundPosition,
+    SpecifiedBackgroundSize, SpecifiedBoxShadow, SpecifiedCornerRadius, SpecifiedFlexBasis,
+    SpecifiedLength, SpecifiedLengthPercentage, SpecifiedLengthPercentageOrAuto,
+    SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedSpacing, SpecifiedTextShadow,
+    SpecifiedTrackList, SpecifiedTrackSize, SpecifiedTransformFunction, SpecifiedVerticalAlign,
+    TableLayout, TextAlign, TextDecorationLine, TextOverflow, TextTransform, Visibility,
+    WhiteSpace, WordBreak, ZIndex,
 };
 
 /// The declared value of each property, or `None` where nothing is declared (or the winning
@@ -116,6 +117,8 @@ pub(super) struct SpecifiedValues {
     pub(super) list_style_image: Option<Option<String>>,
     pub(super) overflow: Option<Overflow>,
     pub(super) box_sizing: Option<BoxSizing>,
+    pub(super) appearance: Option<Appearance>,
+    pub(super) check_mark: Option<CheckMark>,
     pub(super) z_index: Option<ZIndex>,
     pub(super) visibility: Option<Visibility>,
     pub(super) outline_width: Option<SpecifiedLength>,
@@ -338,6 +341,8 @@ impl SpecifiedValues {
             PropertyDeclaration::ListStyleImage(v) => self.list_style_image = sel(reset, v.clone()),
             PropertyDeclaration::Overflow(v) => self.overflow = sel(reset, *v),
             PropertyDeclaration::BoxSizing(v) => self.box_sizing = sel(reset, *v),
+            PropertyDeclaration::Appearance(v) => self.appearance = sel(reset, *v),
+            PropertyDeclaration::CheckMark(v) => self.check_mark = sel(reset, *v),
             PropertyDeclaration::ZIndex(v) => self.z_index = sel(reset, *v),
             PropertyDeclaration::Visibility(v) => self.visibility = sel(reset, *v),
             PropertyDeclaration::OutlineWidth(v) => self.outline_width = sel(reset, *v),
