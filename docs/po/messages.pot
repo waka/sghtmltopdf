@@ -5949,7 +5949,8 @@ msgid "相対色構文(`rgb(from ...)`)"
 msgstr ""
 
 #: src/supports/selectors.md:111
-msgid "アルファ付きの色は塗り・背景ともPDFのExtGStateで透過描画する。"
+msgid ""
+"アルファ付きの色は、文字・枠線・背景・影のいずれもPDFのExtGStateで透過描画する(アルファは0.05刻みに丸める)。"
 msgstr ""
 
 #: src/supports/selectors.md:115

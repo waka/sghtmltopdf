@@ -408,6 +408,20 @@ pub(super) fn render_border_side(
     if thickness <= 0.0 || border_style == BorderStyle::None {
         return;
     }
+    content.with_alpha(color.alpha, |content| {
+        paint_border_side(content, side, border_style, color, thickness, corners);
+    });
+}
+
+/// Paint one edge's border, once its alpha is set.
+fn paint_border_side(
+    content: &mut RenderTarget<'_>,
+    side: BorderSideKind,
+    border_style: BorderStyle,
+    color: RgbaColor,
+    thickness: f32,
+    corners: BorderSideCorners,
+) {
     let BorderSideCorners {
         outer_a,
         outer_b,
@@ -497,17 +511,19 @@ pub(super) fn stroke_line(
     if thickness <= 0.0 {
         return;
     }
-    content.set_stroke_rgb(
-        color.red as f32 / 255.0,
-        color.green as f32 / 255.0,
-        color.blue as f32 / 255.0,
-    );
-    content.set_line_width(thickness);
-    content.set_line_cap(LineCapStyle::ButtCap);
-    content.set_dash_pattern([], 0.0);
-    content.move_to(from.0, from.1);
-    content.line_to(to.0, to.1);
-    content.stroke();
+    content.with_alpha(color.alpha, |content| {
+        content.set_stroke_rgb(
+            color.red as f32 / 255.0,
+            color.green as f32 / 255.0,
+            color.blue as f32 / 255.0,
+        );
+        content.set_line_width(thickness);
+        content.set_line_cap(LineCapStyle::ButtCap);
+        content.set_dash_pattern([], 0.0);
+        content.move_to(from.0, from.1);
+        content.line_to(to.0, to.1);
+        content.stroke();
+    });
 }
 
 fn lerp(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {

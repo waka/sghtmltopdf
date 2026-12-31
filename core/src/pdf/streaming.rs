@@ -199,7 +199,7 @@ pub struct StreamingPdfWriter<S: Sink> {
     /// that a PDF of one document is written as it always was.
     document_images: Vec<(ImageKey, Ref)>,
     image_hasher: RandomState,
-    /// The ExtGStates for semi-transparent drawing of `background-color`/`box-shadow`
+    /// The ExtGStates for drawing in a colour with an alpha
     /// (21 steps of 0.05). Allocated once for the whole document, as in batch mode (`encode_pdf`).
     alpha_gs_ids: Vec<Ref>,
     alpha_gs_names: Vec<String>,

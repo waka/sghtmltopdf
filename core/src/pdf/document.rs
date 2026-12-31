@@ -244,6 +244,30 @@ impl<'a> RenderTarget<'a> {
         let (r, g, b) = self.map(r, g, b);
         self.content.set_stroke_rgb(r, g, b)
     }
+
+    /// Run `draw` with the alpha of a colour, for fills and strokes. An alpha that rounds to 0
+    /// (such as `transparent`) draws nothing.
+    pub(super) fn with_alpha(&mut self, alpha: f32, draw: impl FnOnce(&mut Self)) {
+        let step = quantize_alpha_step(alpha);
+        if step == 0 {
+            return;
+        }
+        if step == ALPHA_STEPS {
+            draw(self);
+            return;
+        }
+        self.content.save_state();
+        self.set_alpha_step(step);
+        draw(self);
+        self.content.restore_state();
+    }
+
+    /// Emit the `gs` operator for a step of [`quantize_alpha_step`]. Unlike `q` and `Q`, it is
+    /// allowed inside a text object.
+    pub(super) fn set_alpha_step(&mut self, step: usize) {
+        self.content
+            .set_parameters(Name(alpha_gs_resource_name(step).as_bytes()));
+    }
 }
 
 impl std::ops::Deref for RenderTarget<'_> {
@@ -319,7 +343,7 @@ pub fn encode_pdf_with_options(
     let catalog_id = alloc.next();
     let pages_tree_id = alloc.next();
 
-    // The ExtGStates for semi-transparent drawing of `background-color`/`box-shadow`.
+    // The ExtGStates for drawing in a colour with an alpha.
     // Regardless of use, 21 steps of 0.05 are allocated once for the whole document and, like
     // the fonts, listed unconditionally in every page's Resources.
     let alpha_gs_ids: Vec<Ref> = (0..=ALPHA_STEPS).map(|_| alloc.next()).collect();
