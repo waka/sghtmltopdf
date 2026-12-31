@@ -4939,7 +4939,9 @@ msgid "`caption-side`"
 msgstr ""
 
 #: src/supports/properties.md:133
-msgid "`top`/`bottom`。縦書き向けの`left`/`right`は非対応"
+msgid ""
+"`top`/`bottom`。キャプションは表の枠線と`padding`の外側に、枠線を含む表の幅で置かれる(CSS2.1 "
+"§17.4)。縦書き向けの`left`/`right`は非対応"
 msgstr ""
 
 #: src/supports/properties.md:134
@@ -7099,7 +7101,8 @@ msgid "`<tfoot>`はソース順に関わらずテーブル末尾へ移動しま�
 msgstr ""
 
 #: src/supports/pagination.md:89
-msgid "`caption`は`caption-side`に従って、最初(`top`)または最後(`bottom`)の断片に付きます"
+msgid ""
+"`caption`は`caption-side`に従って、最初(`top`)または最後(`bottom`)の断片の枠線の外側に付きます。枠線の下に収まらない`bottom`のキャプションは次のページに送られます"
 msgstr ""
 
 #: src/supports/pagination.md:90

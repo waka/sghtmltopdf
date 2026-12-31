@@ -54,6 +54,33 @@ pub struct LaidOutBox {
     pub link: Option<Rc<str>>,
 }
 
+impl LaidOutBox {
+    /// The geometry the background and borders of the box go by. It differs from `layout` for a
+    /// table with a caption, which `layout` includes at the top or bottom of the content area
+    /// although it is drawn outside the border (CSS2.1 17.4). `None` for a fragment of a table
+    /// with nothing but the caption.
+    pub(crate) fn decoration_layout(&self) -> Option<Layout> {
+        let mut layout = self.layout;
+        if let LaidOutContent::Table(LaidOutTable {
+            caption: Some(caption),
+            caption_side,
+            rows,
+            ..
+        }) = &self.content
+        {
+            let caption_height = caption.layout.margin_box_height();
+            layout.content.height = (layout.content.height - caption_height).max(0.0);
+            if *caption_side == CaptionSide::Top {
+                layout.content.y += caption_height;
+            }
+            if rows.is_empty() && layout.border_box().height <= 0.0 {
+                return None;
+            }
+        }
+        Some(layout)
+    }
+}
+
 /// The CSS Fragmentation computed values carried by a [`LaidOutBox`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FragmentationHints {
@@ -102,9 +129,9 @@ impl SplitFlags {
 }
 
 impl FragmentationHints {
-    /// Set by pagination on a decoration fragment of a box whose content overflows it: the
-    /// content may go on after the last fragment, so that fragment does not mean that nothing
-    /// under the box's node is needed any more.
+    /// Set by pagination on a decoration fragment of a box whose content overflows it, or of a
+    /// table whose caption is on the next page: the content may go on after the last fragment,
+    /// so that fragment does not mean that nothing under the box's node is needed any more.
     pub fn content_overflows(&self) -> bool {
         self.split.has(SplitFlags::CONTENT_OVERFLOWS)
     }
@@ -200,6 +227,10 @@ pub enum LaidOutContent {
 /// A whole laid-out table (an optional caption plus the sequence of rows).
 #[derive(Debug, Clone)]
 pub struct LaidOutTable {
+    /// The caption, outside the padding and border of the table. The content area of the
+    /// table's box is as tall as the rows and the caption together, and with
+    /// `caption-side: top` the rows start lower in it by the height of the caption.
+    ///
     /// The `Box` is needed to break the `LaidOutBox` -> `LaidOutContent::Table` ->
     /// `LaidOutTable` recursion by indirection.
     pub caption: Option<Box<LaidOutBox>>,
@@ -1100,7 +1131,7 @@ fn layout_box_impl(
                     style.border_spacing_vertical.0,
                 )
             };
-            let (laid_table, table_height, table_width) = layout_table(
+            let (laid_table, rows_height, table_width) = layout_table(
                 table,
                 styles,
                 fonts,
@@ -1109,12 +1140,18 @@ fn layout_box_impl(
                 h_spacing,
                 v_spacing,
                 style.border_collapse == BorderCollapse::Collapse,
+                &padding.plus(&border),
                 content_x,
                 content_y,
                 pos,
             );
-            let height =
-                resolve_used_height(&style, &padding, &border, content_width, table_height);
+            let caption_height = laid_table
+                .caption
+                .as_ref()
+                .map_or(0.0, |caption| caption.layout.margin_box_height());
+            // The table's `height` is that of its border box, which leaves the caption out.
+            let height = caption_height
+                + resolve_used_height(&style, &padding, &border, content_width, rows_height);
             // A table whose columns cannot fit (a `white-space: nowrap` cell wider than the
             // table's width) grows past it, so its own background and border cover them all.
             content_width = content_width.max(table_width);
@@ -1170,6 +1207,17 @@ fn layout_box_impl(
     // Reflect the height taffy settled directly in the final layout pass
     // (specific to `layout_box_with_forced_size`).
     let mut content_height = forced_content_height.unwrap_or(content_height);
+    if let LaidOutContent::Table(LaidOutTable {
+        caption: Some(caption),
+        caption_side: CaptionSide::Bottom,
+        ..
+    }) = &mut content
+    {
+        // Down from the top of the table to below its border.
+        let edges = padding.plus(&border);
+        let above = edges.top + content_height - caption.layout.margin_box_height() + edges.bottom;
+        shift_box_y_in_place(caption, -above);
+    }
 
     // Parent/child and empty-block margin collapsing. `layout.margin` becomes the effective
     // (collapsed) value, and `content.y`/`content_height` are adjusted to match. Parent/child

@@ -6441,10 +6441,13 @@ msgid "`caption-side`"
 msgstr "`caption-side`"
 
 #: src/supports/properties.md:133
-msgid "`top`/`bottom`。縦書き向けの`left`/`right`は非対応"
+msgid ""
+"`top`/`bottom`。キャプションは表の枠線と`padding`の外側に、枠線を含む表の幅で"
+"置かれる(CSS2.1 §17.4)。縦書き向けの`left`/`right`は非対応"
 msgstr ""
-"`top` and `bottom`. The `left` and `right` values, which are for vertical "
-"writing, are not supported"
+"`top` and `bottom`. The caption is outside the border and padding of the "
+"table, and as wide as the table with its border (CSS 2.1 section 17.4). The "
+"`left` and `right` values, which are for vertical writing, are not supported"
 
 #: src/supports/properties.md:134
 msgid "`empty-cells`"
@@ -9424,11 +9427,13 @@ msgstr ""
 
 #: src/supports/pagination.md:89
 msgid ""
-"`caption`は`caption-side`に従って、最初(`top`)または最後(`bottom`)の断片に付"
-"きます"
+"`caption`は`caption-side`に従って、最初(`top`)または最後(`bottom`)の断片の枠"
+"線の外側に付きます。枠線の下に収まらない`bottom`のキャプションは次のページに"
+"送られます"
 msgstr ""
 "The `caption` goes with the first fragment for `caption-side: top` and with "
-"the last for `bottom`"
+"the last for `bottom`, outside the border. A `bottom` caption that does not "
+"fit below the border moves to the next page"
 
 #: src/supports/pagination.md:90
 msgid ""

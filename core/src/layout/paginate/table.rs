@@ -25,16 +25,13 @@ use crate::style::{BreakBetween, CaptionSide};
 /// Content that overflows the cells of a row past the bottom of the page goes on to the next
 /// pages outside the table, and the rows below follow it there in a fragment of their own.
 pub(super) fn place_table(
-    container: &SplitContainer,
+    container: &mut SplitContainer,
     table: &mut LaidOutTable,
     page_height: f32,
     state: &mut PaginationState<'_>,
     cursor: &mut f32,
 ) {
     let top_extra = container.top_extra();
-    let bottom_extra = container.layout.padding.bottom
-        + container.layout.border.bottom
-        + container.layout.margin.bottom;
 
     // The rows to push into the fragment, and the translation from absolute to within-page coordinates.
     let mut pending: Vec<LaidOutTableRow> = Vec::new();
@@ -91,7 +88,8 @@ pub(super) fn place_table(
     let mut overflow = Overflow::default();
     let mut overflow_row_bottom = f32::MIN;
     // A `caption-side: top` caption goes on the first fragment.
-    let caption_is_top = table.caption_side == CaptionSide::Top;
+    let caption_side = table.caption_side;
+    let caption_is_top = caption_side == CaptionSide::Top;
     let mut pending_caption = table.caption.as_deref().filter(|_| caption_is_top).cloned();
 
     // Before the first fragment, reserve the container's own top margin, border and padding
@@ -285,6 +283,7 @@ pub(super) fn place_table(
                 container,
                 &mut pending,
                 &mut pending_caption,
+                caption_side,
                 fragment_top,
                 *cursor,
                 is_first_fragment,
@@ -383,27 +382,43 @@ pub(super) fn place_table(
     }
     *cursor += table.trailing_gap;
 
-    // A `caption-side: bottom` caption goes on the last fragment.
+    // A `caption-side: bottom` caption goes on the last fragment, below the border.
     if !caption_is_top {
-        if let Some(caption) = table.caption.as_deref() {
+        if let Some(caption) = table.caption.take() {
             let caption_height = caption.layout.margin_box_height();
-            let caption_bottom = margin_box_top(caption) - shift + caption_height;
+            let bottom_edges = container.layout.padding.bottom + container.layout.border.bottom;
+            // From the caption itself: it is also below the `border-spacing` after the rows.
+            let table_bottom = margin_box_top(&caption) - shift;
+            let fits = |bottom: f32| bottom <= page_height + OVERFLOW_EPSILON;
             // Like a row, it follows content that went on to the next pages, and moves to the
-            // next page when it does not fit below the rows.
-            if !overflow.is_empty()
-                || (caption_bottom > page_height + OVERFLOW_EPSILON && !pending.is_empty())
+            // next page when it does not fit below the table. The bottom padding and border
+            // stay with the rows when they fit there.
+            if !overflow.is_empty() || (!fits(table_bottom + caption_height) && !pending.is_empty())
             {
+                let closes_here = fits(table_bottom);
+                if closes_here {
+                    *cursor = table_bottom - bottom_edges;
+                }
                 flush_table_fragment(
                     container,
                     &mut pending,
                     &mut pending_caption,
+                    caption_side,
                     fragment_top,
                     *cursor,
                     is_first_fragment,
-                    false,
+                    closes_here,
                     state,
                 );
                 is_first_fragment = false;
+                if closes_here {
+                    if let Some(fragment) = state.active_mut().boxes.last_mut() {
+                        // The caption is still to come.
+                        fragment.fragmentation.set_content_overflows(true);
+                    }
+                    container.layout.padding.bottom = 0.0;
+                    container.layout.border.bottom = 0.0;
+                }
                 if overflow.is_empty() {
                     new_page(state, cursor);
                 } else {
@@ -413,12 +428,11 @@ pub(super) fn place_table(
                     }
                 }
                 fragment_top = *cursor;
-                shift = margin_box_top(caption) - *cursor;
+            } else {
+                *cursor = table_bottom - bottom_edges;
             }
-            let translated = shift_box_y(caption, shift);
-            // From the caption itself, which sits below the `border-spacing` after the rows.
-            *cursor = margin_box_top(&translated) + caption_height;
-            pending_caption = Some(translated);
+            *cursor += caption_height;
+            pending_caption = Some(*caption);
         }
     }
 
@@ -426,6 +440,7 @@ pub(super) fn place_table(
         container,
         &mut pending,
         &mut pending_caption,
+        caption_side,
         fragment_top,
         *cursor,
         is_first_fragment,
@@ -433,7 +448,9 @@ pub(super) fn place_table(
         state,
     );
     overflow.place_after_fragment(container, state, cursor);
-    *cursor += bottom_extra;
+    *cursor += container.layout.padding.bottom
+        + container.layout.border.bottom
+        + container.layout.margin.bottom;
 }
 
 /// Split the content of a cell, already in the coordinates of its page, that overflows the cell
@@ -772,12 +789,14 @@ fn without_cells(row: &LaidOutTableRow) -> LaidOutTableRow {
     }
 }
 
-/// Push the rows `place_table` assembled onto the page as one fragment.
+/// Push the rows `place_table` assembled onto the page as one fragment. The rows are at their
+/// place on the page, and the caption is moved to its own above or below the table's border.
 #[allow(clippy::too_many_arguments)]
 fn flush_table_fragment(
     container: &SplitContainer,
     rows: &mut Vec<LaidOutTableRow>,
     caption: &mut Option<LaidOutBox>,
+    caption_side: CaptionSide,
     fragment_top: f32,
     fragment_bottom: f32,
     is_first: bool,
@@ -798,6 +817,18 @@ fn flush_table_fragment(
         is_first,
         is_last,
     );
+    let caption = caption.take().map(|mut caption| {
+        let border_box = layout.border_box();
+        let top = match caption_side {
+            CaptionSide::Top => border_box.y,
+            CaptionSide::Bottom => {
+                border_box.y + border_box.height - caption.layout.margin_box_height()
+            }
+        };
+        let shift = margin_box_top(&caption) - top;
+        shift_box_y_in_place(&mut caption, shift);
+        Box::new(caption)
+    });
 
     let fragment = LaidOutBox {
         node: container.node,
@@ -806,8 +837,8 @@ fn flush_table_fragment(
         has_visible_decoration: container.has_visible_decoration,
         is_float: false,
         content: LaidOutContent::Table(LaidOutTable {
-            caption: caption.take().map(Box::new),
-            caption_side: CaptionSide::Top,
+            caption,
+            caption_side,
             rows: std::mem::take(rows),
             trailing_gap: 0.0,
         }),

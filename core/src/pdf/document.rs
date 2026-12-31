@@ -27,7 +27,8 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect as PdfRect, Ref, TextStr};
 use crate::fonts::FontCollection;
 use crate::html::NodeId;
 use crate::layout::{
-    LaidOutBox, LaidOutContent, LineBox, Page, PageSettings, TableSection, UnitFragment,
+    LaidOutBox, LaidOutContent, LaidOutTable, LineBox, Page, PageSettings, TableSection,
+    UnitFragment,
 };
 use crate::sink::Sink;
 use crate::style::{
@@ -1289,16 +1290,20 @@ fn render_box_with_style_inner(
 
     // A page only the content reaches has nothing of the box itself.
     let content_only = b.fragmentation.unit_fragment() == Some(UnitFragment::ContentOnly);
+    let decoration_layout = b.decoration_layout().filter(|_| !content_only);
     if !content_only {
         let decoration = content.mark_artifact_begin();
-        render_box_decoration(
-            content,
-            &b.layout,
-            style,
-            settings,
-            background_image_paint,
-            alpha_gs_names,
-        );
+        if let Some(layout) = &decoration_layout {
+            render_box_decoration(
+                content,
+                layout,
+                style,
+                settings,
+                background_image_paint,
+                alpha_gs_names,
+            );
+        }
+        // Unlike the border, the outline of a table goes around its caption too, as in Chrome.
         render_outline(content, &b.layout, style, settings);
         content.mark_end(decoration);
     }
@@ -1312,19 +1317,40 @@ fn render_box_with_style_inner(
     }
     let list_body = content.tag_begin_list_body(b.node.filter(|_| !content_only));
 
+    // The caption is outside the box that `overflow` clips.
+    if let LaidOutContent::Table(LaidOutTable {
+        caption: Some(caption),
+        ..
+    }) = &b.content
+    {
+        render_box(
+            content,
+            caption,
+            styles,
+            fonts,
+            settings,
+            text_fonts,
+            image_ids,
+            background_images,
+            alpha_gs_names,
+            opacity_form_ids,
+            pending_forms,
+        );
+    }
+
     // `overflow: hidden`/`scroll`/`auto` (not distinguished; all clip the same way).
     // The decoration (background, borders, outline, marker) is drawn above and is unaffected
     // by the clip. The clip boundary is the padding box, rounded by the padding edge curve
     // when a `border-radius` is set (CSS Backgrounds 3, 5.3).
-    let clips = style.overflow.clips() && !content_only;
-    if clips {
+    let clip = decoration_layout.filter(|_| style.overflow.clips());
+    if let Some(layout) = &clip {
         let radii = inner_radii(
-            effective_radii(&b.layout, style),
-            b.layout.border_box(),
-            b.layout.border,
+            effective_radii(layout, style),
+            layout.border_box(),
+            layout.border,
         );
         content.save_state();
-        clip_to_box(content, b.layout.padding_box(), radii, settings);
+        clip_to_box(content, layout.padding_box(), radii, settings);
     }
 
     match &b.content {
@@ -1394,21 +1420,6 @@ fn render_box_with_style_inner(
             }
         }
         LaidOutContent::Table(table) => {
-            if let Some(caption) = &table.caption {
-                render_box(
-                    content,
-                    caption,
-                    styles,
-                    fonts,
-                    settings,
-                    text_fonts,
-                    image_ids,
-                    background_images,
-                    alpha_gs_names,
-                    opacity_form_ids,
-                    pending_forms,
-                );
-            }
             // `border-collapse` applies only to `table`/`inline-table` elements, so the
             // table's own `style` is consulted; but `empty-cells` is a property applying to
             // `table-cell` elements (CSS2.1 17.6.1.1), so the cell's own computed style has to
@@ -1516,7 +1527,7 @@ fn render_box_with_style_inner(
     }
 
     content.tag_end(list_body);
-    if clips {
+    if clip.is_some() {
         content.restore_state();
     }
 }
