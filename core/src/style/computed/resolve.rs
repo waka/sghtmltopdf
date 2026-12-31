@@ -272,6 +272,8 @@ pub(super) fn resolve(
             .unwrap_or_else(|| base.list_style_image.clone()),
         overflow: values.overflow.unwrap_or(initial.overflow),
         box_sizing: values.box_sizing.unwrap_or(initial.box_sizing),
+        appearance: values.appearance.unwrap_or(initial.appearance),
+        check_mark: values.check_mark,
         z_index: values.z_index.unwrap_or(initial.z_index),
         visibility: values.visibility.unwrap_or(base.visibility),
         outline_width: resolve_len(values.outline_width, initial.outline_width),

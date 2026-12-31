@@ -282,5 +282,5 @@ CSSで`width`/`height`の片方だけを指定した場合は内在アスペク�
 * 3D/アニメーション: `perspective`/`transform-style`/`backface-visibility`/`translate`/`rotate`/`scale`(個別プロパティ版)/`transition-*`/`animation-*`/`will-change`
 * 枠線・背景の拡張: `border-image-*`/`background-clip`/`background-origin`/`outline-offset`
 * オーバーフロー: `overflow-x`/`overflow-y`/`resize`/`scroll-*`/`overscroll-behavior`
-* UI/対話: `cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-color`/`appearance`
+* UI/対話: `cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-color`
 * その他: `all`/`content-visibility`/`counter-set`/`page`(名前付きページ)/`speak`等の音声メディア系/`zoom`

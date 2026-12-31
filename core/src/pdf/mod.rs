@@ -2,6 +2,7 @@
 
 mod backgrounds;
 mod borders;
+mod check_mark;
 mod color_font;
 mod corner_radius;
 mod decoration;

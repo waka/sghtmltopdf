@@ -7237,11 +7237,10 @@ msgstr ""
 
 #: src/supports/properties.md:285
 msgid ""
-"UI/対話: `cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-"
-"color`/`appearance`"
+"UI/対話: `cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-color`"
 msgstr ""
 "UI and interaction: `cursor`, `pointer-events`, `user-select`, `caret-"
-"color`, `accent-color`, `appearance`"
+"color`, `accent-color`"
 
 #: src/supports/properties.md:286
 msgid ""
@@ -7436,10 +7435,12 @@ msgstr ""
 #: src/supports/selectors.md:38
 msgid ""
 "パースは通るが常に非マッチ。対話状態を持たない静的なPDF出力では意味を持たない"
-"ため"
+"ため。例外は`:checked`で、`checked`を持つチェックボックス・ラジオボタンと、"
+"`selected`を持つ`<option>`にマッチする"
 msgstr ""
 "They parse but never match, since a static PDF has no interaction state for "
-"them to describe"
+"them to describe. The exception is `:checked`, which matches a checkbox or "
+"radio button with `checked` and an `<option>` with `selected`"
 
 #: src/supports/selectors.md:39
 msgid "`:link` / `:any-link`"
@@ -11532,9 +11533,14 @@ msgid "入力可能なフォーム(AcroForm)"
 msgstr "Fillable forms (AcroForm)"
 
 #: src/appendix/limitations.md:29
-msgid "非対応。`<input>`等は見た目だけ描画します"
+msgid ""
+"非対応。`<input>`等は見た目だけ描画します。`checked`のチェックボックスには"
+"チェックマーク、ラジオボタンには丸を、要素の`color`で描きます(`appearance: "
+"none`なら描きません)"
 msgstr ""
-"Not supported. Elements such as `<input>` are drawn for appearance only"
+"Not supported. Elements such as `<input>` are drawn for appearance only. A "
+"`checked` checkbox gets a tick and a `checked` radio button gets a dot, in "
+"the `color` of the element (`appearance: none` leaves them out)"
 
 #: src/appendix/limitations.md:30
 msgid "暗号化・パスワード・電子署名"

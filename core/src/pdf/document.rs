@@ -39,6 +39,7 @@ use super::backgrounds::{
     render_row_background, render_row_group_backgrounds, BackgroundImagePaint,
 };
 use super::borders::render_outline;
+use super::check_mark::render_check_mark;
 use super::color_font::{write_color_fonts, FontPlan};
 use super::corner_radius::{clip_to_box, effective_radii, inner_radii};
 use super::decoration::render_box_decoration;
@@ -1299,6 +1300,7 @@ fn render_box_with_style_inner(
             background_image_paint,
             alpha_gs_names,
         );
+        render_check_mark(content, &b.layout, style, settings, alpha_gs_names);
         render_outline(content, &b.layout, style, settings);
         content.mark_end(decoration);
     }
@@ -2279,11 +2281,19 @@ mod tests {
 
     /// The decompressed content stream of one `.box` styled with `box_css`.
     fn content_stream_of_box(box_css: &str) -> Vec<u8> {
+        content_stream(
+            r#"<div class="box"></div>"#,
+            &format!(".box {{ {box_css} }}"),
+        )
+    }
+
+    /// The decompressed content stream of the page `body` makes with the author stylesheet `css`.
+    fn content_stream(body: &str, css: &str) -> Vec<u8> {
         let ua = user_agent_stylesheet();
         let fonts = test_fonts();
         let settings = PageSettings::default();
-        let dom = html::parse(br#"<div class="box"></div>"#);
-        let author = parse_stylesheet(&format!(".box {{ {box_css} }}"));
+        let dom = html::parse(body.as_bytes());
+        let author = parse_stylesheet(css);
         let styles = compute_styles(&dom, &ua, &author);
         let pages = paginate_document(&dom, &styles, &fonts, &settings);
         decompressed_stream_bytes(&encode_pdf(
@@ -2309,6 +2319,75 @@ mod tests {
                 !String::from_utf8_lossy(&stream).contains(" re\n"),
                 "border-radius: {radius} should not draw a plain rectangle"
             );
+        }
+    }
+
+    /// The content stream of one `<input>` with `attributes`, which draws nothing but its
+    /// background and its mark. Its box starts at the corner of the page's content area.
+    fn content_stream_of_input(attributes: &str, css: &str) -> String {
+        let css = format!("body {{ margin: 0; }} input {{ display: block; border: 0; {css} }}");
+        let stream = content_stream(&format!("<input {attributes}>"), &css);
+        String::from_utf8_lossy(&stream).into_owned()
+    }
+
+    #[test]
+    fn a_checked_checkbox_gets_a_tick_and_a_checked_radio_button_a_dot() {
+        let css = "width: 100px; height: 100px; background: none;";
+        // A tick has straight edges and a dot has curves.
+        for (input_type, edge) in [("checkbox", " l\n"), ("radio", " c\n")] {
+            let unchecked = content_stream_of_input(&format!("type={input_type}"), css);
+            assert!(!unchecked.contains("\nf\n"), "{input_type}");
+            let checked = content_stream_of_input(&format!("type={input_type} checked"), css);
+            assert_eq!(checked.matches("\nf\n").count(), 1, "{input_type}");
+            assert!(
+                checked.matches(edge).count() >= 4,
+                "{input_type}: {checked}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_mark_is_in_the_middle_of_the_box_and_has_its_color() {
+        let settings = PageSettings::default();
+        let stream = content_stream_of_input(
+            "type=checkbox checked",
+            "width: 300px; height: 100px; background: #ffffff; color: #ff0000;",
+        );
+        let (background, mark) = stream.split_once("1 0 0 rg\n").expect("the mark is red");
+        assert!(background.contains("1 1 1 rg"));
+        let points: Vec<(f32, f32)> = mark
+            .lines()
+            .take_while(|line| *line != "f")
+            .filter_map(|line| line.strip_suffix(" m").or(line.strip_suffix(" l")))
+            .map(|point| {
+                let (x, y) = point.split_once(' ').unwrap();
+                (
+                    x.parse::<f32>().unwrap() - settings.margin.left,
+                    to_pdf_y(&settings, y.parse::<f32>().unwrap()),
+                )
+            })
+            .collect();
+        assert_eq!(points.len(), 6);
+        // The square of 100px in the middle of the box starts at 100px.
+        for (x, y) in points {
+            assert!((110.0..190.0).contains(&x), "x: {x}");
+            assert!((10.0..90.0).contains(&y), "y: {y}");
+        }
+    }
+
+    #[test]
+    fn appearance_none_leaves_out_the_mark() {
+        let css = "width: 100px; height: 100px; background: none;";
+        for (appearance, marks) in [
+            ("appearance: none;", 0),
+            ("-webkit-appearance: none;", 0),
+            ("appearance: none; appearance: auto;", 1),
+            ("appearance: none; appearance: button;", 1),
+            ("appearance: none; appearance: unknown;", 0),
+        ] {
+            let stream =
+                content_stream_of_input("type=checkbox checked", &format!("{css} {appearance}"));
+            assert_eq!(stream.matches("\nf\n").count(), marks, "{appearance}");
         }
     }
 

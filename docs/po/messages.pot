@@ -5515,8 +5515,7 @@ msgstr ""
 
 #: src/supports/properties.md:285
 msgid ""
-"UI/対話: "
-"`cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-color`/`appearance`"
+"UI/対話: `cursor`/`pointer-events`/`user-select`/`caret-color`/`accent-color`"
 msgstr ""
 
 #: src/supports/properties.md:286
@@ -5676,7 +5675,8 @@ msgid ""
 msgstr ""
 
 #: src/supports/selectors.md:38
-msgid "パースは通るが常に非マッチ。対話状態を持たない静的なPDF出力では意味を持たないため"
+msgid ""
+"パースは通るが常に非マッチ。対話状態を持たない静的なPDF出力では意味を持たないため。例外は`:checked`で、`checked`を持つチェックボックス・ラジオボタンと、`selected`を持つ`<option>`にマッチする"
 msgstr ""
 
 #: src/supports/selectors.md:39
@@ -8838,7 +8838,9 @@ msgid "入力可能なフォーム(AcroForm)"
 msgstr ""
 
 #: src/appendix/limitations.md:29
-msgid "非対応。`<input>`等は見た目だけ描画します"
+msgid ""
+"非対応。`<input>`等は見た目だけ描画します。`checked`のチェックボックスにはチェックマーク、ラジオボタンには丸を、要素の`color`で描きます(`appearance: "
+"none`なら描きません)"
 msgstr ""
 
 #: src/appendix/limitations.md:30

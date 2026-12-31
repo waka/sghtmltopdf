@@ -3,17 +3,18 @@
 use cssparser::{match_ignore_ascii_case, CowRcStr, ParseError, Parser, Token};
 
 use super::values::{
-    AlignContent, AlignItems, AlignSelf, AspectRatio, BackgroundAttachment, BackgroundRepeat,
-    BookmarkLabelPart, BookmarkState, BorderCollapse, BorderStyle, BoxSizing, BreakBetween,
-    BreakInside, CaptionSide, Clear, Color, ContentPart, Display, EmphasisPosition, EmphasisStyle,
-    EmptyCells, FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow,
-    GridLine, Hyphens, JustifyContent, ListStylePosition, ListStyleType, ObjectFit, Overflow,
-    OverflowWrap, Position, QuotePair, SpecifiedBackgroundPosition, SpecifiedBackgroundSize,
-    SpecifiedBoxShadow, SpecifiedCornerRadius, SpecifiedFlexBasis, SpecifiedLength,
-    SpecifiedLengthPercentage, SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight,
-    SpecifiedMaxSize, SpecifiedSpacing, SpecifiedTextShadow, SpecifiedTrackList,
-    SpecifiedTrackSize, SpecifiedTransformFunction, SpecifiedVerticalAlign, TableLayout, TextAlign,
-    TextDecorationLine, TextOverflow, TextTransform, Visibility, WhiteSpace, WordBreak, ZIndex,
+    AlignContent, AlignItems, AlignSelf, Appearance, AspectRatio, BackgroundAttachment,
+    BackgroundRepeat, BookmarkLabelPart, BookmarkState, BorderCollapse, BorderStyle, BoxSizing,
+    BreakBetween, BreakInside, CaptionSide, CheckMark, Clear, Color, ContentPart, Display,
+    EmphasisPosition, EmphasisStyle, EmptyCells, FlexDirection, FlexWrap, Float, FontStyle,
+    FontWeight, GridArea, GridAutoFlow, GridLine, Hyphens, JustifyContent, ListStylePosition,
+    ListStyleType, ObjectFit, Overflow, OverflowWrap, Position, QuotePair,
+    SpecifiedBackgroundPosition, SpecifiedBackgroundSize, SpecifiedBoxShadow,
+    SpecifiedCornerRadius, SpecifiedFlexBasis, SpecifiedLength, SpecifiedLengthPercentage,
+    SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight, SpecifiedMaxSize, SpecifiedSpacing,
+    SpecifiedTextShadow, SpecifiedTrackList, SpecifiedTrackSize, SpecifiedTransformFunction,
+    SpecifiedVerticalAlign, TableLayout, TextAlign, TextDecorationLine, TextOverflow,
+    TextTransform, Visibility, WhiteSpace, WordBreak, ZIndex,
 };
 
 mod backgrounds;
@@ -172,6 +173,9 @@ pub enum PropertyDeclaration {
     Overflow(Overflow),
     /// `padding-box` (non-standard) is not supported.
     BoxSizing(BoxSizing),
+    Appearance(Appearance),
+    /// Not a CSS property: only a presentational hint sets it.
+    CheckMark(CheckMark),
     /// It has no effect on a `position: static` element (as the spec says).
     ZIndex(ZIndex),
     /// `collapse` is treated as `hidden`.
@@ -385,6 +389,9 @@ pub fn parse_declaration<'i>(
         "list-style" => parse_list_style_shorthand(input),
         "overflow" => Ok(vec![D::Overflow(parse_overflow(input)?)]),
         "box-sizing" => Ok(vec![D::BoxSizing(parse_box_sizing(input)?)]),
+        "appearance" | "-webkit-appearance" => {
+            Ok(vec![D::Appearance(parse_appearance(input)?)])
+        },
         "z-index" => Ok(vec![D::ZIndex(parse_z_index(input)?)]),
         "visibility" => Ok(vec![D::Visibility(parse_visibility(input)?)]),
         "outline-width" => Ok(vec![D::OutlineWidth(parse_length(input)?)]),
@@ -654,6 +661,20 @@ fn parse_box_sizing<'i>(input: &mut Parser<'i, '_>) -> Result<BoxSizing, ParseEr
     Ok(match_ignore_ascii_case! { &ident,
         "content-box" => BoxSizing::ContentBox,
         "border-box" => BoxSizing::BorderBox,
+        _ => return Err(input.new_custom_error(())),
+    })
+}
+
+/// `appearance` and its legacy alias `-webkit-appearance`. CSS Basic User Interface 4 makes
+/// every keyword other than `none` behave as `auto`.
+fn parse_appearance<'i>(input: &mut Parser<'i, '_>) -> Result<Appearance, ParseError<'i, ()>> {
+    let ident = input.expect_ident()?.clone();
+    Ok(match_ignore_ascii_case! { &ident,
+        "none" => Appearance::None,
+        "auto" | "textfield" | "menulist-button" | "searchfield" | "textarea" | "checkbox"
+        | "radio" | "menulist" | "listbox" | "meter" | "progress-bar" | "button" => {
+            Appearance::Auto
+        },
         _ => return Err(input.new_custom_error(())),
     })
 }

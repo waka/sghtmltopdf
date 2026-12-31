@@ -202,6 +202,8 @@ pub(super) fn copy_computed(
         D::ListStyleImage(_) => dst.list_style_image = src.list_style_image.clone(),
         D::Overflow(_) => dst.overflow = src.overflow,
         D::BoxSizing(_) => dst.box_sizing = src.box_sizing,
+        D::Appearance(_) => dst.appearance = src.appearance,
+        D::CheckMark(_) => dst.check_mark = src.check_mark,
         D::ZIndex(_) => dst.z_index = src.z_index,
         D::Visibility(_) => dst.visibility = src.visibility,
         D::OutlineWidth(_) => dst.outline_width = src.outline_width,

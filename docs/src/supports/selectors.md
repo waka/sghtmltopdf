@@ -35,7 +35,7 @@
 | `:not()` | ✅ | |
 | `:is()` / `:where()` | ✅ | 引数リストは寛容(未対応のセレクタが混ざっていてもその項だけを捨てる)。詳細度は`:is()`が引数のうち最も高いもの、`:where()`は常に0 |
 | `:has()` | ✅ | 子孫・`>`・`+`・`~`のいずれも書ける。詳細度は`:is()`と同じ規則。入れ子(`:has()`の中の`:has()`)と擬似要素は仕様どおり書けない。ストリーミングモードでは`:has(~ ...)`が非マッチ(下記参照) |
-| `:hover` / `:active` / `:focus` / `:focus-within` / `:focus-visible` / `:target` / `:enabled` / `:disabled` / `:checked` / `:visited` | ⚠️ | パースは通るが常に非マッチ。対話状態を持たない静的なPDF出力では意味を持たないため |
+| `:hover` / `:active` / `:focus` / `:focus-within` / `:focus-visible` / `:target` / `:enabled` / `:disabled` / `:checked` / `:visited` | ⚠️ | パースは通るが常に非マッチ。対話状態を持たない静的なPDF出力では意味を持たないため。例外は`:checked`で、`checked`を持つチェックボックス・ラジオボタンと、`selected`を持つ`<option>`にマッチする |
 | `:link` / `:any-link` | ✅ | `href`を持つ`<a>`にマッチする |
 | `:host` / `:host()` | ⚠️ | パースは通るが常に非マッチ。シャドウツリーを持たないため。Tailwind v4がテーマ変数を`:root, :host`に、preflightを`html, :host`に書くので、セレクタリストの他の項が捨てられないようにするためのもの。`:host-context()`はパースエラー |
 

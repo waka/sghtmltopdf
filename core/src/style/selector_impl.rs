@@ -180,7 +180,7 @@ impl ToCss for CssLocalName {
 }
 
 /// Non-structural (state-dependent) pseudo-classes. A PDF is non-interactive output, so all
-/// of these are supported at parse time but treated as never matching during actual matching
+/// of these are supported at parse time, but only those the attributes decide ever match
 /// (see [`super::element_ref::ElementRef::match_non_ts_pseudo_class`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NonTSPseudoClass {

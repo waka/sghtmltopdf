@@ -21,15 +21,15 @@ use super::properties::PropertyDeclaration;
 use super::selector_impl::PseudoElement;
 use super::stylesheet::{parse_inline_style, Stylesheet};
 use super::values::{
-    AlignContent, AlignItems, AlignSelf, AspectRatio, BackgroundAttachment, BackgroundPosition,
-    BackgroundRepeat, BackgroundSize, BookmarkLabelPart, BookmarkState, BorderCollapse,
-    BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, Clear, Color, ContentPart,
-    CornerRadius, Display, EmphasisPosition, EmphasisStyle, EmptyCells, FlexBasis, FlexDirection,
-    FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow, GridLine, Hyphens,
-    JustifyContent, Length, LengthPercentage, LengthPercentageOrAuto, ListStylePosition,
-    ListStyleType, MaxSize, ObjectFit, Overflow, OverflowWrap, Position, QuotePair, TableLayout,
-    TextAlign, TextDecorationLine, TextOverflow, TextTransform, TrackList, TrackSize,
-    TransformFunction, VerticalAlign, Visibility, WhiteSpace, WordBreak, ZIndex,
+    AlignContent, AlignItems, AlignSelf, Appearance, AspectRatio, BackgroundAttachment,
+    BackgroundPosition, BackgroundRepeat, BackgroundSize, BookmarkLabelPart, BookmarkState,
+    BorderCollapse, BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, CheckMark,
+    Clear, Color, ContentPart, CornerRadius, Display, EmphasisPosition, EmphasisStyle, EmptyCells,
+    FlexBasis, FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow,
+    GridLine, Hyphens, JustifyContent, Length, LengthPercentage, LengthPercentageOrAuto,
+    ListStylePosition, ListStyleType, MaxSize, ObjectFit, Overflow, OverflowWrap, Position,
+    QuotePair, TableLayout, TextAlign, TextDecorationLine, TextOverflow, TextTransform, TrackList,
+    TrackSize, TransformFunction, VerticalAlign, Visibility, WhiteSpace, WordBreak, ZIndex,
 };
 
 mod resolve;
@@ -259,6 +259,11 @@ pub struct ComputedStyle {
     pub overflow: Overflow,
     /// `box-sizing`. Not inherited.
     pub box_sizing: BoxSizing,
+    /// `appearance`. Not inherited. `none` leaves out the mark of a checked checkbox or radio
+    /// button (`check_mark`).
+    pub appearance: Appearance,
+    /// The mark of a checked checkbox or radio button, from the attributes of the element.
+    pub check_mark: Option<CheckMark>,
     /// `z-index`. Not inherited. It has no effect on a `position: static` element
     /// (per the spec; decided in `layout`/`pdf`).
     pub z_index: ZIndex,
@@ -507,6 +512,8 @@ impl Default for ComputedStyle {
             list_style_image: None,
             overflow: Overflow::Visible,
             box_sizing: BoxSizing::ContentBox,
+            appearance: Appearance::Auto,
+            check_mark: None,
             z_index: ZIndex::Auto,
             visibility: Visibility::Visible,
             outline_width: Length(0.0),

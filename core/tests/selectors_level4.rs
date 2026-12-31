@@ -1,4 +1,4 @@
-//! E2E tests for Selectors Level 4's `:has()`/`:is()`/`:where()`.
+//! E2E tests for Selectors Level 4's `:has()`/`:is()`/`:where()`/`:checked`.
 //!
 //! Matching uses the `selectors` crate's implementation as-is, so what is pinned here is
 //! that they are enabled and that specificity is reflected correctly in the cascade.
@@ -204,4 +204,40 @@ fn a_plain_selector_list_is_not_forgiving() {
         ),
         BLACK
     );
+}
+
+// ===== :checked =====
+
+#[test]
+fn checked_matches_the_controls_the_attributes_check() {
+    let css = ":checked { color: red }";
+    for (html, color) in [
+        (r#"<input id="target" type="checkbox" checked>"#, RED),
+        (r#"<input id="target" type="RADIO" checked>"#, RED),
+        (
+            r#"<select><option id="target" selected>x</option></select>"#,
+            RED,
+        ),
+        (r#"<input id="target" type="checkbox">"#, BLACK),
+        (r#"<input id="target" type="radio">"#, BLACK),
+        (r#"<input id="target" type="text" checked>"#, BLACK),
+        (r#"<select><option id="target">x</option></select>"#, BLACK),
+        (r#"<p id="target" checked>x</p>"#, BLACK),
+    ] {
+        assert_eq!(color_of(html, css), color, "{html}");
+    }
+}
+
+#[test]
+fn checked_works_inside_other_selectors() {
+    let checked = r#"<div><input type="checkbox" checked><label id="target">x</label></div>"#;
+    let unchecked = r#"<div><input type="checkbox"><label id="target">x</label></div>"#;
+    for (css, on_checked, on_unchecked) in [
+        ("input:checked + label { color: red }", RED, BLACK),
+        ("input:not(:checked) + label { color: red }", BLACK, RED),
+        ("div:has(:checked) label { color: red }", RED, BLACK),
+    ] {
+        assert_eq!(color_of(checked, css), on_checked, "{css}");
+        assert_eq!(color_of(unchecked, css), on_unchecked, "{css}");
+    }
 }
