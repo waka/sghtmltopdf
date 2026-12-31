@@ -139,8 +139,8 @@ fn caption_top_is_placed_above_the_rows_and_pushes_them_down() {
 #[test]
 fn caption_bottom_is_placed_below_the_rows() {
     let html_src = r#"<table><caption>Fruit Prices</caption><tr><td>Apple</td></tr></table>"#;
-    let css =
-        "body { margin: 0; } td { height: 20px; padding: 0; } caption { caption-side: bottom; }";
+    let css = "body { margin: 0; } table { border-spacing: 0; } \
+               td { height: 20px; padding: 0; } caption { caption-side: bottom; }";
 
     let (dom, laid) = layout(html_src, css);
     let table_node = find_tag(&dom, dom.document(), "table").expect("table not found");
@@ -181,7 +181,7 @@ fn caption_text_actually_renders_in_the_final_pdf() {
 #[test]
 fn table_without_a_caption_behaves_as_before() {
     let html_src = r#"<table><tr><td>Apple</td></tr></table>"#;
-    let css = "body { margin: 0; } td { height: 20px; padding: 0; }";
+    let css = "body { margin: 0; } table { border-spacing: 0; } td { height: 20px; padding: 0; }";
 
     let (dom, laid) = layout(html_src, css);
     let td_node = find_tag(&dom, dom.document(), "td").expect("td not found");

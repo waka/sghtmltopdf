@@ -231,6 +231,14 @@ center {
   text-align: center;
 }
 
+/* HTML Standard, Rendering, 15.3.8 Tables. All three are inherited, so each table sets them
+   again and a nested table does not get those of its parent. */
+table {
+  border-spacing: 2px;
+  border-collapse: separate;
+  text-indent: 0;
+}
+
 caption {
   text-align: center;
 }
@@ -331,7 +339,9 @@ pub fn user_agent_stylesheet() -> Stylesheet {
 mod tests {
     use super::*;
     use crate::html::{self, Dom, NodeData, NodeId};
-    use crate::style::values::{Display, FontStyle, FontWeight, LengthPercentage, TextAlign};
+    use crate::style::values::{
+        BorderCollapse, Display, FontStyle, FontWeight, LengthPercentage, TextAlign,
+    };
     use crate::style::{compute_styles, parse_stylesheet, ComputedStyle};
 
     fn find(dom: &Dom, id: NodeId, tag: &str) -> Option<NodeId> {
@@ -547,6 +557,18 @@ mod tests {
                 assert_eq!(padding, LengthPercentage::Length(1.0), "{tag}");
             }
         }
+    }
+
+    #[test]
+    fn a_table_has_the_default_styles_of_browsers_also_when_nested() {
+        // HTML Standard, Rendering, 15.3.8. The parent sets every inherited one to another value.
+        let html_src = r#"<div style="border-spacing: 9px; border-collapse: collapse; text-indent: 30px">
+            <table><tr><td>x</td></tr></table></div>"#;
+        let style = style_of(html_src, "table");
+        assert_eq!(style.border_collapse, BorderCollapse::Separate);
+        assert_eq!(style.border_spacing_horizontal.0, 2.0);
+        assert_eq!(style.border_spacing_vertical.0, 2.0);
+        assert_eq!(style.text_indent, LengthPercentage::Length(0.0));
     }
 
     #[test]
