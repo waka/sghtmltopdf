@@ -4,13 +4,15 @@ use cssparser::{match_ignore_ascii_case, ParseError, Parser, Token};
 
 use crate::style::values::{
     Color, EmphasisPosition, EmphasisShape, EmphasisStyle, FontStyle, FontWeight, Hyphens,
-    OverflowWrap, SpecifiedLength, SpecifiedLineHeight, SpecifiedSpacing, SpecifiedTextShadow,
-    SpecifiedVerticalAlign, TextAlign, TextDecorationLine, TextOverflow, TextTransform, WhiteSpace,
-    WordBreak,
+    OverflowWrap, SpecifiedLength, SpecifiedLengthPercentage, SpecifiedLineHeight,
+    SpecifiedSpacing, SpecifiedTextShadow, SpecifiedVerticalAlign, TextAlign, TextDecorationLine,
+    TextOverflow, TextTransform, WhiteSpace, WordBreak,
 };
 
 use super::color::parse_color;
-use super::length::{parse_length, parse_length_percentage, parse_length_unit};
+use super::length::{
+    parse_length, parse_length_percentage, parse_length_unit, parse_non_negative_length_percentage,
+};
 use super::PropertyDeclaration;
 
 pub(super) fn parse_text_align<'i>(
@@ -110,6 +112,39 @@ pub(super) fn parse_vertical_align<'i>(
     Ok(SpecifiedVerticalAlign::LengthPercentage(
         parse_length_percentage(input)?,
     ))
+}
+
+/// The px of the keywords `xx-small` to `xxx-large` for a `medium` of 16px, as in browsers.
+const FONT_SIZE_KEYWORDS: [(&str, f32); 8] = [
+    ("xx-small", 9.0),
+    ("x-small", 10.0),
+    ("small", 13.0),
+    ("medium", 16.0),
+    ("large", 18.0),
+    ("x-large", 24.0),
+    ("xx-large", 32.0),
+    ("xxx-large", 48.0),
+];
+
+/// `font-size`. `smaller` and `larger` are a step of 1.2 from the parent's font size.
+pub(super) fn parse_font_size<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<SpecifiedLengthPercentage, ParseError<'i, ()>> {
+    let Ok(ident) = input.try_parse(|input| input.expect_ident_cloned()) else {
+        return parse_non_negative_length_percentage(input);
+    };
+    let length = if ident.eq_ignore_ascii_case("smaller") {
+        SpecifiedLength::Em(1.0 / 1.2)
+    } else if ident.eq_ignore_ascii_case("larger") {
+        SpecifiedLength::Em(1.2)
+    } else {
+        FONT_SIZE_KEYWORDS
+            .iter()
+            .find(|(keyword, _)| ident.eq_ignore_ascii_case(keyword))
+            .map(|(_, px)| SpecifiedLength::Px(*px))
+            .ok_or_else(|| input.new_custom_error(()))?
+    };
+    Ok(SpecifiedLengthPercentage::Length(length))
 }
 
 /// Accepts both keywords (`normal`/`bold`) and numbers from 1 to 1000 (CSS Fonts 4), which

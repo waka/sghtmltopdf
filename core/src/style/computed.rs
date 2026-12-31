@@ -1267,7 +1267,7 @@ fn compute_first_letter_style(
     for decl in declarations {
         match decl {
             PropertyDeclaration::FontSize(v) => {
-                style.font_size = Some(v.resolve(own_font_size, root_font_size));
+                style.font_size = Some(v.resolve_font_size(own_font_size, root_font_size));
                 any = true;
             }
             PropertyDeclaration::FontFamily(v) => {
@@ -2410,6 +2410,68 @@ mod tests {
         let styles = compute_styles(&dom, &ua, &author);
         assert_eq!(styles[&div].font_size.0, 20.0);
         assert_eq!(styles[&p].font_size.0, 30.0);
+    }
+
+    #[test]
+    fn font_size_accepts_percentages_keywords_and_calc() {
+        let dom = html::parse(br#"<div><p>a</p></div>"#);
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        for (value, expected) in [
+            // Of the font size of the parent, 20px.
+            ("85%", 17.0),
+            ("0%", 0.0),
+            ("smaller", 20.0 / 1.2),
+            ("larger", 24.0),
+            ("calc(50% + 1px)", 11.0),
+            ("calc(1em + 0.5rem)", 28.0),
+            ("calc(10px - 100%)", 0.0),
+            // Of `medium`, which is 16px.
+            ("xx-small", 9.0),
+            ("x-small", 10.0),
+            ("small", 13.0),
+            ("medium", 16.0),
+            ("large", 18.0),
+            ("X-Large", 24.0),
+            ("xx-large", 32.0),
+            ("xxx-large", 48.0),
+            // Invalid, so the paragraph inherits 20px.
+            ("-1px", 20.0),
+            ("-10%", 20.0),
+            ("huge", 20.0),
+            ("small large", 20.0),
+        ] {
+            let css = format!("div {{ font-size: 20px; }} p {{ font-size: {value}; }}");
+            let styles = compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(&css));
+            let font_size = styles[&p].font_size.0;
+            assert!(
+                (font_size - expected).abs() < 0.001,
+                "font-size: {value} gave {font_size}px"
+            );
+        }
+    }
+
+    #[test]
+    fn a_percentage_font_size_of_the_root_sets_the_rem() {
+        // `html { font-size: 62.5% }` makes 1rem 10px.
+        let dom = html::parse(br#"<div>a</div>"#);
+        let div = find(&dom, dom.document(), "div").expect("div not found");
+        let css = "html { font-size: 62.5%; } div { font-size: 1.4rem; margin-left: 2rem; }";
+        let styles = compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(css));
+        assert_eq!(styles[&div].font_size, Length(14.0));
+        assert_eq!(
+            styles[&div].margin_left,
+            LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Length(20.0))
+        );
+    }
+
+    #[test]
+    fn a_percentage_font_size_of_the_first_letter_is_of_its_element() {
+        let dom = html::parse(br#"<p>a</p>"#);
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        let css = "p { font-size: 20px; } p::first-letter { font-size: 200%; }";
+        let styles = compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(css));
+        let first_letter = styles[&p].first_letter_style.as_ref().unwrap();
+        assert_eq!(first_letter.font_size, Some(Length(40.0)));
     }
 
     #[test]

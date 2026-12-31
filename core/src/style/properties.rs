@@ -65,8 +65,8 @@ use tables::{
 };
 pub(crate) use text::{parse_family_name, parse_font_style, parse_font_weight};
 use text::{
-    parse_font_family, parse_hyphens, parse_line_height, parse_overflow_wrap, parse_spacing,
-    parse_text_align, parse_text_decoration_line, parse_text_emphasis_position,
+    parse_font_family, parse_font_size, parse_hyphens, parse_line_height, parse_overflow_wrap,
+    parse_spacing, parse_text_align, parse_text_decoration_line, parse_text_emphasis_position,
     parse_text_emphasis_shorthand, parse_text_emphasis_style, parse_text_overflow,
     parse_text_shadow, parse_text_transform, parse_vertical_align, parse_white_space,
     parse_word_break,
@@ -111,7 +111,7 @@ pub enum PropertyDeclaration {
     BorderTopRightRadius(SpecifiedCornerRadius),
     BorderBottomRightRadius(SpecifiedCornerRadius),
     BorderBottomLeftRadius(SpecifiedCornerRadius),
-    FontSize(SpecifiedLength),
+    FontSize(SpecifiedLengthPercentage),
     FontFamily(Vec<String>),
     FontWeight(FontWeight),
     FontStyle(FontStyle),
@@ -318,7 +318,7 @@ pub fn parse_declaration<'i>(
         "border-bottom-left-radius" => {
             Ok(vec![D::BorderBottomLeftRadius(parse_corner_radius(input)?)])
         },
-        "font-size" => Ok(vec![D::FontSize(parse_length(input)?)]),
+        "font-size" => Ok(vec![D::FontSize(parse_font_size(input)?)]),
         "font-family" => Ok(vec![D::FontFamily(parse_font_family(input)?)]),
         "font-weight" => Ok(vec![D::FontWeight(parse_font_weight(input)?)]),
         "font-style" => Ok(vec![D::FontStyle(parse_font_style(input)?)]),

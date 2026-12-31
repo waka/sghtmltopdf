@@ -773,6 +773,15 @@ impl SpecifiedLengthPercentage {
             Self::Calc(calc) => calc.resolve(font_size, root_font_size),
         }
     }
+
+    /// Resolve a `font-size`: a percentage is one of the parent's font size, as `em` is.
+    pub fn resolve_font_size(self, parent_font_size: f32, root_font_size: f32) -> Length {
+        Length(match self.resolve(parent_font_size, root_font_size) {
+            LengthPercentage::Length(px) => px,
+            LengthPercentage::Percentage(fraction) => fraction * parent_font_size,
+            LengthPercentage::Calc { px, percent } => (px + percent * parent_font_size).max(0.0),
+        })
+    }
 }
 
 /// The specified value of "a length, a percentage, or auto" straight from the parser.
