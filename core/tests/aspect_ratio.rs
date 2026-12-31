@@ -386,6 +386,58 @@ fn padding_does_not_eat_into_an_image_under_border_box_sizing() {
 }
 
 #[test]
+fn the_intrinsic_ratio_of_an_image_is_that_of_its_content_box() {
+    // CSS Sizing 4 section 4: "Size calculations involving the aspect ratio work with the
+    // content box dimensions always." The image is 4:3.
+    let box_css = "img { box-sizing: border-box; padding: 5px 0 7px; border: 2px solid; }";
+    for (size, expected) in [
+        // A width of 124px leaves 120px for the image.
+        ("width: 124px", (120.0, 90.0)),
+        ("width: 124px; aspect-ratio: auto 1 / 1", (120.0, 90.0)),
+        ("width: 124px; max-height: 76px", (120.0, 60.0)),
+        // A height of 106px leaves 90px for the image.
+        ("height: 106px", (120.0, 90.0)),
+        ("height: 106px; aspect-ratio: auto 1 / 1", (120.0, 90.0)),
+    ] {
+        for display in ["block", "inline", "inline-block"] {
+            let css = format!("{box_css} img {{ display: {display}; {size}; }}");
+            assert_eq!(image_size(&css), expected, "display: {display}; {size}");
+        }
+        // taffy uses a ratio from `aspect-ratio`, even with `auto`, for a flex item.
+        if !size.contains("auto") {
+            let css = format!("{box_css} body {{ display: flex; }} img {{ {size}; }}");
+            assert_eq!(image_size(&css), expected, "flex item, {size}");
+        }
+    }
+}
+
+#[test]
+fn a_ratio_without_auto_is_that_of_the_border_box_of_an_image() {
+    let box_css = "img { box-sizing: border-box; padding: 10px 0; aspect-ratio: 2 / 1; }";
+    for (size, expected) in [
+        ("width: 100px", (100.0, 30.0)),
+        ("height: 50px", (100.0, 30.0)),
+    ] {
+        assert_eq!(
+            image_size(&format!("{box_css} img {{ {size}; }}")),
+            expected,
+            "{size}"
+        );
+    }
+}
+
+#[test]
+fn a_ratio_with_auto_is_that_of_the_content_box() {
+    let (dom, laid) = layout(
+        "<div>x</div>",
+        "body { margin: 0; } div { box-sizing: border-box; width: 200px; \
+         aspect-ratio: auto 2 / 1; padding: 10px; }",
+    );
+    let content = content_box(&dom, &laid, "div", 0);
+    assert_eq!((content.width, content.height), (180.0, 90.0));
+}
+
+#[test]
 fn max_limits_on_an_image_are_border_box_relative_under_border_box_sizing() {
     // max-width: 20px includes padding 2px on each side, so the content box is 16px wide.
     assert_eq!(
