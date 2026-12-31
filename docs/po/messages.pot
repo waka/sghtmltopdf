@@ -4724,7 +4724,7 @@ msgstr ""
 
 #: src/supports/properties.md:98
 msgid ""
-"`none`/`underline`/`line-through`(併記可)。`overline`/`blink`は非対応。ショートハンドの`text-decoration-color`/`-style`/`-thickness`部分も非対応。祖先から子孫への伝播は「継承プロパティとして扱う」簡略実装"
+"`none`/`underline`/`line-through`(併記可)。`overline`/`blink`は非対応。ショートハンドの色・線種・太さの部分は読み飛ばし、線は文字色の実線で描く。祖先から子孫への伝播は「継承プロパティとして扱う」簡略実装"
 msgstr ""
 
 #: src/supports/properties.md:99
@@ -5456,8 +5456,7 @@ msgstr ""
 
 #: src/supports/properties.md:275
 msgid ""
-"ショートハンド: "
-"`font`/`place-content`/`place-items`/`place-self`/`text-decoration`の色・線種部分"
+"ショートハンド: `font`/`place-content`/`place-items`/`place-self`"
 msgstr ""
 
 #: src/supports/properties.md:276
