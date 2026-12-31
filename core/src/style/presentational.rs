@@ -176,8 +176,23 @@ fn push_align(tag: &str, value: &str, css: &mut String) {
         }
         return;
     }
-    if matches!(value.as_str(), "left" | "right" | "center" | "justify") {
-        css.push_str(&format!("text-align: {value};"));
+    let value = match value.as_str() {
+        "middle" => "center",
+        value => value,
+    };
+    // These elements also align the blocks in them, unlike the headings.
+    let aligns_blocks = matches!(
+        tag,
+        "div" | "p" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th"
+    );
+    match value {
+        "left" | "right" | "center" if aligns_blocks => {
+            css.push_str(&format!("text-align: -webkit-{value};"));
+        }
+        "left" | "right" | "center" | "justify" => {
+            css.push_str(&format!("text-align: {value};"));
+        }
+        _ => {}
     }
 }
 
@@ -379,8 +394,23 @@ mod tests {
 
     #[test]
     fn align_maps_to_text_align_on_ordinary_elements() {
-        let hints = hints_for(r#"<p align="center">x</p>"#, "p");
-        assert!(hints.contains(&PropertyDeclaration::TextAlign(TextAlign::Center)));
+        for (html_src, tag, expected) in [
+            ("<h1 align=center>x</h1>", "h1", TextAlign::Center),
+            ("<h1 align=justify>x</h1>", "h1", TextAlign::Justify),
+            ("<div align=justify>x</div>", "div", TextAlign::Justify),
+            // These also align the blocks in the element.
+            ("<div align=left>x</div>", "div", TextAlign::WebkitLeft),
+            ("<div align=RIGHT>x</div>", "div", TextAlign::WebkitRight),
+            ("<div align=middle>x</div>", "div", TextAlign::WebkitCenter),
+            ("<p align=center>x</p>", "p", TextAlign::WebkitCenter),
+        ] {
+            let hints = hints_for(html_src, tag);
+            assert_eq!(
+                hints,
+                [PropertyDeclaration::TextAlign(expected)],
+                "{html_src}"
+            );
+        }
     }
 
     #[test]
@@ -512,7 +542,7 @@ mod tests {
     fn cell_attributes_map_to_alignment_and_wrapping() {
         let source = r#"<table><tr><td align="right" valign="top" nowrap>x</td></tr></table>"#;
         let hints = hints_for(source, "td");
-        assert!(hints.contains(&PropertyDeclaration::TextAlign(TextAlign::Right)));
+        assert!(hints.contains(&PropertyDeclaration::TextAlign(TextAlign::WebkitRight)));
         assert!(hints.contains(&PropertyDeclaration::VerticalAlign(
             SpecifiedVerticalAlign::Top
         )));
@@ -746,7 +776,7 @@ mod tests {
         let dom = html::parse(br#"<table><tr><th align="left">x</th></tr></table>"#);
         let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(""));
         let th = find(&dom, dom.document(), "th").expect("th not found");
-        assert_eq!(styles[&th].text_align, TextAlign::Left);
+        assert_eq!(styles[&th].text_align, TextAlign::WebkitLeft);
     }
 
     #[test]
