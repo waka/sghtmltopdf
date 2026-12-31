@@ -10,7 +10,7 @@ use crate::fonts::FontCollection;
 use crate::html::NodeId;
 use crate::layout::{shape_standalone_line, LaidOutBox, LineBox, PageSettings, Rect};
 use crate::style::{
-    resolve_margin_box_content, resolve_page_rules, Color, ComputedStyle, DocumentPage,
+    resolve_margin_box_content, resolve_page_rules, Color, ComputedStyle, DocumentPage, FontWeight,
     MarginBoxArea, PageRule, PropertyDeclaration, RgbaColor,
 };
 
@@ -161,7 +161,7 @@ fn margin_box_style(decls: &[PropertyDeclaration]) -> ComputedStyle {
                 style.font_size = v.resolve(style.font_size.0, style.font_size.0)
             }
             PropertyDeclaration::FontFamily(v) => style.font_family = v.clone(),
-            PropertyDeclaration::FontWeight(v) => style.font_weight = *v,
+            PropertyDeclaration::FontWeight(v) => style.font_weight = v.resolve(FontWeight::NORMAL),
             PropertyDeclaration::FontStyle(v) => style.font_style = *v,
             PropertyDeclaration::Color(Color::Rgba {
                 red,

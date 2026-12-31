@@ -115,7 +115,11 @@ details:not([open]) > *:not(summary) {
 
 /* ===== Text decoration ===== */
 
-b, strong, th,
+b, strong {
+  font-weight: bolder;
+}
+
+th,
 h1, h2, h3, h4, h5, h6 {
   font-weight: bold;
 }
@@ -464,6 +468,17 @@ mod tests {
         let disabled = style_of("<input disabled>", "input");
         assert_ne!(disabled.background_color, normal.background_color);
         assert_ne!(disabled.color, normal.color);
+    }
+
+    #[test]
+    fn b_and_strong_are_bolder_than_the_text_around_them() {
+        for tag in ["b", "strong"] {
+            let weight_in = |outer: &str| {
+                style_of(&format!("<{outer}><{tag}>x</{tag}></{outer}>"), tag).font_weight
+            };
+            assert_eq!(weight_in("p"), FontWeight::BOLD, "<{tag}> in <p>");
+            assert_eq!(weight_in("h1"), FontWeight(900), "<{tag}> in <h1>");
+        }
     }
 
     #[test]

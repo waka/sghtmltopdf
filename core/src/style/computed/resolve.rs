@@ -135,7 +135,10 @@ pub(super) fn resolve(
         font_family: values
             .font_family
             .unwrap_or_else(|| base.font_family.clone()),
-        font_weight: values.font_weight.unwrap_or(base.font_weight),
+        font_weight: values
+            .font_weight
+            .map(|specified| specified.resolve(base.font_weight))
+            .unwrap_or(base.font_weight),
         font_style: values.font_style.unwrap_or(base.font_style),
         color: resolved_color,
         // `background-color: currentcolor` uses this element's own computed color.

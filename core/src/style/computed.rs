@@ -1077,7 +1077,7 @@ fn first_letter_style(
         resolved = resolve_declarations(declarations.iter().copied(), &properties);
         declarations = resolved.iter().collect();
     }
-    compute_first_letter_style(&declarations, style.font_size.0, root_font_size)
+    compute_first_letter_style(&declarations, style, root_font_size)
 }
 
 /// The computed `display` of an element with the given `float` and `position`.
@@ -1252,11 +1252,11 @@ fn read_element_attr(dom: &Dom, element: NodeId, name: &str) -> Option<String> {
 
 /// Build a [`FirstLetterStyle`] by picking out only the supported properties from the
 /// declarations that matched `::first-letter` (a lightweight implementation that does no
-/// full `ComputedStyle` resolution). `own_font_size` is the basis for resolving `em`
-/// (the host element's own computed font-size).
+/// full `ComputedStyle` resolution). `host` is the style of the element that has the first
+/// letter: its font size is the basis for `em`, and its weight for `bolder` and `lighter`.
 fn compute_first_letter_style(
     declarations: &[&PropertyDeclaration],
-    own_font_size: f32,
+    host: &ComputedStyle,
     root_font_size: f32,
 ) -> Option<FirstLetterStyle> {
     if declarations.is_empty() {
@@ -1267,7 +1267,7 @@ fn compute_first_letter_style(
     for decl in declarations {
         match decl {
             PropertyDeclaration::FontSize(v) => {
-                style.font_size = Some(v.resolve(own_font_size, root_font_size));
+                style.font_size = Some(v.resolve(host.font_size.0, root_font_size));
                 any = true;
             }
             PropertyDeclaration::FontFamily(v) => {
@@ -1275,7 +1275,7 @@ fn compute_first_letter_style(
                 any = true;
             }
             PropertyDeclaration::FontWeight(v) => {
-                style.font_weight = Some(*v);
+                style.font_weight = Some(v.resolve(host.font_weight));
                 any = true;
             }
             PropertyDeclaration::FontStyle(v) => {
@@ -2154,6 +2154,46 @@ mod tests {
             weight_of("p { font-weight: 1200; }"),
             super::FontWeight::NORMAL
         );
+    }
+
+    #[test]
+    fn bolder_and_lighter_follow_the_inherited_weight() {
+        let dom = html::parse(b"<div><p>a</p></div>");
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        let weights = |inherited: u16| {
+            ["bolder", "lighter"].map(|keyword| {
+                let css =
+                    format!("div {{ font-weight: {inherited}; }} p {{ font-weight: {keyword}; }}");
+                compute_styles(&dom, &Stylesheet::default(), &parse_stylesheet(&css))[&p]
+                    .font_weight
+                    .0
+            })
+        };
+
+        // Both sides of each step in the table of CSS Fonts 4, section 2.2.1.
+        assert_eq!(weights(99), [400, 99]);
+        assert_eq!(weights(100), [400, 100]);
+        assert_eq!(weights(349), [400, 100]);
+        assert_eq!(weights(350), [700, 100]);
+        assert_eq!(weights(549), [700, 100]);
+        assert_eq!(weights(550), [900, 400]);
+        assert_eq!(weights(749), [900, 400]);
+        assert_eq!(weights(750), [900, 700]);
+        assert_eq!(weights(899), [900, 700]);
+        assert_eq!(weights(900), [900, 700]);
+        assert_eq!(weights(1000), [1000, 700]);
+    }
+
+    #[test]
+    fn bolder_in_first_letter_follows_the_weight_of_its_element() {
+        let dom = html::parse(b"<p>a</p>");
+        let p = find(&dom, dom.document(), "p").expect("p not found");
+        let author =
+            parse_stylesheet("p { font-weight: 600; } p::first-letter { font-weight: bolder; }");
+
+        let styles = compute_styles(&dom, &Stylesheet::default(), &author);
+        let first_letter = styles[&p].first_letter_style.as_ref().expect("no style");
+        assert_eq!(first_letter.font_weight, Some(super::FontWeight(900)));
     }
 
     #[test]

@@ -61,6 +61,31 @@ impl Default for FontWeight {
     }
 }
 
+/// `font-weight` as written. `bolder` and `lighter` depend on the inherited weight, so they
+/// stay as keywords until the computed value is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpecifiedFontWeight {
+    Absolute(FontWeight),
+    Bolder,
+    Lighter,
+}
+
+impl SpecifiedFontWeight {
+    /// The computed weight, by the table for relative weights in CSS Fonts 4, section 2.2.1.
+    pub fn resolve(self, inherited: FontWeight) -> FontWeight {
+        match (self, inherited.0) {
+            (Self::Absolute(weight), _) => weight,
+            (Self::Bolder, ..350) => FontWeight(400),
+            (Self::Bolder, 350..550) => FontWeight(700),
+            (Self::Bolder, 550..900) => FontWeight(900),
+            (Self::Lighter, 100..550) => FontWeight(100),
+            (Self::Lighter, 550..750) => FontWeight(400),
+            (Self::Lighter, 750..) => FontWeight(700),
+            (Self::Bolder | Self::Lighter, _) => inherited,
+        }
+    }
+}
+
 /// `font-style`. `oblique` has no slant of its own, so it is treated as `Italic`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FontStyle {
