@@ -565,7 +565,7 @@ mod tests {
         )));
         assert!(hints.iter().any(|d| matches!(
             d,
-            PropertyDeclaration::FontSize(SpecifiedLength::Px(v)) if *v == 24.0
+            PropertyDeclaration::FontSize(SpecifiedLengthPercentage::Length(SpecifiedLength::Px(v))) if *v == 24.0
         )));
     }
 

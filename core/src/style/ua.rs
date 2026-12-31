@@ -146,7 +146,7 @@ mark {
 /* ===== Font sizes ===== */
 
 /* `em` in `font-size` resolves against the parent's font size, so the UA rules can be
-   written relatively (keyword values such as `smaller`/`larger` are not supported). */
+   written relatively. */
 
 h1 { font-size: 2em; }
 h2 { font-size: 1.5em; }
@@ -155,8 +155,8 @@ h4 { font-size: 1em; }
 h5 { font-size: 0.83em; }
 h6 { font-size: 0.67em; }
 
-small, sub, sup { font-size: 0.83em; }
-big { font-size: 1.17em; }
+small, sub, sup { font-size: smaller; }
+big { font-size: larger; }
 
 /* The vertical shift is done with `vertical-align`.
    That it is independent of the shrinking (the `font-size` above) follows the CSS spec. */
@@ -491,7 +491,7 @@ mod tests {
 
     #[test]
     fn relative_font_sizes_resolve_against_the_parent() {
-        // `<small>` is 0.83em. With a 20px parent (p) that is 16.6px (not relative to the root).
+        // `<small>` is `smaller`, so 1/1.2 of its 20px parent (not relative to the root).
         let dom = html::parse(b"<p><small>x</small></p>");
         let styles = compute_styles(
             &dom,
@@ -499,7 +499,7 @@ mod tests {
             &parse_stylesheet("p { font-size: 20px; }"),
         );
         let small = find(&dom, dom.document(), "small").expect("small not found");
-        assert!((styles[&small].font_size.0 - 16.6).abs() < 0.01);
+        assert!((styles[&small].font_size.0 - 20.0 / 1.2).abs() < 0.01);
     }
 
     #[test]

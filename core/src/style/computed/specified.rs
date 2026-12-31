@@ -51,7 +51,7 @@ pub(super) struct SpecifiedValues {
     pub(super) border_top_right_radius: Option<SpecifiedCornerRadius>,
     pub(super) border_bottom_right_radius: Option<SpecifiedCornerRadius>,
     pub(super) border_bottom_left_radius: Option<SpecifiedCornerRadius>,
-    pub(super) font_size: Option<SpecifiedLength>,
+    pub(super) font_size: Option<SpecifiedLengthPercentage>,
     pub(super) font_family: Option<Vec<String>>,
     pub(super) font_weight: Option<FontWeight>,
     pub(super) font_style: Option<FontStyle>,

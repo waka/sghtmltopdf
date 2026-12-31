@@ -158,7 +158,7 @@ fn margin_box_style(decls: &[PropertyDeclaration]) -> ComputedStyle {
     for decl in decls {
         match decl {
             PropertyDeclaration::FontSize(v) => {
-                style.font_size = v.resolve(style.font_size.0, style.font_size.0)
+                style.font_size = v.resolve_font_size(style.font_size.0, style.font_size.0)
             }
             PropertyDeclaration::FontFamily(v) => style.font_family = v.clone(),
             PropertyDeclaration::FontWeight(v) => style.font_weight = *v,

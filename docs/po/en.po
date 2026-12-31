@@ -6022,11 +6022,13 @@ msgstr "`font-size`"
 
 #: src/supports/properties.md:89
 msgid ""
-"`<length>`(`px`/`em`/`rem`)のみ。`smaller`/`larger`/`medium`等のキーワード、"
-"パーセンテージ指定は非対応"
+"`<length>`(`px`/`em`/`rem`と絶対単位)/`<percentage>`/`xx-small`〜`xxx-large`/"
+"`smaller`/`larger`/`calc()`。`medium`は16pxで、`smaller`/`larger`は親要素のサ"
+"イズの1.2分の1/1.2倍"
 msgstr ""
-"`<length>` only, in `px`, `em`, or `rem`. Keywords such as `smaller`, "
-"`larger`, and `medium`, and percentages, are not supported"
+"`<length>` (`px`, `em`, `rem`, and the absolute units), `<percentage>`, `xx-"
+"small` to `xxx-large`, `smaller`, `larger`, and `calc()`. `medium` is 16px, "
+"and `smaller` and `larger` are the parent size divided or multiplied by 1.2"
 
 #: src/supports/properties.md:90 src/supports/fonts.md:107
 msgid "`font-weight`"

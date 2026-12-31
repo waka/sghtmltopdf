@@ -4644,7 +4644,7 @@ msgstr ""
 
 #: src/supports/properties.md:89
 msgid ""
-"`<length>`(`px`/`em`/`rem`)のみ。`smaller`/`larger`/`medium`等のキーワード、パーセンテージ指定は非対応"
+"`<length>`(`px`/`em`/`rem`と絶対単位)/`<percentage>`/`xx-small`〜`xxx-large`/`smaller`/`larger`/`calc()`。`medium`は16pxで、`smaller`/`larger`は親要素のサイズの1.2分の1/1.2倍"
 msgstr ""
 
 #: src/supports/properties.md:90 src/supports/fonts.md:107
