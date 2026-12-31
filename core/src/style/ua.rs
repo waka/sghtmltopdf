@@ -224,7 +224,9 @@ pre {
 
 hr {
   margin: 8px auto;
-  border-top: 1px inset #808080;
+  border: 1px inset;
+  color: gray;
+  overflow: hidden;
 }
 
 center {
@@ -550,14 +552,22 @@ mod tests {
     }
 
     #[test]
-    fn hr_has_a_top_border_so_it_draws_a_line() {
+    fn hr_has_a_border_on_all_sides_so_it_draws_a_line() {
         let style = style_of("<hr>", "hr");
         assert_eq!(style.display, Display::Block);
-        assert_eq!(style.border_top_width.0, 1.0);
-        assert_ne!(
+        for width in [
+            style.border_top_width.0,
+            style.border_right_width.0,
+            style.border_bottom_width.0,
+            style.border_left_width.0,
+        ] {
+            assert_eq!(width, 1.0);
+        }
+        assert_eq!(
             style.border_top_style,
-            super::super::values::BorderStyle::None
+            super::super::values::BorderStyle::Inset
         );
+        assert_eq!((style.color.red, style.color.blue), (128, 128));
     }
 
     #[test]

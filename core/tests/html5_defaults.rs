@@ -289,7 +289,7 @@ fn ruby_annotation_stays_readable_as_parenthesised_fallback() {
 // ===== hr =====
 
 #[test]
-fn hr_lays_out_as_a_full_width_one_pixel_rule() {
+fn hr_lays_out_as_a_full_width_box_of_borders() {
     // A PDF's content stream is Flate compressed, so the drawing operators cannot be checked
     // directly in the bytes. The conditions under which the line is drawn (the border's
     // thickness and width, the top and bottom margins) are pinned down in the layout result.
@@ -298,7 +298,11 @@ fn hr_lays_out_as_a_full_width_one_pixel_rule() {
     find_all_tags(&dom, dom.document(), "hr", &mut hrs);
     let hr = find_laid_out(&laid, hrs[0]).expect("hr should produce a box");
 
-    assert_eq!(hr.layout.border.top, 1.0, "hr should have a 1px top border");
+    let border = &hr.layout.border;
+    for width in [border.top, border.right, border.bottom, border.left] {
+        assert_eq!(width, 1.0, "hr should have a 1px border on all sides");
+    }
+    assert_eq!(hr.layout.content.height, 0.0);
     assert_eq!(hr.layout.margin.top, 8.0);
     assert_eq!(hr.layout.margin.bottom, 8.0);
     assert!(
