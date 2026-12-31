@@ -4644,7 +4644,7 @@ msgstr ""
 
 #: src/supports/properties.md:89
 msgid ""
-"`<length>`(`px`/`em`/`rem`)のみ。`smaller`/`larger`/`medium`等のキーワード、パーセンテージ指定は非対応"
+"`<length>`(`px`/`em`/`rem`と絶対単位)/`<percentage>`/`xx-small`〜`xxx-large`/`smaller`/`larger`/`calc()`。`medium`は16pxで、`smaller`/`larger`は親要素のサイズの1.2分の1/1.2倍"
 msgstr ""
 
 #: src/supports/properties.md:90 src/supports/fonts.md:107
@@ -4672,7 +4672,9 @@ msgid "`font`(ショートハンド)"
 msgstr ""
 
 #: src/supports/properties.md:92
-msgid "個別のロングハンドを使う"
+msgid ""
+"`<font-style>`/`<font-weight>`(省略可)、`<font-size>[ / "
+"<line-height>]`、`<font-family>`の順で受け付ける。省略した部分は初期値へリセットされる。`small-caps`と`condensed`等の幅のキーワードは読み飛ばす。システムフォント(`caption`/`menu`等)は非対応"
 msgstr ""
 
 #: src/supports/properties.md:93
@@ -5456,8 +5458,7 @@ msgstr ""
 
 #: src/supports/properties.md:275
 msgid ""
-"ショートハンド: "
-"`font`/`place-content`/`place-items`/`place-self`/`text-decoration`の色・線種部分"
+"ショートハンド: `place-content`/`place-items`/`place-self`/`text-decoration`の色・線種部分"
 msgstr ""
 
 #: src/supports/properties.md:276
@@ -6320,7 +6321,9 @@ msgid ""
 msgstr ""
 
 #: src/supports/fonts.md:110
-msgid "`font`ショートハンドは非対応です。 `font-size`・`font-family`などのロングハンドを個別に書いてください。"
+msgid ""
+"`font`ショートハンドは、`font-style`・`font-weight`・`font-size`・`line-height`・`font-family`に展開し、省略した部分は初期値に戻します。 "
+"`small-caps`と`condensed`などの幅のキーワードは読み飛ばします。システムフォント(`caption`・`menu`など)は非対応です。"
 msgstr ""
 
 #: src/supports/fonts.md:113

@@ -37,7 +37,7 @@ pub(super) fn resolve(
     // relative to "the parent element's computed font-size" (not its own value, to avoid a cycle).
     let resolved_font_size = values
         .font_size
-        .map(|specified| specified.resolve(base.font_size.0, root_font_size))
+        .map(|specified| specified.resolve_font_size(base.font_size.0, root_font_size))
         .unwrap_or(base.font_size);
     // For length properties other than font-size, `em` is relative to this element's own (just-resolved) font-size.
     let own_font_size = resolved_font_size.0;

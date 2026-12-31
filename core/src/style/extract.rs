@@ -189,7 +189,7 @@ mod tests {
     fn preserves_document_order_between_link_and_style() {
         // So that later-wins cascade order is preserved, the order in which <link> and
         // <style> appear (here <link> first) should survive concatenation and parsing.
-        use super::super::values::SpecifiedLength;
+        use super::super::values::{SpecifiedLength, SpecifiedLengthPercentage};
         use crate::style::PropertyDeclaration;
 
         let dir = temp_dir("preserves_order");
@@ -207,7 +207,9 @@ mod tests {
         assert_eq!(sheet.rules.len(), 2);
 
         let font_size_px = |decls: &[PropertyDeclaration]| match decls.first() {
-            Some(PropertyDeclaration::FontSize(SpecifiedLength::Px(px))) => *px,
+            Some(PropertyDeclaration::FontSize(SpecifiedLengthPercentage::Length(
+                SpecifiedLength::Px(px),
+            ))) => *px,
             other => panic!("expected a single font-size: Px(_) declaration, got {other:?}"),
         };
         assert_eq!(
