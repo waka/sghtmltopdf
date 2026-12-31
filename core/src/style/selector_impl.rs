@@ -99,6 +99,9 @@ impl<'i> parser::Parser<'i> for SelectorParser {
             "enabled" => NonTSPseudoClass::Enabled,
             "disabled" => NonTSPseudoClass::Disabled,
             "checked" => NonTSPseudoClass::Checked,
+            "-sg-first-node" => NonTSPseudoClass::FirstNode,
+            "-sg-last-node" => NonTSPseudoClass::LastNode,
+            "-sg-blank" => NonTSPseudoClass::Blank,
             _ => {
                 return Err(location.new_custom_error(
                     SelectorParseErrorKind::UnsupportedPseudoClassOrElement(name),
@@ -179,9 +182,12 @@ impl ToCss for CssLocalName {
     }
 }
 
-/// Non-structural (state-dependent) pseudo-classes. A PDF is non-interactive output, so all
+/// Non-structural (state-dependent) pseudo-classes. A PDF is non-interactive output, so most
 /// of these are supported at parse time but treated as never matching during actual matching
 /// (see [`super::element_ref::ElementRef::match_non_ts_pseudo_class`]).
+///
+/// The last three are for the quirks mode rules in [`super::ua`]. Text that is not white
+/// space counts as a node there, which `:first-child`, `:last-child` and `:empty` cannot say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NonTSPseudoClass {
     Hover,
@@ -196,6 +202,12 @@ pub enum NonTSPseudoClass {
     Enabled,
     Disabled,
     Checked,
+    /// No element or text before it in its parent.
+    FirstNode,
+    /// No element or text after it in its parent.
+    LastNode,
+    /// No element or text in it.
+    Blank,
 }
 
 impl parser::NonTSPseudoClass for NonTSPseudoClass {
@@ -228,6 +240,9 @@ impl ToCss for NonTSPseudoClass {
             Self::Enabled => ":enabled",
             Self::Disabled => ":disabled",
             Self::Checked => ":checked",
+            Self::FirstNode => ":-sg-first-node",
+            Self::LastNode => ":-sg-last-node",
+            Self::Blank => ":-sg-blank",
         })
     }
 }

@@ -17,6 +17,10 @@
 //! alternative content and option text do not leak into the body. Form controls are instead
 //! given a static `display: inline-block` appearance.
 
+use html5ever::tree_builder::QuirksMode;
+
+use crate::html::Dom;
+
 use super::stylesheet::{parse_stylesheet, Stylesheet};
 
 const UA_CSS: &str = r#"
@@ -323,8 +327,76 @@ q::after {
 }
 "#;
 
+/// The rules that the "Rendering" section adds "in quirks mode". They come after [`UA_CSS`],
+/// and `:where()` keeps the specificity of its rules, so that `--user-style-sheet` wins.
+///
+/// Not ported: the `box-sizing` of form controls (their size is decided above). The margin
+/// collapsing quirks are in [`margin_quirks`].
+const QUIRKS_CSS: &str = r#"
+form {
+  margin-bottom: 1em;
+}
+
+li {
+  list-style-position: inside;
+}
+
+:where(li) ul, :where(li) ol, :where(li) menu {
+  list-style-position: outside;
+}
+
+:where(ul, ol, menu) ul, :where(ul, ol, menu) ol,
+:where(ul, ol, menu) menu, :where(ul, ol, menu) li {
+  list-style-position: unset;
+}
+
+table {
+  font-weight: initial;
+  font-style: initial;
+  font-size: initial;
+  line-height: initial;
+  white-space: initial;
+  text-align: initial;
+}
+
+img:where([align="left" i]) {
+  margin-right: 3px;
+}
+
+img:where([align="right" i]) {
+  margin-left: 3px;
+}
+"#;
+
+/// The margin collapsing quirks (15.3.9) of the elements that have default margins.
+///
+/// Each element has rules of its own, because a rule for `:is(p, h1, ...)` would be tried on
+/// every element of the document.
+fn margin_quirks() -> String {
+    "p h1 h2 h3 h4 h5 h6 ul ol menu dl pre blockquote"
+        .split(' ')
+        .map(|tag| {
+            format!(
+                ":where(body, td, th) > {tag}:where(:-sg-first-node) {{ margin-top: 0; }}
+             :where(body, td, th) > {tag}:where(:-sg-first-node:-sg-blank) {{ margin-bottom: 0; }}
+             :where(td, th) > {tag}:where(:-sg-last-node:-sg-blank) {{ margin-top: 0; }}"
+            )
+        })
+        .chain([":where(td, th) > p:where(:-sg-last-node) { margin-bottom: 0; }".to_owned()])
+        .collect()
+}
+
 pub fn user_agent_stylesheet() -> Stylesheet {
     parse_stylesheet(UA_CSS)
+}
+
+/// The UA stylesheet for `dom`, which depends on its DOCTYPE.
+pub(crate) fn user_agent_stylesheet_for(dom: &Dom) -> Stylesheet {
+    if dom.quirks_mode == QuirksMode::Quirks {
+        parse_stylesheet(&format!("{UA_CSS}{QUIRKS_CSS}{}", margin_quirks()))
+    } else {
+        user_agent_stylesheet()
+    }
 }
 
 #[cfg(test)]

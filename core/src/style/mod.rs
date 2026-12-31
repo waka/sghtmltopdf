@@ -39,6 +39,7 @@ pub use stylesheet::{
     needs_preceding_siblings, parse_stylesheet, streaming_unsafe_selectors, StyleRule, Stylesheet,
 };
 pub use ua::user_agent_stylesheet;
+pub(crate) use ua::user_agent_stylesheet_for;
 pub use values::{
     compose_transform, AlignContent, AlignItems, AlignSelf, AspectRatio, BackgroundAttachment,
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BookmarkLabelPart, BookmarkState,

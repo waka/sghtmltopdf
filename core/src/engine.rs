@@ -28,7 +28,7 @@ use crate::layout::{paginate_document, PageSettings};
 use crate::pdf::{DestinationScope, DocumentSetup, PdfOutputOptions, StreamingPdfWriter};
 use crate::sink::Sink;
 use crate::style::{
-    compute_styles, extract_author_stylesheet, user_agent_stylesheet, ComputedStyle, RgbaColor,
+    compute_styles, extract_author_stylesheet, user_agent_stylesheet_for, ComputedStyle, RgbaColor,
     Stylesheet,
 };
 
@@ -120,7 +120,7 @@ fn render_standalone_document<E>(
     deadline: Option<std::time::Instant>,
 ) -> Result<StandalonePages, EngineError<E>> {
     let mut dom = crate::html::parse(html.as_bytes());
-    let ua = user_agent_stylesheet();
+    let ua = user_agent_stylesheet_for(&dom);
     let author =
         extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
     let styles = compute_styles(&dom, &ua, &author);
@@ -486,7 +486,7 @@ mod tests {
     use crate::layout::paginate_document;
     use crate::pdf::{anchor_destination_name, write_document, DocumentValues};
     use crate::sink::MemorySink;
-    use crate::style::{DocumentPage, FontStyle, FontWeight};
+    use crate::style::{user_agent_stylesheet, DocumentPage, FontStyle, FontWeight};
 
     const DEJAVU_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fonts/DejaVuSans.ttf");
 

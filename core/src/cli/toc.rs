@@ -58,7 +58,7 @@ pub(crate) fn build_toc_html_of_documents(
     documents: &[&[TocEntry]],
     options: &TocOptions,
 ) -> String {
-    let mut html = String::from("<html><head><style>\n");
+    let mut html = String::from("<!DOCTYPE html>\n<html><head><style>\n");
     let _ = write!(
         html,
         "h1 {{ text-align: center; font-size: 20px; }}\n\

@@ -23,7 +23,7 @@ use crate::pdf::{
 use crate::sink::Sink;
 use crate::style::{
     compute_styles, extract_author_stylesheet, root_custom_properties, rules_use_page_count,
-    user_agent_stylesheet, ComputedStyle, CustomProperties, DocumentPage, PageRule, Stylesheet,
+    user_agent_stylesheet_for, ComputedStyle, CustomProperties, DocumentPage, PageRule, Stylesheet,
 };
 
 use super::{
@@ -266,7 +266,7 @@ impl BatchSource {
         webpage: String,
         doctitle: Option<String>,
     ) -> Self {
-        let mut ua = user_agent_stylesheet();
+        let mut ua = user_agent_stylesheet_for(&dom);
         append_user_stylesheets(&mut ua, &options.content.user_stylesheets);
         let base_href = find_base_href(&dom).or_else(|| options.base_href.clone());
         let css_cache = DocumentImageCache::new();
