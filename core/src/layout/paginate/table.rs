@@ -42,6 +42,21 @@ pub(super) fn place_table(
     let mut fragment_top = 0.0f32;
     let mut is_first_fragment = true;
 
+    // A `caption-side: top` caption goes on the first fragment.
+    let caption_is_top = table.caption_side == CaptionSide::Top;
+    let mut pending_caption = table.caption.as_deref().filter(|_| caption_is_top).cloned();
+    // The caption's height counts towards the first fragment too.
+    let caption_height = pending_caption
+        .as_ref()
+        .map(|c| c.layout.margin_box_height())
+        .unwrap_or(0.0);
+    // The `border-spacing` above the first row, which is also below the last one and between
+    // the rows. A page break takes the place of the one it falls in.
+    let above_rows = table.rows.first().map_or(0.0, |row| {
+        table_row_top(row) - row.boundary_above.gap() - container.layout.content.y
+    });
+    let spacing = (above_rows - caption_height).max(0.0);
+
     // The `<thead>` rows to repeat at the top of the second page onwards. They are not
     // repeated when the headings alone fill the page (that is, when not a single row advances).
     // A heading row is copied and placed on the second page onwards, so this is the one place
@@ -63,7 +78,7 @@ pub(super) fn place_table(
     let head_height = if head_rows.is_empty() {
         0.0
     } else {
-        head_bottom - head_top
+        head_bottom - head_top + spacing
     };
     // The boundary below the head's last row, whose upper side a repeated head brings along.
     let head_boundary_below = table
@@ -90,19 +105,10 @@ pub(super) fn place_table(
     // bottom of those rows: a row above it is beside one of their `rowspan` cells.
     let mut overflow = Overflow::default();
     let mut overflow_row_bottom = f32::MIN;
-    // A `caption-side: top` caption goes on the first fragment.
-    let caption_is_top = table.caption_side == CaptionSide::Top;
-    let mut pending_caption = table.caption.as_deref().filter(|_| caption_is_top).cloned();
 
     // Before the first fragment, reserve the container's own top margin, border and padding
     // (handled the same way as in `place_split`).
     *cursor += top_extra;
-
-    // The caption's height counts towards the first fragment too.
-    let caption_height = pending_caption
-        .as_ref()
-        .map(|c| c.layout.margin_box_height())
-        .unwrap_or(0.0);
 
     let start_new_fragment = |cursor: &f32, first_row_top: f32, extra_above: f32| {
         // The top of the fragment (in within-page coordinates), and the translation to get it there.
@@ -146,7 +152,7 @@ pub(super) fn place_table(
             row_bottom
         };
         let extra_above = if index == 0 && is_first_fragment {
-            caption_height
+            caption_height + spacing
         } else {
             0.0
         };
@@ -382,6 +388,7 @@ pub(super) fn place_table(
         }
     }
     *cursor += table.trailing_gap;
+    *cursor = (*cursor + spacing).min(page_height).max(*cursor);
 
     // A `caption-side: bottom` caption goes on the last fragment.
     if !caption_is_top {
