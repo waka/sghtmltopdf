@@ -19,8 +19,8 @@ use super::float_ctx::FloatContext;
 use super::geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
 use super::grid::{layout_grid, LaidOutGrid};
 use super::inline::{
-    apply_text_overflow, clear_word_width_cache, finish_line, layout_inline_content, shape_run,
-    LineBox,
+    apply_text_overflow, clear_word_width_cache, drawable_marker, finish_line,
+    layout_inline_content, shape_run, LineBox,
 };
 use super::table::{fills_containing_block, layout_table};
 
@@ -1247,13 +1247,15 @@ fn layout_list_marker(
     content_y: f32,
 ) -> Option<LineBox> {
     let first_char = text.chars().next()?;
+    let drawable = drawable_marker(first_char, style, fonts);
+    let text = text.replace(first_char, drawable.encode_utf8(&mut [0; 4]));
     let font_index = fonts.select_for_char(
         &style.font_family,
         style.font_weight,
         style.font_style,
-        first_char,
+        drawable,
     )?;
-    let run = shape_run(text, font_index, fonts, style);
+    let run = shape_run(&text, font_index, fonts, style);
     let width = run.width;
     let height = run.line_height;
     Some(finish_line(
