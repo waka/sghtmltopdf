@@ -184,15 +184,17 @@ pub(super) fn resolve(
         bottom: resolve_lp_or_auto(values.bottom, initial.bottom),
         left: resolve_lp_or_auto(values.left, initial.left),
         text_align: match values.text_align.unwrap_or(base.text_align) {
+            TextAlign::InternalCenter if base.text_align == TextAlign::Start => TextAlign::Center,
+            TextAlign::InternalCenter => base.text_align,
             // As in browsers, `<center>` moves a table but not the text in its cells.
             TextAlign::WebkitLeft | TextAlign::WebkitRight | TextAlign::WebkitCenter
                 if resolved_display == Display::Table =>
             {
-                TextAlign::Left
+                TextAlign::Start
             }
             text_align => text_align,
         },
-        parent_text_align: original_parent.map_or(TextAlign::Left, |parent| parent.text_align),
+        parent_text_align: original_parent.map_or(TextAlign::Start, |parent| parent.text_align),
         line_height: values.line_height.map_or(base.line_height, |v| {
             resolve_line_height(v, own_font_size, root_font_size)
         }),

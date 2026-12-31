@@ -463,8 +463,8 @@ impl Default for ComputedStyle {
             right: LengthPercentageOrAuto::Auto,
             bottom: LengthPercentageOrAuto::Auto,
             left: LengthPercentageOrAuto::Auto,
-            text_align: TextAlign::Left,
-            parent_text_align: TextAlign::Left,
+            text_align: TextAlign::Start,
+            parent_text_align: TextAlign::Start,
             line_height: LineHeight::Normal,
             text_indent: zero_lp,
             white_space: WhiteSpace::Normal,
@@ -3075,6 +3075,8 @@ mod tests {
         let div = find(&dom, dom.document(), "div").expect("div not found");
 
         for (value, expected) in [
+            ("start", super::TextAlign::Start),
+            ("end", super::TextAlign::Right),
             ("left", super::TextAlign::Left),
             ("right", super::TextAlign::Right),
             ("center", super::TextAlign::Center),
