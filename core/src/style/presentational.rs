@@ -107,11 +107,19 @@ pub(super) fn presentational_hint_declarations(
         }
         "hr" => {
             push_length(&mut css, "width", attr(attrs, "width"));
-            if let Some(size) = attr(attrs, "size").and_then(parse_pixels) {
-                css.push_str(&format!("height: {size}px;"));
-            }
-            if attrs.iter().any(|a| &*a.name.local == "noshade") {
+            push_color(&mut css, "color", attr(attrs, "color"));
+            let solid = ["color", "noshade"]
+                .iter()
+                .any(|name| attr(attrs, name).is_some());
+            if solid {
                 css.push_str("border-style: solid;");
+            }
+            // `size` is the whole height of the line, with its borders.
+            match attr(attrs, "size").and_then(parse_pixels) {
+                Some(size) if solid => css.push_str(&format!("border-width: {}px;", size / 2.0)),
+                Some(1.0) => css.push_str("border-bottom-width: 0;"),
+                Some(size) if size > 1.0 => css.push_str(&format!("height: {}px;", size - 2.0)),
+                _ => {}
             }
         }
         "font" => {
@@ -172,6 +180,15 @@ fn push_align(tag: &str, value: &str, css: &mut String) {
             "left" => css.push_str("float: left;"),
             "right" => css.push_str("float: right;"),
             "center" if tag == "table" => css.push_str("margin-left: auto; margin-right: auto;"),
+            _ => {}
+        }
+        return;
+    }
+    if tag == "hr" {
+        match value.as_str() {
+            "left" => css.push_str("margin-left: 0; margin-right: auto;"),
+            "right" => css.push_str("margin-left: auto; margin-right: 0;"),
+            "center" => css.push_str("margin-left: auto; margin-right: auto;"),
             _ => {}
         }
         return;
@@ -602,23 +619,38 @@ mod tests {
         assert!(hints.contains(&PropertyDeclaration::Clear(Clear::Both)));
     }
 
+    /// The hints of an `<hr>` as the CSS that gives the same ones.
+    fn assert_hr_hints(attrs: &str, css: &str) {
+        let hints = hints_for(&format!("<hr {attrs}>"), "hr");
+        assert_eq!(hints, parse_inline_style(css), "{attrs}");
+    }
+
     #[test]
-    fn hr_attributes_map_to_width_height_and_border_style() {
-        let hints = hints_for(r#"<hr width="50%" size="4" noshade>"#, "hr");
-        assert_eq!(
-            hints.iter().find_map(|d| match d {
-                PropertyDeclaration::Width(w) => percent_of(w),
-                _ => None,
-            }),
-            Some(0.5)
+    fn hr_attributes_map_to_width_border_and_color() {
+        assert_hr_hints("width='50%'", "width: 50%");
+        assert_hr_hints("noshade", "border-style: solid");
+        assert_hr_hints("color=red", "color: red; border-style: solid");
+    }
+
+    #[test]
+    fn hr_size_is_the_height_with_the_borders() {
+        assert_hr_hints("size=1", "border-bottom-width: 0");
+        assert_hr_hints("size=2", "height: 0px");
+        assert_hr_hints("size=5", "height: 3px");
+        assert_hr_hints("size=5 noshade", "border-style: solid; border-width: 2.5px");
+        assert_hr_hints(
+            "size=4 color=red",
+            "color: red; border-style: solid; border-width: 2px",
         );
-        assert_eq!(
-            hints.iter().find_map(|d| match d {
-                PropertyDeclaration::Height(h) => px_of(h),
-                _ => None,
-            }),
-            Some(4.0)
-        );
+        assert_hr_hints("size=x", "");
+    }
+
+    #[test]
+    fn hr_align_moves_the_line() {
+        assert_hr_hints("align=left", "margin-left: 0; margin-right: auto");
+        assert_hr_hints("align=RIGHT", "margin-left: auto; margin-right: 0");
+        assert_hr_hints("align=center", "margin-left: auto; margin-right: auto");
+        assert_hr_hints("align=justify", "");
     }
 
     #[test]
