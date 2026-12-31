@@ -4,9 +4,9 @@ use cssparser::{match_ignore_ascii_case, ParseError, Parser, Token};
 
 use crate::style::values::{
     Color, EmphasisPosition, EmphasisShape, EmphasisStyle, FontStyle, FontWeight, Hyphens,
-    OverflowWrap, SpecifiedLength, SpecifiedLineHeight, SpecifiedSpacing, SpecifiedTextShadow,
-    SpecifiedVerticalAlign, TextAlign, TextDecorationLine, TextOverflow, TextTransform, WhiteSpace,
-    WordBreak,
+    OverflowWrap, SpecifiedFontWeight, SpecifiedLength, SpecifiedLineHeight, SpecifiedSpacing,
+    SpecifiedTextShadow, SpecifiedVerticalAlign, TextAlign, TextDecorationLine, TextOverflow,
+    TextTransform, WhiteSpace, WordBreak,
 };
 
 use super::color::parse_color;
@@ -112,8 +112,27 @@ pub(super) fn parse_vertical_align<'i>(
     ))
 }
 
-/// Accepts both keywords (`normal`/`bold`) and numbers from 1 to 1000 (CSS Fonts 4), which
-/// are kept as they are (rounded to an integer). `bolder`/`lighter` are not supported.
+/// The value of the `font-weight` property: an absolute weight, `bolder` or `lighter`.
+pub(crate) fn parse_specified_font_weight<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<SpecifiedFontWeight, ParseError<'i, ()>> {
+    let relative = input.try_parse(|input| {
+        let ident = input.expect_ident_cloned()?;
+        Ok(match_ignore_ascii_case! { &ident,
+            "bolder" => SpecifiedFontWeight::Bolder,
+            "lighter" => SpecifiedFontWeight::Lighter,
+            _ => return Err(input.new_custom_error::<_, ()>(())),
+        })
+    });
+    match relative {
+        Ok(weight) => Ok(weight),
+        Err(_) => parse_font_weight(input).map(SpecifiedFontWeight::Absolute),
+    }
+}
+
+/// An absolute weight, the only kind that `@font-face` takes. Accepts both keywords
+/// (`normal`/`bold`) and numbers from 1 to 1000 (CSS Fonts 4), which are kept as they are
+/// (rounded to an integer).
 pub(crate) fn parse_font_weight<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<FontWeight, ParseError<'i, ()>> {

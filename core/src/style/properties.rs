@@ -6,10 +6,10 @@ use super::values::{
     AlignContent, AlignItems, AlignSelf, AspectRatio, BackgroundAttachment, BackgroundRepeat,
     BookmarkLabelPart, BookmarkState, BorderCollapse, BorderStyle, BoxSizing, BreakBetween,
     BreakInside, CaptionSide, Clear, Color, ContentPart, Display, EmphasisPosition, EmphasisStyle,
-    EmptyCells, FlexDirection, FlexWrap, Float, FontStyle, FontWeight, GridArea, GridAutoFlow,
-    GridLine, Hyphens, JustifyContent, ListStylePosition, ListStyleType, ObjectFit, Overflow,
-    OverflowWrap, Position, QuotePair, SpecifiedBackgroundPosition, SpecifiedBackgroundSize,
-    SpecifiedBoxShadow, SpecifiedCornerRadius, SpecifiedFlexBasis, SpecifiedLength,
+    EmptyCells, FlexDirection, FlexWrap, Float, FontStyle, GridArea, GridAutoFlow, GridLine,
+    Hyphens, JustifyContent, ListStylePosition, ListStyleType, ObjectFit, Overflow, OverflowWrap,
+    Position, QuotePair, SpecifiedBackgroundPosition, SpecifiedBackgroundSize, SpecifiedBoxShadow,
+    SpecifiedCornerRadius, SpecifiedFlexBasis, SpecifiedFontWeight, SpecifiedLength,
     SpecifiedLengthPercentage, SpecifiedLengthPercentageOrAuto, SpecifiedLineHeight,
     SpecifiedMaxSize, SpecifiedSpacing, SpecifiedTextShadow, SpecifiedTrackList,
     SpecifiedTrackSize, SpecifiedTransformFunction, SpecifiedVerticalAlign, TableLayout, TextAlign,
@@ -66,10 +66,10 @@ use tables::{
 pub(crate) use text::{parse_family_name, parse_font_style, parse_font_weight};
 use text::{
     parse_font_family, parse_hyphens, parse_line_height, parse_overflow_wrap, parse_spacing,
-    parse_text_align, parse_text_decoration_line, parse_text_emphasis_position,
-    parse_text_emphasis_shorthand, parse_text_emphasis_style, parse_text_overflow,
-    parse_text_shadow, parse_text_transform, parse_vertical_align, parse_white_space,
-    parse_word_break,
+    parse_specified_font_weight, parse_text_align, parse_text_decoration_line,
+    parse_text_emphasis_position, parse_text_emphasis_shorthand, parse_text_emphasis_style,
+    parse_text_overflow, parse_text_shadow, parse_text_transform, parse_vertical_align,
+    parse_white_space, parse_word_break,
 };
 use transform::parse_transform;
 
@@ -113,7 +113,7 @@ pub enum PropertyDeclaration {
     BorderBottomLeftRadius(SpecifiedCornerRadius),
     FontSize(SpecifiedLength),
     FontFamily(Vec<String>),
-    FontWeight(FontWeight),
+    FontWeight(SpecifiedFontWeight),
     FontStyle(FontStyle),
     Color(Color),
     BackgroundColor(Color),
@@ -320,7 +320,7 @@ pub fn parse_declaration<'i>(
         },
         "font-size" => Ok(vec![D::FontSize(parse_length(input)?)]),
         "font-family" => Ok(vec![D::FontFamily(parse_font_family(input)?)]),
-        "font-weight" => Ok(vec![D::FontWeight(parse_font_weight(input)?)]),
+        "font-weight" => Ok(vec![D::FontWeight(parse_specified_font_weight(input)?)]),
         "font-style" => Ok(vec![D::FontStyle(parse_font_style(input)?)]),
         "color" => Ok(vec![D::Color(parse_color(input)?)]),
         "background-color" => Ok(vec![D::BackgroundColor(parse_color(input)?)]),
