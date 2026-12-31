@@ -11,7 +11,7 @@
       "alloc_bytes": 46776667,
       "peak_live_bytes": 24558434,
       "pages": 5,
-      "pdf_bytes": 46812
+      "pdf_bytes": 46828
     },
     {
       "name": "engine/batch/text_cjk",
@@ -101,7 +101,7 @@
       "alloc_bytes": 40449007,
       "peak_live_bytes": 25018322,
       "pages": 11,
-      "pdf_bytes": 47627
+      "pdf_bytes": 47729
     },
     {
       "name": "engine/batch/style_engine",
@@ -171,7 +171,7 @@
       "alloc_bytes": 44842724,
       "peak_live_bytes": 24037349,
       "pages": 5,
-      "pdf_bytes": 46817
+      "pdf_bytes": 46833
     },
     {
       "name": "engine/streaming/text_cjk",
@@ -251,7 +251,7 @@
       "alloc_bytes": 39406047,
       "peak_live_bytes": 23999971,
       "pages": 11,
-      "pdf_bytes": 47622
+      "pdf_bytes": 47769
     },
     {
       "name": "engine/streaming/style_engine",
@@ -491,7 +491,7 @@
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
       "pages": 23,
-      "pdf_bytes": 176254
+      "pdf_bytes": 176347
     },
     {
       "name": "cli/report_header_footer_html",
