@@ -143,6 +143,15 @@ impl<'a> Element for ElementRef<'a> {
     ) -> bool {
         match pc {
             NonTSPseudoClass::Link | NonTSPseudoClass::AnyLink => self.is_link(),
+            NonTSPseudoClass::FirstNode => !self
+                .dom
+                .has_substantial_node(self.node().previous_sibling, false),
+            NonTSPseudoClass::LastNode => !self
+                .dom
+                .has_substantial_node(self.node().next_sibling, true),
+            NonTSPseudoClass::Blank => {
+                !self.dom.has_substantial_node(self.node().first_child, true)
+            }
             _ => false,
         }
     }

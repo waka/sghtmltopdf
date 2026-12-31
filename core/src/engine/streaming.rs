@@ -39,7 +39,8 @@ use crate::sink::Sink;
 use crate::style::{
     compute_single_element_style, compute_styles_with_parent, extract_author_stylesheet,
     needs_preceding_siblings, root_custom_properties, streaming_unsafe_selectors,
-    user_agent_stylesheet, ComputedStyle, DocumentPage, Float, LengthPercentageOrAuto, Stylesheet,
+    user_agent_stylesheet_for, ComputedStyle, DocumentPage, Float, LengthPercentageOrAuto,
+    Stylesheet,
 };
 
 /// Builds the one box of a run of top-level nodes.
@@ -222,9 +223,15 @@ impl StreamingState {
 ///
 /// With `whole` as `false`, only the descendants are freed and the element itself is kept.
 /// A kept element retains its tag name, classes and id, so a later sibling still sees it as "the preceding sibling".
+///
+/// White space and comments before the first element or text are kept too. In quirks mode the
+/// element after them is still the first one (`Dom::has_substantial_node`).
 fn release_processed(mut dom: std::cell::RefMut<'_, Dom>, node: NodeId, whole: bool) {
     if whole {
-        dom.release_subtree(node);
+        let previous = dom.node(node).previous_sibling;
+        if dom.is_substantial(node) || previous.is_some_and(|previous| dom.is_released(previous)) {
+            dom.release_subtree(node);
+        }
     } else {
         dom.release_descendants(node);
     }
@@ -257,7 +264,7 @@ impl<S: Sink> Engine<S> {
     ) -> Result<StreamingState, EngineError<S::Error>> {
         let scope = DestinationScope::new(self.document_index);
         let base_dir = self.base_dir();
-        let mut ua = user_agent_stylesheet();
+        let mut ua = user_agent_stylesheet_for(&self.parser.dom());
         append_user_stylesheets(&mut ua, &self.options.content.user_stylesheets);
         // The fetcher and cache for retrieving external stylesheets (`<link>`). It is a
         // separate instance from the image `ImageAssetCache` (`image_cache` below).

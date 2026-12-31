@@ -4,6 +4,7 @@
 //! arena). This avoids per-node reference counting and borrow checking (`Rc<RefCell<Node>>`)
 //! so later phases (style computation, layout) can pass the DOM around freely.
 
+use html5ever::tree_builder::QuirksMode;
 use html5ever::{Attribute, QualName};
 
 /// An ID pointing at a node in the arena.
@@ -248,6 +249,8 @@ pub struct Dom {
     /// freed. Freed nodes are not removed from `nodes` (a NodeId is an index, so the list
     /// cannot be compacted), so the length cannot express how much is really held.
     pub(crate) live_nodes: usize,
+    /// Decided by the DOCTYPE. A document without one is in quirks mode.
+    pub(crate) quirks_mode: QuirksMode,
 }
 
 impl Dom {
@@ -337,6 +340,35 @@ impl Dom {
         for child in children {
             self.release_subtree(child);
         }
+    }
+
+    /// Whether `id` is "substantial" in the margin collapsing quirks of the HTML Standard
+    /// (15.3.9): an element, or text that is not white space.
+    ///
+    /// Streaming only frees a node if it or one before it is substantial, so a freed node counts.
+    pub(crate) fn is_substantial(&self, id: NodeId) -> bool {
+        match &self.node(id).data {
+            NodeData::Element { .. } | NodeData::Released => true,
+            NodeData::Text { contents } => !contents.trim_ascii().is_empty(),
+            _ => false,
+        }
+    }
+
+    /// Whether `next` or a sibling after it (before it with `forward` as `false`) is
+    /// [substantial](Self::is_substantial).
+    pub(crate) fn has_substantial_node(&self, mut next: Option<NodeId>, forward: bool) -> bool {
+        while let Some(id) = next {
+            if self.is_substantial(id) {
+                return true;
+            }
+            let node = self.node(id);
+            next = if forward {
+                node.next_sibling
+            } else {
+                node.previous_sibling
+            };
+        }
+        false
     }
 
     /// Whether `id` has already been freed by [`Dom::release_subtree`].

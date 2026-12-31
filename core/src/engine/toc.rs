@@ -11,7 +11,7 @@ use crate::layout::{paginate_document, LaidOutBox, LaidOutContent, PageSettings}
 use crate::pdf::{Bookmark, DestinationScope, DocumentSetup, PageRole, StreamingPdfWriter};
 use crate::sink::Sink;
 use crate::style::{
-    compute_styles, extract_author_stylesheet, user_agent_stylesheet, BookmarkLabelPart,
+    compute_styles, extract_author_stylesheet, user_agent_stylesheet_for, BookmarkLabelPart,
     BookmarkState, ComputedStyle, Display,
 };
 
@@ -422,7 +422,7 @@ pub(super) fn build_toc_pages<E>(
         let html = (toc.build_html)(&numbered);
 
         let mut dom = crate::html::parse(html.as_bytes());
-        let ua = user_agent_stylesheet();
+        let ua = user_agent_stylesheet_for(&dom);
         let author =
             extract_author_stylesheet(&dom, &overlay_fetcher(false), &DocumentImageCache::new());
         let styles = compute_styles(&dom, &ua, &author);

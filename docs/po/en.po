@@ -11676,10 +11676,23 @@ msgstr ""
 "stylesheet could exhaust the stack."
 
 #: src/appendix/limitations.md:62
+msgid ""
+"DOCTYPEの無い文書(後方互換モード)には、HTML仕様の「Rendering」の章が後方互換モード用に定める既定スタイルを使います。 "
+"たとえば、`<body>`やセルの先頭の段落に上余白が付かず、表は外側の文字サイズや太さを引き継ぎません。 単位の無い長さ(`width: "
+"100`)や`#`の無い色など、後方互換モードだけのCSSの書き方には対応していません。"
+msgstr ""
+"A document without a DOCTYPE (quirks mode) gets the default styles that the "
+"\"Rendering\" section of the HTML Standard defines for quirks mode. For "
+"example, the first paragraph of `<body>` or of a cell has no top margin, "
+"and a table does not inherit the font size or weight around it. The CSS "
+"syntax that only quirks mode allows, such as lengths without a unit "
+"(`width: 100`) and colors without a `#`, is not supported."
+
+#: src/appendix/limitations.md:66
 msgid "空白文字の扱い"
 msgstr "How whitespace is treated"
 
-#: src/appendix/limitations.md:64
+#: src/appendix/limitations.md:68
 msgid ""
 "畳み込みの対象はCSS Text 3が定める空白(space・tab・改行)だけです。 "
 "`&nbsp;`(U+00A0)やthin space(U+2009)などは畳み込まれない普通の文字として、 "
@@ -11695,7 +11708,7 @@ msgstr ""
 "space, figure space or word joiner (this holds under `word-break: break-all` "
 "as well)."
 
-#: src/appendix/limitations.md:70
+#: src/appendix/limitations.md:74
 msgid ""
 "`<wbr>`(と、それと同じ意味を持つU+200B ZERO WIDTH SPACE)は「ここで改行してよ"
 "い」という 指定として扱います。幅は増えず、PDFのテキスト層にも文字は残りませ"
@@ -11706,11 +11719,11 @@ msgstr ""
 "character in the PDF text layer (text extraction runs the two sides together "
 "even with a `<wbr>` between them)."
 
-#: src/appendix/limitations.md:74
+#: src/appendix/limitations.md:78
 msgid "この範囲での既知の制限は以下です。"
 msgstr "Within that scope, the known limitations are:"
 
-#: src/appendix/limitations.md:76
+#: src/appendix/limitations.md:80
 msgid ""
 "`text-align: justify`が行を伸ばす際、`&nbsp;`は伸縮の対象になりません(通常の"
 "空白のみ)"
@@ -11718,22 +11731,22 @@ msgstr ""
 "When `text-align: justify` stretches a line, `&nbsp;` is not one of the gaps "
 "it stretches (only ordinary spaces are)"
 
-#: src/appendix/limitations.md:77
+#: src/appendix/limitations.md:81
 msgid "U+2028/U+2029は本来の強制改行ではなく、通常の空白と同じ扱いになります"
 msgstr ""
 "U+2028 and U+2029 are treated as ordinary whitespace rather than as the "
 "forced breaks they are meant to be"
 
-#: src/appendix/limitations.md:78
+#: src/appendix/limitations.md:82
 msgid "行末に来た空白の「ぶら下がり」(hanging)は行いません"
 msgstr ""
 "Whitespace that lands at the end of a line is not hung outside the line box"
 
-#: src/appendix/limitations.md:80
+#: src/appendix/limitations.md:84
 msgid "ストリーミングモード固有の制限"
 msgstr "Limitations specific to streaming mode"
 
-#: src/appendix/limitations.md:82
+#: src/appendix/limitations.md:86
 msgid ""
 "`--streaming`では、本文開始後のスタイルシートなどに制約があります。目次(`--"
 "toc`)と総ページ数(`counter(pages)`・`[topage]`)には対応しています。 詳細は[ス"
@@ -11744,11 +11757,11 @@ msgstr ""
 "`counter(pages)` and `[topage]`, are supported. See [Streaming mode](../"
 "usage/cli/streaming.md) for the details."
 
-#: src/appendix/limitations.md:85
+#: src/appendix/limitations.md:89
 msgid "今後について"
 msgstr "Looking ahead"
 
-#: src/appendix/limitations.md:87
+#: src/appendix/limitations.md:91
 msgid ""
 "JavaScriptエンジンの組み込みは、必要性が出てきた段階での検討事項として残して"
 "あります。 上記のうちPDFのアウトラインなど、設計上の非目標ではないものは将来"

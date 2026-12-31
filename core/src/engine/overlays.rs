@@ -12,7 +12,7 @@ use crate::layout::{
 };
 use crate::pdf::{DocumentSetup, DocumentValues, ImageAssetCache, PageOverlay, SvgFontDb};
 use crate::style::{
-    compute_styles, extract_author_stylesheet, user_agent_stylesheet, DocumentPage,
+    compute_styles, extract_author_stylesheet, user_agent_stylesheet_for, DocumentPage,
 };
 
 use super::error::EngineError;
@@ -257,7 +257,7 @@ fn layout_overlay<E>(
     }
 
     let mut dom = crate::html::parse(html.as_bytes());
-    let ua = user_agent_stylesheet();
+    let ua = user_agent_stylesheet_for(&dom);
     let author = extract_author_stylesheet(&dom, fetcher, cache);
     let styles = compute_styles(&dom, &ua, &author);
     let (pages, factor) = paginate_shrunk(

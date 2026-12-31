@@ -51,8 +51,8 @@ impl Sink {
                 max_depth: 0,
                 // For the document node itself.
                 live_nodes: 1,
+                quirks_mode: QuirksMode::NoQuirks,
             }),
-            quirks_mode: Cell::new(QuirksMode::NoQuirks),
             seen_body: Cell::new(false),
             late_css_source_detected: Cell::new(false),
             body_id: Cell::new(None),
@@ -214,7 +214,6 @@ impl Default for StreamingParser {
 
 struct Sink {
     dom: RefCell<Dom>,
-    quirks_mode: Cell<QuirksMode>,
     /// Whether the `<body>` start tag has been seen
     seen_body: Cell<bool>,
     /// Whether a CSS source (a `<style>` or a `<link rel=stylesheet>`) appeared after
@@ -416,7 +415,7 @@ impl TreeSink for Sink {
     }
 
     fn set_quirks_mode(&self, mode: QuirksMode) {
-        self.quirks_mode.set(mode);
+        self.dom.borrow_mut().quirks_mode = mode;
     }
 
     fn add_attrs_if_missing(&self, target: &NodeId, attrs: Vec<Attribute>) {
