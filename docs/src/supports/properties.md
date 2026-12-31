@@ -165,7 +165,7 @@
 | プロパティ | 対応 | 備考 |
 | - | - | - |
 | `list-style`(ショートハンド) | ✅ | `type`/`position`/`image`を任意順・任意省略で受け付ける |
-| `list-style-type` | ⚠️ | `disc`/`circle`/`square`/`decimal`/`decimal-leading-zero`/`lower-roman`/`upper-roman`/`lower-alpha`(`lower-latin`)/`upper-alpha`(`upper-latin`)/`none`。`cjk-*`/`hiragana`/`katakana`等は非対応。継承プロパティ |
+| `list-style-type` | ⚠️ | `disc`/`circle`/`square`/`decimal`/`decimal-leading-zero`/`lower-roman`/`upper-roman`/`lower-alpha`(`lower-latin`)/`upper-alpha`(`upper-latin`)/`none`。`cjk-*`/`hiragana`/`katakana`等は非対応。`<ul>`の既定は深さに応じて`disc`・`circle`・`square`(ブラウザと同じ)。`circle`や`square`の記号を持つフォントがなければ`•`で描く。継承プロパティ |
 | `list-style-position` | ✅ | `outside`/`inside`。継承プロパティ |
 | `list-style-image` | ⚠️ | `none \| url(...)`をパースするが描画には使わない(常に`list-style-type`のテキストマーカーへフォールバック) |
 

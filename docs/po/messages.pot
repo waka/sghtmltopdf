@@ -5022,7 +5022,7 @@ msgstr ""
 
 #: src/supports/properties.md:168
 msgid ""
-"`disc`/`circle`/`square`/`decimal`/`decimal-leading-zero`/`lower-roman`/`upper-roman`/`lower-alpha`(`lower-latin`)/`upper-alpha`(`upper-latin`)/`none`。`cjk-*`/`hiragana`/`katakana`等は非対応。継承プロパティ"
+"`disc`/`circle`/`square`/`decimal`/`decimal-leading-zero`/`lower-roman`/`upper-roman`/`lower-alpha`(`lower-latin`)/`upper-alpha`(`upper-latin`)/`none`。`cjk-*`/`hiragana`/`katakana`等は非対応。`<ul>`の既定は深さに応じて`disc`・`circle`・`square`(ブラウザと同じ)。`circle`や`square`の記号を持つフォントがなければ`•`で描く。継承プロパティ"
 msgstr ""
 
 #: src/supports/properties.md:169

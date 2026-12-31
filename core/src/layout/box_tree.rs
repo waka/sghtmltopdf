@@ -262,6 +262,9 @@ pub struct InlineSpan {
     /// which applies to the box and must not shift the text within its line, so the run is
     /// laid out at `baseline` (`layout::inline`).
     pub outside_inline_element: bool,
+    /// Whether this is the marker of a list item with `list-style-position: inside`, whose
+    /// symbol depends on the fonts (`layout::inline::drawable_marker`).
+    pub is_list_marker: bool,
 }
 
 /// The `top`/`right`/`bottom`/`left` specified on a `position: relative`
@@ -313,6 +316,7 @@ impl InlineSpan {
             background_color: context.background_color,
             relative_insets: context.relative_insets.clone(),
             outside_inline_element: !context.inside_inline_element,
+            is_list_marker: false,
         }
     }
 
@@ -329,6 +333,7 @@ impl InlineSpan {
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+            is_list_marker: false,
         }
     }
 
@@ -346,6 +351,7 @@ impl InlineSpan {
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+            is_list_marker: false,
         }
     }
 }
@@ -864,6 +870,7 @@ fn apply_first_letter(node: NodeId, style: &ComputedStyle, spans: &mut Vec<Inlin
             background_color: spans[span_index].background_color,
             relative_insets: spans[span_index].relative_insets.clone(),
             outside_inline_element: spans[span_index].outside_inline_element,
+            is_list_marker: false,
         },
     );
 }
@@ -893,7 +900,9 @@ fn apply_list_item_marker(
 
     if style.list_style_position == ListStylePosition::Inside {
         if let BoxContent::Inline(spans) = &mut b.content {
-            spans.insert(0, InlineSpan::block_text(node, format!("{text} ")));
+            let mut marker = InlineSpan::block_text(node, format!("{text} "));
+            marker.is_list_marker = true;
+            spans.insert(0, marker);
             return;
         }
     }
@@ -905,9 +914,9 @@ fn apply_list_item_marker(
 fn format_list_marker(list_style_type: ListStyleType, n: usize) -> Option<String> {
     match list_style_type {
         ListStyleType::None => None,
-        ListStyleType::Disc => Some("•".to_string()),
-        ListStyleType::Circle => Some("◦".to_string()),
-        ListStyleType::Square => Some("▪".to_string()),
+        ListStyleType::Disc | ListStyleType::Circle | ListStyleType::Square => {
+            list_style_type.symbol().map(String::from)
+        }
         ListStyleType::Decimal => Some(format!("{n}.")),
         ListStyleType::DecimalLeadingZero => Some(format!("{n:02}.")),
         ListStyleType::LowerRoman => {

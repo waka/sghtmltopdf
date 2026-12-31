@@ -7,7 +7,10 @@
 //! `layout_document` (before pagination), and `build_pdf` separately confirms that the whole
 //! pipeline through to PDF encoding does not crash and produces valid output.
 
+mod common;
+
 use std::collections::HashMap;
+use std::process::Command;
 
 use sghtmltopdf::fonts::{Font, FontCollection};
 use sghtmltopdf::html::{self, Dom, NodeData, NodeId};
@@ -357,4 +360,120 @@ fn outside_marker_of_a_split_list_item_with_a_background_stays_on_its_own_page()
     assert_split_list_keeps_every_marker(
         "body { margin: 0; } ol, li { margin: 0; } li { background: #eee; }",
     );
+}
+
+/// The markers of the list items in `html_src`, in document order.
+fn markers(html_src: &str, css: &str) -> Vec<String> {
+    let pages = paginate(html_src, css);
+    let markers = collect_markers(&pages).into_iter();
+    markers.map(|(_, text, _)| text).collect()
+}
+
+#[test]
+fn the_marker_of_a_nested_list_shows_its_depth() {
+    for (html_src, expected) in [
+        (
+            "<ul><li>a<ul><li>b<ul><li>c<ul><li>d</ul></ul></ul></ul>",
+            vec!["•", "◦", "▪", "▪"],
+        ),
+        // An `<ol>` around it counts too, and has numbers of its own at every depth.
+        (
+            "<ol><li>a<ul><li>b<ol><li>c<ul><li>d</ul></ol></ul></ol>",
+            vec!["1.", "◦", "1.", "▪"],
+        ),
+        // A `<dl>` is not a list with markers.
+        ("<dl><dt>a<dd>b<ul><li>c</ul></dl>", vec!["•"]),
+        // Two lists side by side have the same depth.
+        (
+            "<ul><li>a<ul><li>b</ul></ul><ul><li>c</ul>",
+            vec!["•", "◦", "•"],
+        ),
+    ] {
+        assert_eq!(markers(html_src, ""), expected, "{html_src}");
+    }
+}
+
+#[test]
+fn css_and_the_type_attribute_change_the_marker_of_a_nested_list() {
+    let nested = "<ul><li>a<ul><li>b</ul></ul>";
+    assert_eq!(markers(nested, "ul { list-style-type: disc }"), ["•", "•"]);
+    let square = "<ul><li>a<ul type=square><li>b</ul></ul>";
+    assert_eq!(markers(square, ""), ["•", "▪"]);
+}
+
+#[test]
+fn a_user_style_sheet_changes_the_marker_of_a_nested_list() {
+    let dir = std::env::temp_dir().join(format!("sghtmltopdf-e2e-list-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (input, css, output) = (
+        dir.join("in.html"),
+        dir.join("user.css"),
+        dir.join("out.pdf"),
+    );
+    std::fs::write(&input, "<ul><li>a<ul><li>b</ul></ul>").unwrap();
+    std::fs::write(&css, "ul { list-style-type: square }").unwrap();
+
+    let status = Command::new(env!("CARGO_BIN_EXE_sghtmltopdf"))
+        .arg(&input)
+        .arg("-o")
+        .arg(&output)
+        .args(["--font", FONT_PATH, "--user-style-sheet"])
+        .arg(&css)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let pdf = common::Pdf::parse(&std::fs::read(&output).unwrap());
+    assert_eq!(pdf.page_texts(), ["▪a▪b"]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_nested_list_has_no_vertical_margins() {
+    let line = "p { margin: 0 } body { line-height: 20px }";
+    for (outer, inner) in [("ul", "ul"), ("ol", "ul"), ("menu", "ol"), ("ul", "menu")] {
+        let html_src = format!(
+            "<{outer}><li><p>a</p><{inner}><li>b</{inner}><li>c</{outer}><{inner}><li>d</{inner}>"
+        );
+        let tops: Vec<f32> = collect_markers(&paginate(&html_src, line))
+            .into_iter()
+            .map(|(_, _, y)| y)
+            .collect();
+        let gaps: Vec<f32> = tops.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        // The last list is not nested, so the margin of 16px stays between the two.
+        assert_eq!(gaps, [20.0, 20.0, 36.0], "{outer} > {inner}");
+    }
+
+    let (dom, laid) = layout("<dl><dd><dl><dt>a</dt></dl></dd></dl>", line);
+    let mut lists = Vec::new();
+    find_all_tags(&dom, dom.document(), "dl", &mut lists);
+    let inner = find_laid_out(&laid, lists[1]).expect("inner dl not found");
+    assert_eq!(inner.layout.margin.top, 0.0);
+    assert_eq!(inner.layout.margin.bottom, 0.0);
+}
+
+#[test]
+fn a_marker_symbol_that_no_font_has_is_drawn_as_a_disc() {
+    // The emoji font has a `▪` and no `◦`.
+    const EMOJI: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/NotoColorEmoji.ttf"
+    );
+    let fonts = FontCollection::new(vec![Font::load(EMOJI).expect("fixture")]);
+    let first_text = |list_style: &str| {
+        let html_src = format!("<ul style='list-style: {list_style}'><li>1</li></ul>");
+        let dom = html::parse(html_src.as_bytes());
+        let styles = compute_styles(&dom, &user_agent_stylesheet(), &parse_stylesheet(""));
+        let laid = layout_document(&build_box_tree(&dom, &styles), &styles, &fonts, 500.0);
+        let li = find_tag(&dom, dom.document(), "li").expect("li not found");
+        let li = find_laid_out(&laid, li).expect("li box not found");
+        match (&li.marker, &li.content) {
+            (Some(marker), _) => marker.runs[0].text.clone(),
+            (None, LaidOutContent::Inline(lines)) => lines[0].runs[0].text.clone(),
+            _ => panic!("the marker is outside, or in the first line"),
+        }
+    };
+    for position in ["outside", "inside"] {
+        assert_eq!(first_text(&format!("circle {position}")), "•", "{position}");
+        assert_eq!(first_text(&format!("square {position}")), "▪", "{position}");
+    }
 }

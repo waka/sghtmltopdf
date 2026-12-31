@@ -513,6 +513,18 @@ pub enum ListStyleType {
     None,
 }
 
+impl ListStyleType {
+    /// The marker of a type that is a fixed symbol.
+    pub(crate) fn symbol(self) -> Option<char> {
+        match self {
+            ListStyleType::Disc => Some('•'),
+            ListStyleType::Circle => Some('◦'),
+            ListStyleType::Square => Some('▪'),
+            _ => None,
+        }
+    }
+}
+
 /// One part of `content` (at parse time, not yet resolved). Several parts can be
 /// concatenated (`content: "Chapter " counter(chapter) ": "` and so on).
 #[derive(Debug, Clone, PartialEq)]

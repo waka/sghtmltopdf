@@ -218,6 +218,22 @@ ol {
   list-style-type: decimal;
 }
 
+/* A list inside another list has no vertical margins, and its marker shows its depth.
+   `:where()` keeps the specificity of a plain `ul`, so that `--user-style-sheet` wins. */
+:where(ul, ol, menu, dl) ul, :where(ul, ol, menu, dl) ol,
+:where(ul, ol, menu, dl) menu, :where(ul, ol, menu, dl) dl {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+:where(ul, ol, menu) ul, :where(ul, ol, menu) menu {
+  list-style-type: circle;
+}
+
+:where(ul, ol, menu) :where(ul, ol, menu) ul, :where(ul, ol, menu) :where(ul, ol, menu) menu {
+  list-style-type: square;
+}
+
 pre {
   white-space: pre;
 }

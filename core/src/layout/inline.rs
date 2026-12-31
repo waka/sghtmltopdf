@@ -290,7 +290,7 @@ fn layout_inline_content_in_flow(
         return Vec::new();
     }
 
-    let (chars, span_styles, span_links) = flatten_spans(spans, styles);
+    let (chars, span_styles, span_links) = flatten_spans(spans, styles, fonts);
     // `text-align`/`text-indent`/`white-space` are represented by the computed values of the
     // first span in the IFC (a design that works around the missing box_style on an anonymous
     // box). `display: inline-block` spans are excluded, though: such a box has its own IFC
@@ -904,6 +904,7 @@ fn line_band(
 fn flatten_spans(
     spans: &[InlineSpan],
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
 ) -> (Vec<StyledChar>, Vec<ComputedStyle>, Vec<Option<Rc<str>>>) {
     let mut chars = Vec::new();
     let mut span_styles = Vec::with_capacity(spans.len());
@@ -976,6 +977,11 @@ fn flatten_spans(
                 continue;
             }
             let is_word_start = prev_is_boundary;
+            let ch = if span.is_list_marker {
+                drawable_marker(ch, &span_styles[style_index], fonts)
+            } else {
+                ch
+            };
             let transformed = apply_text_transform(ch, transform, is_word_start);
             chars.push(StyledChar {
                 ch: transformed,
@@ -992,6 +998,26 @@ fn flatten_spans(
     }
 
     (chars, span_styles, span_links)
+}
+
+/// The symbol to draw for a list marker: `•` in place of a `◦` or `▪` that no font has.
+///
+/// `▪` is the marker of a third-level list, and many fonts lack it (the Japanese fonts of the
+/// Docker image, for example).
+pub(super) fn drawable_marker(symbol: char, style: &ComputedStyle, fonts: &FontCollection) -> char {
+    let can_render = || {
+        fonts.can_render(
+            &style.font_family,
+            style.font_weight,
+            style.font_style,
+            symbol,
+        )
+    };
+    if matches!(symbol, '◦' | '▪') && !can_render() {
+        '•'
+    } else {
+        symbol
+    }
 }
 
 /// Override only the corresponding properties from `style.first_letter_style`, if any.
