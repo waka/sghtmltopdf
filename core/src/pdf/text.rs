@@ -20,7 +20,7 @@ use crate::style::{EmphasisPosition, EmphasisShape, EmphasisStyle};
 use super::borders::stroke_line;
 use super::color_font::FontPlan;
 use super::corner_radius::BEZIER_KAPPA;
-use super::document::{apply_fill_alpha, quantize_alpha_step, to_pdf_y, RenderTarget};
+use super::document::{apply_fill_alpha, quantize_alpha_step, to_pdf_y, RenderTarget, ALPHA_STEPS};
 use super::font::FontUsage;
 use super::tagging::Bounds;
 
@@ -425,6 +425,9 @@ pub(super) fn render_line(
     content.mark_end(backdrop);
 
     content.begin_text();
+    // The alpha of the run being written, as a step of `quantize_alpha_step`. Text with an
+    // alpha of 0 is written too, so that it can be selected and searched.
+    let mut alpha_step = ALPHA_STEPS;
     // The marked-content sequence of the run group being written: consecutive runs of the same
     // link (or of none) share one, and each link is a `Link` element of its own.
     let mut group: Option<Option<&Rc<str>>> = None;
@@ -497,6 +500,11 @@ pub(super) fn render_line(
             group_mark = content.mark_content_begin();
         }
 
+        let run_alpha_step = quantize_alpha_step(run.color.alpha);
+        if run_alpha_step != alpha_step {
+            content.set_alpha_step(run_alpha_step);
+            alpha_step = run_alpha_step;
+        }
         content.set_fill_rgb(
             run.color.red as f32 / 255.0,
             run.color.green as f32 / 255.0,
@@ -547,6 +555,9 @@ pub(super) fn render_line(
 
     content.mark_end(group_mark);
     content.tag_end(group_link);
+    if alpha_step != ALPHA_STEPS {
+        content.set_alpha_step(ALPHA_STEPS);
+    }
     content.end_text();
 
     let decorations = content.mark_artifact_begin();
@@ -626,15 +637,17 @@ fn render_emphasis_marks(
                 .get(glyph.cluster as usize..)
                 .and_then(|rest| rest.chars().next());
             if !ch.is_some_and(|ch| ch.is_whitespace()) {
-                render_emphasis_mark(
-                    content,
-                    mark,
-                    x + advance / 2.0,
-                    center_y,
-                    run,
-                    fonts,
-                    text_fonts,
-                );
+                content.with_alpha(mark.color.alpha, |content| {
+                    render_emphasis_mark(
+                        content,
+                        mark,
+                        x + advance / 2.0,
+                        center_y,
+                        run,
+                        fonts,
+                        text_fonts,
+                    );
+                });
             }
             x += advance;
         }

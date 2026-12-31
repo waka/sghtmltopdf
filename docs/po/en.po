@@ -7790,10 +7790,12 @@ msgid "相対色構文(`rgb(from ...)`)"
 msgstr "The relative colour syntax `rgb(from ...)`"
 
 #: src/supports/selectors.md:111
-msgid "アルファ付きの色は塗り・背景ともPDFのExtGStateで透過描画する。"
+msgid ""
+"アルファ付きの色は、文字・枠線・背景・影のいずれもPDFのExtGStateで透過描画す"
+"る(アルファは0.05刻みに丸める)。"
 msgstr ""
-"Colours with alpha are drawn through a PDF ExtGState, for both fills and "
-"backgrounds."
+"Colours with alpha are drawn through a PDF ExtGState, for text, borders, "
+"backgrounds, and shadows. The alpha is rounded to steps of 0.05."
 
 #: src/supports/selectors.md:115
 msgid ""

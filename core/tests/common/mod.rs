@@ -442,6 +442,31 @@ impl Pdf {
             .collect()
     }
 
+    /// The fills (`f`), strokes (`S`) and texts (`Tj` or `TJ`) of the page's own content, each
+    /// with the name of the `ExtGState` it is drawn with (empty when there is none).
+    pub fn page_paints(&self, page: usize) -> Vec<(String, String)> {
+        let text = self.text(self.pages[page]);
+        let mut paints = Vec::new();
+        let (mut state, mut saved, mut name) = (String::new(), Vec::new(), String::new());
+        for token in refs(after(&text, "/Contents").expect("page contents"))
+            .into_iter()
+            .flat_map(|content| tokens(&self.stream(content)))
+        {
+            match token {
+                Token::Name(token) => name = token,
+                Token::Operator(operator) => match operator.as_str() {
+                    "q" => saved.push(state.clone()),
+                    "Q" => state = saved.pop().expect("a saved state"),
+                    "gs" => state = name.clone(),
+                    "f" | "S" | "Tj" | "TJ" => paints.push((operator, state.clone())),
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        paints
+    }
+
     /// The operators of the page's own content, without those of the forms it draws.
     pub fn page_operators_outside_forms(&self, page: usize) -> Vec<String> {
         let text = self.text(self.pages[page]);

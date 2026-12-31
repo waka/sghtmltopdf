@@ -279,43 +279,45 @@ fn render_rounded_decoration(
         return;
     }
 
-    content.set_stroke_rgb(
-        style.border_top_color.red as f32 / 255.0,
-        style.border_top_color.green as f32 / 255.0,
-        style.border_top_color.blue as f32 / 255.0,
-    );
+    content.with_alpha(style.border_top_color.alpha, |content| {
+        content.set_stroke_rgb(
+            style.border_top_color.red as f32 / 255.0,
+            style.border_top_color.green as f32 / 255.0,
+            style.border_top_color.blue as f32 / 255.0,
+        );
 
-    if style.border_top_style == BorderStyle::Double {
-        // The thickness is split into thirds and two rounded paths of one third the width are
-        // stroked at 1/6 and 5/6 from the outside (each band's centre line), leaving the middle third blank.
-        let band = thickness / 3.0;
-        content.set_line_cap(LineCapStyle::ButtCap);
-        content.set_dash_pattern([], 0.0);
-        content.set_line_width(band);
-        for offset in [band / 2.0, thickness - band / 2.0] {
-            rounded_border_path(
-                content,
-                (x0, y_top, x1, y_bottom),
-                offset,
-                shrink_radii(radii, offset),
-                layout.fragment,
-            );
-            content.stroke();
+        if style.border_top_style == BorderStyle::Double {
+            // The thickness is split into thirds and two rounded paths of one third the width are
+            // stroked at 1/6 and 5/6 from the outside (each band's centre line), leaving the middle third blank.
+            let band = thickness / 3.0;
+            content.set_line_cap(LineCapStyle::ButtCap);
+            content.set_dash_pattern([], 0.0);
+            content.set_line_width(band);
+            for offset in [band / 2.0, thickness - band / 2.0] {
+                rounded_border_path(
+                    content,
+                    (x0, y_top, x1, y_bottom),
+                    offset,
+                    shrink_radii(radii, offset),
+                    layout.fragment,
+                );
+                content.stroke();
+            }
+            return;
         }
-        return;
-    }
 
-    // A stroke runs along the centre line of the width, so the outer path is pulled inwards
-    // by half (a simple approximation shrinking the radii by the same amount).
-    let inset = thickness / 2.0;
-    content.set_line_width(thickness);
-    apply_border_style_dash(content, style.border_top_style, thickness);
-    rounded_border_path(
-        content,
-        (x0, y_top, x1, y_bottom),
-        inset,
-        shrink_radii(radii, inset),
-        layout.fragment,
-    );
-    content.stroke();
+        // A stroke runs along the centre line of the width, so the outer path is pulled inwards
+        // by half (a simple approximation shrinking the radii by the same amount).
+        let inset = thickness / 2.0;
+        content.set_line_width(thickness);
+        apply_border_style_dash(content, style.border_top_style, thickness);
+        rounded_border_path(
+            content,
+            (x0, y_top, x1, y_bottom),
+            inset,
+            shrink_radii(radii, inset),
+            layout.fragment,
+        );
+        content.stroke();
+    });
 }
