@@ -4698,7 +4698,7 @@ msgstr ""
 
 #: src/supports/properties.md:95
 msgid ""
-"`left`/`right`/`center`/`justify`。`justify`は最終行以外の単語間で余白を配分する。`start`/`end`は非対応(`direction`自体が非対応のため)"
+"`start`/`end`/`left`/`right`/`center`/`justify`。`-webkit-left`/`-webkit-right`/`-webkit-center`は、テキストに加えて中のブロックとテーブルも揃える(`<center>`と`align`属性が使う値)。`justify`は最終行以外の単語間で余白を配分する。`start`/`end`は`left`/`right`と同じ(`direction`自体が非対応のため)"
 msgstr ""
 
 #: src/supports/properties.md:96

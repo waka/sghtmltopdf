@@ -18,10 +18,15 @@ pub(super) fn parse_text_align<'i>(
 ) -> Result<TextAlign, ParseError<'i, ()>> {
     let ident = input.expect_ident()?.clone();
     Ok(match_ignore_ascii_case! { &ident,
+        "start" => TextAlign::Start,
         "left" => TextAlign::Left,
-        "right" => TextAlign::Right,
+        "right" | "end" => TextAlign::Right,
+        "-internal-center" => TextAlign::InternalCenter,
         "center" => TextAlign::Center,
         "justify" => TextAlign::Justify,
+        "-webkit-left" => TextAlign::WebkitLeft,
+        "-webkit-right" => TextAlign::WebkitRight,
+        "-webkit-center" => TextAlign::WebkitCenter,
         _ => return Err(input.new_custom_error(())),
     })
 }

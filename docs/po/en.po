@@ -6099,12 +6099,17 @@ msgstr "`text-align`"
 
 #: src/supports/properties.md:95
 msgid ""
-"`left`/`right`/`center`/`justify`。`justify`は最終行以外の単語間で余白を配分"
-"する。`start`/`end`は非対応(`direction`自体が非対応のため)"
+"`start`/`end`/`left`/`right`/`center`/`justify`。`-webkit-left`/`-webkit-"
+"right`/`-webkit-center`は、テキストに加えて中のブロックとテーブルも揃える"
+"(`<center>`と`align`属性が使う値)。`justify`は最終行以外の単語間で余白を配分"
+"する。`start`/`end`は`left`/`right`と同じ(`direction`自体が非対応のため)"
 msgstr ""
-"`left`, `right`, `center`, and `justify`. `justify` distributes the slack "
-"between words on every line but the last. `start` and `end` are not "
-"supported, since `direction` itself is not"
+"`start`, `end`, `left`, `right`, `center`, and `justify`. `-webkit-left`, `-"
+"webkit-right`, and `-webkit-center` align the blocks and tables in the "
+"element as well as its text (`<center>` and the `align` attribute use these "
+"values). `justify` distributes the slack between words on every line but the "
+"last. `start` and `end` are the same as `left` and `right`, since "
+"`direction` itself is not supported"
 
 #: src/supports/properties.md:96
 msgid "`text-indent`"

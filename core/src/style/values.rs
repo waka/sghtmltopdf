@@ -152,15 +152,25 @@ impl Position {
     }
 }
 
-/// `text-align`. `start`/`end` (for bidi) are not supported: `direction` itself is not
-/// supported, so they are out of scope.
+/// `text-align`. `direction` is not supported, so `start` is on the left, and `end` is parsed
+/// as `right`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextAlign {
     #[default]
+    Start,
+    /// For the UA stylesheet: `center` if the parent has the initial value, otherwise the value
+    /// of the parent. It never is a computed value.
+    InternalCenter,
     Left,
     Right,
     Center,
     Justify,
+    /// `-webkit-left`, `-webkit-right` and `-webkit-center` also move the blocks in the element
+    /// that are narrower than it. `<center>` and the `align` attribute give these values ("align
+    /// descendants" in the "Rendering" section of the HTML Standard).
+    WebkitLeft,
+    WebkitRight,
+    WebkitCenter,
 }
 
 /// `white-space`. `pre-wrap`/`pre-line`/`break-spaces` are not supported (`pre` was judged

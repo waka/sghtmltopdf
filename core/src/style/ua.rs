@@ -228,11 +228,11 @@ hr {
 }
 
 center {
-  text-align: center;
+  text-align: -webkit-center;
 }
 
 caption {
-  text-align: center;
+  text-align: -webkit-center;
 }
 
 thead, tbody, tfoot, table > tr {
@@ -243,8 +243,9 @@ tr, td, th {
   vertical-align: inherit;
 }
 
+/* The standard centers a `th` only if the `text-align` of its parent has the initial value. */
 th {
-  text-align: center;
+  text-align: -internal-center;
 }
 
 /* ===== Static rendering of form controls ===== */
@@ -531,6 +532,37 @@ mod tests {
         let style = style_of("<table><tr><th>x</th></tr></table>", "th");
         assert_eq!(style.font_weight, FontWeight::BOLD);
         assert_eq!(style.text_align, TextAlign::Center);
+    }
+
+    #[test]
+    fn table_header_cells_inherit_a_text_align_that_is_not_initial() {
+        // HTML Standard, Rendering, 15.3.8: the rule that centers a `th` applies if the computed
+        // `text-align` of the parent is the initial value.
+        let table = "<tr><th>x</th></tr></table>";
+        for (open, expected) in [
+            ("<table>", TextAlign::Center),
+            ("<table style='text-align: start'>", TextAlign::Center),
+            ("<table style='text-align: left'>", TextAlign::Left),
+            ("<table style='text-align: right'>", TextAlign::Right),
+            ("<table style='text-align: justify'>", TextAlign::Justify),
+            ("<div style='text-align: left'><table>", TextAlign::Left),
+            ("<table><thead align=right>", TextAlign::WebkitRight),
+            // A table sets these alignments back to the initial value.
+            ("<center><table>", TextAlign::Center),
+            ("<div align=right><table>", TextAlign::Center),
+        ] {
+            let style = style_of(&format!("{open}{table}"), "th");
+            assert_eq!(style.text_align, expected, "{open}");
+        }
+        for (cell, expected) in [
+            ("<th style='text-align: initial'>", TextAlign::Start),
+            ("<th style='text-align: inherit'>", TextAlign::Right),
+            ("<th style='text-align: left'>", TextAlign::Left),
+            ("<th align=center>", TextAlign::WebkitCenter),
+        ] {
+            let html = format!("<table style='text-align: right'><tr>{cell}x</th></tr></table>");
+            assert_eq!(style_of(&html, "th").text_align, expected, "{cell}");
+        }
     }
 
     #[test]

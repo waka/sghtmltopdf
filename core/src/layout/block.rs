@@ -10,7 +10,7 @@ use crate::pdf::PreparedImage;
 use crate::style::{
     BorderCollapse, BorderStyle, BoxSizing, BreakBetween, BreakInside, CaptionSide, Clear,
     ComputedStyle, Display, Float, Length, LengthPercentage, LengthPercentageOrAuto, MaxSize,
-    Overflow, Position, TableLayout,
+    Overflow, Position, TableLayout, TextAlign,
 };
 
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
@@ -2026,6 +2026,13 @@ fn solve_horizontal(
             // negative). Under `direction: rtl` margin-left should be recomputed instead, but
             // rtl itself is unsupported, so ltr is always assumed.
             let margin_left = resolve_lpa_or_zero(style.margin_left, containing_width);
+            let margin_right = resolve_lpa_or_zero(style.margin_right, containing_width);
+            let free = (remaining - margin_left - margin_right).max(0.0);
+            let margin_left = match style.parent_text_align {
+                TextAlign::WebkitCenter => margin_left + free / 2.0,
+                TextAlign::WebkitRight => margin_left + free,
+                _ => margin_left,
+            };
             let margin_right = containing_width - border_lr - padding_lr - width - margin_left;
             (width, margin_left, margin_right)
         }
