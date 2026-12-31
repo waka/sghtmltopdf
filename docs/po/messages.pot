@@ -4207,7 +4207,7 @@ msgstr ""
 
 #: src/supports/properties.md:22
 msgid ""
-"`block`/`inline`/`inline-block`/`list-item`/`table`/`table-row`/`table-cell`/`table-caption`/`flex`/`inline-flex`/`none`のみ。`grid`は対応([Grid](#grid)節)。`inline-flex`は[Flexbox](#flexbox)節。`inline-grid`・`table-row-group`等のテーブル内部値・`flow-root`は非対応。`<thead>`/`<tbody>`/`<tfoot>`はUAスタイルで`block`のままだが、行収集が透過するのでテーブルとして機能する"
+"`block`/`inline`/`inline-block`/`flow-root`/`list-item`/`table`/`table-row`/`table-cell`/`table-caption`/`flex`/`inline-flex`/`none`のみ。`grid`は対応([Grid](#grid)節)。`inline-flex`は[Flexbox](#flexbox)節。`inline-grid`・`table-row-group`等のテーブル内部値は非対応。`<thead>`/`<tbody>`/`<tfoot>`はUAスタイルで`block`のままだが、行収集が透過するのでテーブルとして機能する"
 msgstr ""
 
 #: src/supports/properties.md:23
@@ -4542,7 +4542,7 @@ msgid "`float`"
 msgstr ""
 
 #: src/supports/properties.md:67
-msgid "`none`/`left`/`right`。`width: auto`のshrink-to-fitに対応"
+msgid "`none`/`left`/`right`。`width: auto`のshrink-to-fitに対応。文中のfloatはその行と同じ高さに置く(`white-space: pre`の文中では次の行から)。ブロックからはみ出したfloatには、後続のブロックも回り込む([ストリーミングモード](../usage/cli/streaming.md)では、`<body>`直下の次の要素はfloatの下から始まる)"
 msgstr ""
 
 #: src/supports/properties.md:68

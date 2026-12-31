@@ -238,5 +238,5 @@ fn flush_grid_fragment(
         }),
         link: container.link.clone(),
     };
-    state.active_mut().boxes.push(fragment);
+    state.push_box(fragment);
 }

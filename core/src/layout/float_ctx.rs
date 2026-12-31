@@ -132,6 +132,21 @@ impl FloatContext {
         }
     }
 
+    /// How many floats are registered on each side, for [`Self::bottom_since`].
+    pub fn count(&self) -> (usize, usize) {
+        (self.left.len(), self.right.len())
+    }
+
+    /// The bottom edge of the lowest float registered since [`Self::count`] returned `count`
+    /// (negative infinity if there is none).
+    pub fn bottom_since(&self, count: (usize, usize)) -> f32 {
+        self.left[count.0..]
+            .iter()
+            .chain(&self.right[count.1..])
+            .map(|e| e.bottom)
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
     /// Return the `(available_left, available_width)` not occupied by floats in the band
     /// from `y` to `y+height` (used by `inline.rs` to decide line wrapping).
     pub fn available_band(
@@ -157,6 +172,17 @@ impl FloatContext {
             .fold(containing_right, f32::min);
 
         (left_edge, (right_edge - left_edge).max(0.0))
+    }
+
+    /// The bottom edge of the first float to end below `y` (where a box that has no room at `y`
+    /// is tried next).
+    pub fn next_bottom(&self, y: f32) -> Option<f32> {
+        self.left
+            .iter()
+            .chain(&self.right)
+            .map(|e| e.bottom)
+            .filter(|&bottom| bottom > y)
+            .min_by(f32::total_cmp)
     }
 
     /// The Y after pushing down past the lowest float on the `clear` side (or `current_y` if there is none).

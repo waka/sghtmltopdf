@@ -1,7 +1,7 @@
 //! A streaming writer that emits the PDF bytes to a [`Sink`] as each page is settled.
 //!
 //! Each page's content stream is built and written to the `Sink` the moment that page's
-//! [`Page`] is settled (CIDs are always the original glyph IDs; `render_box`/`render_line`
+//! [`Page`] is settled (CIDs are always the original glyph IDs; `render_boxes`/`render_line`
 //! are passed `remaps: None`). Font embedding (subsetting and building the `/CIDToGIDMap`
 //! stream) is done all at once when [`StreamingPdfWriter::finish`] is called,
 //! after every page has been processed.
@@ -31,7 +31,7 @@ use crate::style::{ComputedStyle, DocumentPage, PageRule};
 use super::color_font::{write_color_fonts, FontPlan};
 use super::document::{
     allocate_opacity_forms, alpha_gs_resource_name, collect_image_uses, collect_usage,
-    form_resource_name, render_box, write_document_info, write_resources, RefAllocator,
+    form_resource_name, render_boxes, write_document_info, write_resources, RefAllocator,
     RenderTarget, ALPHA_STEPS,
 };
 use super::file_id::{id_entry, FileIdHasher};
@@ -670,21 +670,19 @@ impl<S: Sink> StreamingPdfWriter<S> {
             plan: &self.font_plan,
             usages: &self.usages,
         };
-        for b in &page.boxes {
-            render_box(
-                &mut target,
-                b,
-                styles,
-                fonts,
-                &document.settings,
-                &text_fonts,
-                &self.image_ids,
-                background_images,
-                &self.alpha_gs_names,
-                &opacity_form_ids,
-                &mut pending_forms,
-            );
-        }
+        render_boxes(
+            &mut target,
+            &page.boxes,
+            styles,
+            fonts,
+            &document.settings,
+            &text_fonts,
+            &self.image_ids,
+            background_images,
+            &self.alpha_gs_names,
+            &opacity_form_ids,
+            &mut pending_forms,
+        );
         // The header, footer and margin boxes are page furniture, not document content.
         let mut overlay_forms = Vec::with_capacity(overlays.len());
         for overlay in &overlays {

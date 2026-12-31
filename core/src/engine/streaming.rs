@@ -24,12 +24,12 @@ use crate::html::{
 use crate::img::{DocumentImageCache, ImageFetcher};
 use crate::layout::{
     build_box_for_element, build_box_for_inline_run, build_box_for_table_run,
-    collapse_adjacent_margins, collect_completed_subtree_roots, has_visible_decoration,
-    layout_document_from_with_absolutes, layout_out_of_flow_root, resolve_background_images,
-    resolve_border, resolve_images, resolve_lpa_or_zero, resolve_padding,
-    resolve_width_and_horizontal_margins, shift_box_y_in_place, top_level_kind, LaidOutBox,
-    LayoutBox, Page, PageSettings, PositionedBox, PositionedKind, PositionedLeftovers,
-    StreamingPaginator, TopLevelKind,
+    collapse_adjacent_margins, collect_completed_subtree_roots, float_joins_inline_run,
+    has_visible_decoration, layout_document_from_with_absolutes, layout_out_of_flow_root,
+    lowest_float_bottom, resolve_background_images, resolve_border, resolve_images,
+    resolve_lpa_or_zero, resolve_padding, resolve_width_and_horizontal_margins,
+    shift_box_y_in_place, top_level_kind, LaidOutBox, LayoutBox, Page, PageSettings, PositionedBox,
+    PositionedKind, PositionedLeftovers, StreamingPaginator, TopLevelKind,
 };
 use crate::pdf::{
     DestinationScope, DocumentSetup, DocumentValues, ImageAssetCache, LinkSettings, PageRole,
@@ -197,6 +197,12 @@ fn lay_out_in_flow_item(
     state.cursor_y += laid_out.layout.margin_box_height();
     if in_flow {
         state.prev_margin_bottom = Some(laid_out.layout.margin.bottom);
+    }
+    // Each element is laid out on its own, so the next one cannot flow around a float that
+    // overflows this one. It goes below the float instead.
+    if let Some(bottom) = lowest_float_bottom(&laid_out).filter(|&y| y > state.cursor_y) {
+        state.cursor_y = bottom;
+        state.prev_margin_bottom = Some(0.0);
     }
     (laid_out, positioned)
 }
@@ -677,6 +683,18 @@ impl<S: Sink> Engine<S> {
                     .expect("the streaming state was used above")
                     .table_run
                     .push(node);
+                return Ok(());
+            }
+            TopLevelKind::Block
+                if state.table_run.is_empty()
+                    && float_joins_inline_run(
+                        &parser.dom(),
+                        &state.styles,
+                        &state.inline_run,
+                        node,
+                    ) =>
+            {
+                state.inline_run.push(node);
                 return Ok(());
             }
             TopLevelKind::Block => {}

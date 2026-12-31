@@ -249,6 +249,15 @@ fn whitespace_between_top_level_elements_takes_no_space() {
     assert_streaming_matches_batch("<body>\n <div>a</div>\n   \n <div>b</div>\n</body>");
 }
 
+/// A `<br>` between blocks is a line of its own, so it moves what follows it down.
+#[test]
+fn a_br_between_top_level_elements_leaves_an_empty_line() {
+    let with_br = assert_streaming_matches_batch("<body><div>a</div><br><div>b</div></body>");
+    let without = assert_streaming_matches_batch("<body><div>a</div><div>b</div></body>");
+    assert_eq!(with_br[0][0], without[0][0]);
+    assert_ne!(with_br[0][1], without[0][1]);
+}
+
 /// Text directly under `<body>` goes in an anonymous block (CSS2.1 9.2.1.1) and is drawn.
 #[test]
 fn text_directly_under_body_is_drawn() {
@@ -357,4 +366,42 @@ fn table_boxes_directly_under_body_are_drawn_where_batch_draws_them() {
             "{html}: {batch:?}"
         );
     }
+}
+
+/// A float directly in `<body>` joins the text before it.
+#[test]
+fn floats_in_text_are_drawn_where_batch_draws_them() {
+    let float = |side: &str| format!(r#"<span style="float: {side}; width: 50px">f</span>"#);
+    let (left, right) = (float("left"), float("right"));
+    for body in [
+        format!("one {right} two <b>three</b>{left} four<p>five</p>"),
+        format!("<p>one {right} two</p><p>three <b>four {left} five</b></p>"),
+        format!("<b>one {right}</b> two<p>three</p>"),
+    ] {
+        assert_streaming_matches_batch(&format!("<body>{body}</body>"));
+    }
+}
+
+/// Each top-level element is laid out on its own, so the next one starts below a float that
+/// overflows this one, where batch flows it around the float.
+#[test]
+fn an_element_after_an_overflowing_float_starts_below_it() {
+    let html = r#"<!doctype html><style>@page { margin: 0 } body { margin: 0 }</style>
+        <body><div><div style="float: left; width: 50px; height: 100px"></div></div>
+        <div>one</div><div>two</div></body>"#;
+    let texts = page_texts(&render(html, Mode::Streaming));
+    let positions: Vec<(f32, f32)> = texts[0]
+        .iter()
+        .map(|(tm, _)| {
+            let numbers: Vec<f32> = tm.split(' ').filter_map(|n| n.parse().ok()).collect();
+            (numbers[4], numbers[5])
+        })
+        .collect();
+    let [one, two] = positions[..] else {
+        panic!("expected two texts: {positions:?}");
+    };
+    let page_height = sghtmltopdf::layout::PageSettings::default().size.height;
+    assert_eq!((one.0, two.0), (0.0, 0.0));
+    let line = one.1 - two.1;
+    assert!(page_height - one.1 > 100.0 && page_height - one.1 < 100.0 + line);
 }

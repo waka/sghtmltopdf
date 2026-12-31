@@ -684,6 +684,7 @@ fn parse_display<'i>(input: &mut Parser<'i, '_>) -> Result<Display, ParseError<'
     let ident = input.expect_ident()?.clone();
     Ok(match_ignore_ascii_case! { &ident,
         "block" => Display::Block,
+        "flow-root" => Display::FlowRoot,
         "inline" => Display::Inline,
         "inline-block" => Display::InlineBlock,
         "table" => Display::Table,

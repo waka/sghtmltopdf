@@ -1305,7 +1305,17 @@ fn compute_content_width(
                 None,
                 &mut pos,
             );
-            lines.iter().map(|l| l.rect.width).fold(0.0f32, f32::max)
+            let text = lines.iter().map(|l| l.rect.width).fold(0.0f32, f32::max);
+            // With no line breaks, the floats in the text sit beside it.
+            spans
+                .iter()
+                .filter(|span| span.is_float)
+                .filter_map(|span| span.atomic.as_deref())
+                .map(|float| outer_content_width(float, styles, fonts, basis))
+                .fold(text, |width, float| match basis {
+                    Basis::Max => width + float,
+                    Basis::Min => width.max(float),
+                })
         }
         BoxContent::Blocks(children) => children
             .iter()

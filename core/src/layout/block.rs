@@ -13,14 +13,16 @@ use crate::style::{
     Overflow, Position, TableLayout,
 };
 
-use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, RelativeInset, TableSection};
+use super::box_tree::{
+    BoxContent, ImageBoxContent, InlineSpan, LayoutBox, RelativeInset, TableSection,
+};
 use super::flex::layout_flex;
 use super::float_ctx::FloatContext;
 use super::geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
 use super::grid::{layout_grid, LaidOutGrid};
 use super::inline::{
     apply_text_overflow, clear_word_width_cache, finish_line, layout_inline_content, shape_run,
-    LineBox,
+    InlineFloats, LineBox,
 };
 use super::table::{fills_containing_block, layout_table};
 
@@ -990,7 +992,7 @@ fn layout_box_impl(
     let (mut content, content_height) = match &b.content {
         BoxContent::Blocks(children) => {
             let mut cursor_y = content_y;
-            let mut max_float_bottom = content_y;
+            let floats_before = float_ctx.count();
             let mut laid_children: Vec<LaidOutBox> = Vec::with_capacity(children.len());
             for child in children {
                 let child_style = box_style(child, styles);
@@ -1022,14 +1024,25 @@ fn layout_box_impl(
                         cursor_y,
                         pos,
                     );
-                    let float_top = child_laid.layout.content.y
-                        - child_laid.layout.padding.top
-                        - child_laid.layout.border.top
-                        - child_laid.layout.margin.top;
-                    max_float_bottom =
-                        max_float_bottom.max(float_top + child_laid.layout.margin_box_height());
                     laid_children.push(child_laid);
                     continue;
+                }
+
+                if let BoxContent::Inline(spans) = &child.content {
+                    if spans.iter().any(|span| span.is_float) {
+                        cursor_y = layout_text_with_floats(
+                            spans,
+                            styles,
+                            fonts,
+                            content_width,
+                            content_x,
+                            cursor_y,
+                            float_ctx,
+                            pos,
+                            &mut laid_children,
+                        );
+                        continue;
+                    }
                 }
 
                 let child_margin_top = resolve_lpa_or_zero(child_style.margin_top, content_width);
@@ -1057,10 +1070,16 @@ fn layout_box_impl(
                 cursor_y += child_laid.layout.margin_box_height();
                 laid_children.push(child_laid);
             }
-            // If a direct float child extends below the normal flow, extend the auto height
-            // by that much (a shallow implementation of CSS2.1 10.6.7 that does not propagate
-            // to grandchildren; a known simplification).
-            let auto_height = cursor_y.max(max_float_bottom) - content_y;
+            // Only a box that establishes a formatting context grows to contain its floats,
+            // however deep they are (CSS2.1 section 10.6.7). They overflow any other block
+            // (section 10.6.3).
+            let content_bottom = if own_formatting_context || establishes_formatting_context(&style)
+            {
+                float_ctx.bottom_since(floats_before).max(cursor_y)
+            } else {
+                cursor_y
+            };
+            let auto_height = content_bottom - content_y;
             let height = resolve_used_height(&style, &padding, &border, content_width, auto_height);
             (LaidOutContent::Blocks(laid_children), height)
         }
@@ -1072,7 +1091,7 @@ fn layout_box_impl(
                 content_width,
                 content_x,
                 content_y,
-                Some(&*float_ctx),
+                Some(&mut InlineFloats::new(styles, fonts, float_ctx)),
                 // An anonymous box has no style of its own (`style` holds the initial values).
                 b.node.is_some().then_some(&style),
                 pos,
@@ -1082,7 +1101,16 @@ fn layout_box_impl(
             place_atomic_inlines(&mut lines);
             // `text-overflow: ellipsis` is applied as post-processing after line layout.
             apply_text_overflow(&mut lines, &style, content_width, fonts);
-            let lines_height: f32 = lines.iter().map(|line| line.rect.height).sum();
+            // The lines follow each other with no space between them, except where one starts at
+            // the bottom of a float: after a `<br clear>`, or with no room beside it. (The
+            // threshold keeps f32 rounding out of the sum.)
+            let mut lines_height = 0.0;
+            let mut line_bottom = content_y;
+            for line in &lines {
+                let gap = line.rect.y - line_bottom;
+                lines_height += line.rect.height + if gap > 0.01 { gap } else { 0.0 };
+                line_bottom = line.rect.y + line.rect.height;
+            }
             let height =
                 resolve_used_height(&style, &padding, &border, content_width, lines_height);
             (LaidOutContent::Inline(lines), height)
@@ -1272,7 +1300,7 @@ fn layout_list_marker(
 /// it can decide the placement coordinates (and getting an accurate width requires resolving
 /// auto-size for a replaced element such as `<img>`, so the precomputation cannot be skipped).
 #[allow(clippy::too_many_arguments)]
-fn layout_float_child(
+pub(super) fn layout_float_child(
     child: &LayoutBox,
     child_style: &ComputedStyle,
     styles: &HashMap<NodeId, Rc<ComputedStyle>>,
@@ -1283,15 +1311,7 @@ fn layout_float_child(
     preferred_top: f32,
     pos: &mut PosCtx,
 ) -> LaidOutBox {
-    let (_, padding, border, margin, child_content_width) =
-        resolve_box_geometry(child, styles, fonts, containing_width, None, pos.cb_height);
-    let margin_box_width = margin.left
-        + border.left
-        + padding.left
-        + child_content_width
-        + padding.right
-        + border.right
-        + margin.right;
+    let margin_box_width = float_margin_box_width(child, styles, fonts, containing_width, pos);
 
     let (float_x, float_y) = float_ctx.place(
         child_style.float,
@@ -1319,6 +1339,89 @@ fn layout_float_child(
         child_laid.layout.margin_box_height(),
     );
     child_laid
+}
+
+/// The width of a float's margin box in a block `containing_width` wide.
+pub(super) fn float_margin_box_width(
+    float: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    containing_width: f32,
+    pos: &PosCtx,
+) -> f32 {
+    let (_, padding, border, margin, content_width) =
+        resolve_box_geometry(float, styles, fonts, containing_width, None, pos.cb_height);
+    margin.left
+        + border.left
+        + padding.left
+        + content_width
+        + padding.right
+        + border.right
+        + margin.right
+}
+
+/// Lay out the text `spans` with the floats in it from `y` down, in a block that starts at `x`
+/// and is `width` wide. Adds the lines and the floats to `out` as siblings, the lines in an
+/// anonymous block for each run of them between two floats, and returns the bottom of the text.
+#[allow(clippy::too_many_arguments)]
+fn layout_text_with_floats(
+    spans: &[InlineSpan],
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    width: f32,
+    x: f32,
+    y: f32,
+    float_ctx: &mut FloatContext,
+    pos: &mut PosCtx,
+    out: &mut Vec<LaidOutBox>,
+) -> f32 {
+    let mut floats = InlineFloats::new(styles, fonts, float_ctx);
+    let mut lines = layout_inline_content(
+        spans,
+        styles,
+        fonts,
+        width,
+        x,
+        y,
+        Some(&mut floats),
+        None,
+        pos,
+    );
+    place_atomic_inlines(&mut lines);
+    let mut lines = lines.into_iter();
+    let mut taken = 0;
+    let mut bottom = y;
+    let mut add_lines = |out: &mut Vec<LaidOutBox>, lines: Vec<LineBox>| {
+        let Some(last) = lines.last() else {
+            return;
+        };
+        let top = std::mem::replace(&mut bottom, last.rect.y + last.rect.height);
+        out.push(LaidOutBox {
+            node: None,
+            layout: Layout {
+                content: Rect {
+                    x,
+                    y: top,
+                    width,
+                    height: bottom - top,
+                },
+                ..Layout::default()
+            },
+            fragmentation: FragmentationHints::from(&ComputedStyle::default()),
+            has_visible_decoration: false,
+            is_float: false,
+            content: LaidOutContent::Inline(lines),
+            marker: None,
+            link: None,
+        });
+    };
+    for (line, float) in floats.placed {
+        add_lines(out, lines.by_ref().take(line - taken).collect());
+        taken = line;
+        out.push(float);
+    }
+    add_lines(out, lines.collect());
+    bottom
 }
 
 /// Resolves the visual offset `(dx, dy)` from the top/right/bottom/left of a
@@ -1836,14 +1939,35 @@ fn intrinsic_ratio(image: &ImageBoxContent) -> Option<f32> {
 /// (CSS2.1 section 9.4.1). Flex and grid items do too, but that follows from their parent,
 /// so their callers say so through `layout_box_impl`'s `own_formatting_context`. The root
 /// element is left out: its margins are 0 by default, and it is laid out as an ordinary block.
-fn establishes_formatting_context(style: &ComputedStyle) -> bool {
+pub(crate) fn establishes_formatting_context(style: &ComputedStyle) -> bool {
     style.float != Float::None
         || style.position.is_out_of_flow()
         || style.overflow != Overflow::Visible
         || matches!(
             style.display,
-            Display::InlineBlock | Display::TableCell | Display::TableCaption
+            Display::InlineBlock | Display::FlowRoot | Display::TableCell | Display::TableCaption
         )
+}
+
+/// The bottom margin edge of the lowest float in the flow of `b`, where it can reach below `b`.
+pub(crate) fn lowest_float_bottom(b: &LaidOutBox) -> Option<f32> {
+    let LaidOutContent::Blocks(children) = &b.content else {
+        return None;
+    };
+    if b.fragmentation.clips {
+        return None;
+    }
+    children
+        .iter()
+        .filter_map(|child| {
+            if child.is_float {
+                let top = child.layout.border_box().y - child.layout.margin.top;
+                Some(top + child.layout.margin_box_height())
+            } else {
+                lowest_float_bottom(child)
+            }
+        })
+        .reduce(f32::max)
 }
 
 /// Apply parent/child and empty-block margin collapsing.
@@ -1864,7 +1988,8 @@ fn apply_margin_collapse(
     // margins collapse into one (moved up so `margin_box_height` is that single collapsed
     // value). It then collapses with the sibling above against that value, preventing a double margin.
     let content_is_empty = match content {
-        LaidOutContent::Blocks(children) | LaidOutContent::Flex(children) => children.is_empty(),
+        LaidOutContent::Blocks(children) => children.iter().all(|child| child.is_float),
+        LaidOutContent::Flex(children) => children.is_empty(),
         // A `<div></div>` with no children becomes an empty `Inline`.
         LaidOutContent::Inline(lines) => lines.is_empty(),
         LaidOutContent::Grid(grid) => grid.rows.iter().all(|row| row.items.is_empty()),
@@ -2637,24 +2762,6 @@ mod tests {
         // child (a) still applies: max(20, 30) = 30. Including the float in the collapsing
         // would skew this value (a float has no margin and would count as 0).
         assert_eq!(b_box.layout.content.y, 40.0);
-    }
-
-    #[test]
-    fn container_auto_height_expands_to_include_a_taller_float_child() {
-        let dom = html::parse(br#"<div class="outer"><div class="f">F</div></div>"#);
-        let ua = user_agent_stylesheet();
-        let author =
-            parse_stylesheet("body { margin: 0; } .f { float: left; width: 50px; height: 200px; }");
-        let styles = compute_styles(&dom, &ua, &author);
-        let tree = build_box_tree(&dom, &styles);
-        let fonts = test_fonts();
-        let laid = layout_document(&tree, &styles, &fonts, 800.0);
-
-        let mut divs = Vec::new();
-        find_all(&dom, dom.document(), "div", &mut divs);
-        let outer_box = find_laid_out(&laid, divs[0]).expect("outer not found");
-
-        assert_eq!(outer_box.layout.content.height, 200.0);
     }
 
     #[test]

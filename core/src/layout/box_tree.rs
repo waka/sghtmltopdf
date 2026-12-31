@@ -236,6 +236,9 @@ pub struct InlineSpan {
     /// An atomic box for `display: inline-block`. When `Some`, `text` is empty and this span
     /// represents "one box, not text".
     pub atomic: Option<Box<LayoutBox>>,
+    /// Whether `atomic` is a float: it is taken out of the line it is in and placed at the edge
+    /// of the block, level with that line (CSS2.1 section 9.5.1).
+    pub is_float: bool,
     /// The href of the `<a href>` enclosing this text. Many runs are generated under the
     /// same link, so it is shared through an `Rc`.
     pub link: Option<Rc<str>>,
@@ -309,6 +312,7 @@ impl InlineSpan {
             is_first_letter: false,
             is_forced_break: false,
             atomic: None,
+            is_float: false,
             link: context.link.clone(),
             background_color: context.background_color,
             relative_insets: context.relative_insets.clone(),
@@ -325,10 +329,19 @@ impl InlineSpan {
             is_first_letter: false,
             is_forced_break: false,
             atomic: Some(Box::new(atomic)),
+            is_float: false,
             link: context.link.clone(),
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
             outside_inline_element: false,
+        }
+    }
+
+    /// A float with text before it in the block it is in.
+    fn float(node: NodeId, float: LayoutBox) -> Self {
+        Self {
+            is_float: true,
+            ..Self::atomic(node, float, &InlineContext::default())
         }
     }
 
@@ -342,6 +355,7 @@ impl InlineSpan {
             is_first_letter: false,
             is_forced_break: true,
             atomic: None,
+            is_float: false,
             link: None,
             background_color: RgbaColor::TRANSPARENT,
             relative_insets: Vec::new(),
@@ -458,6 +472,19 @@ pub(crate) fn top_level_kind(
     }
 }
 
+/// Whether the child `node` of `<body>`, a [`TopLevelKind::Block`], is a float in the text of the
+/// run of inline content `run` before it, and so joins the run.
+pub(crate) fn float_joins_inline_run(
+    dom: &Dom,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    run: &[NodeId],
+    node: NodeId,
+) -> bool {
+    run.iter()
+        .find(|&&n| child_kind(dom, styles, n) == ChildKind::Inline)
+        .is_some_and(|&text| is_float_in_text(styles, node, text))
+}
+
 /// Build the anonymous block box that wraps a run of consecutive inline-level children of
 /// `<body>` (CSS2.1 9.2.1.1), as `build_children_boxes` does in batch. `None` when the run
 /// holds nothing but collapsible whitespace, which generates no box between blocks.
@@ -471,11 +498,17 @@ pub(crate) fn build_box_for_inline_run(
         match child_kind(dom, styles, node) {
             ChildKind::Inline => collect_spans(dom, styles, node, &mut spans),
             ChildKind::Whitespace => push_collapsible_whitespace(dom, styles, node, &mut spans),
-            ChildKind::Block | ChildKind::TablePart | ChildKind::None => {}
+            // A float ([`float_joins_inline_run`]).
+            ChildKind::Block => {
+                if let Some(b) = build_box_for_element(dom, styles, node) {
+                    spans.push(InlineSpan::float(node, b));
+                }
+            }
+            ChildKind::TablePart | ChildKind::None => {}
         }
     }
     let mut boxes = Vec::new();
-    flush_pending_spans(&mut spans, &mut boxes);
+    flush_pending_spans(styles, &mut spans, &mut boxes);
     boxes.pop()
 }
 
@@ -554,7 +587,7 @@ fn build_element_box(
         // A `Vec` reserves room for at least 4 elements on its first push. In a document with
         // many boxes holding a single text (table cells, say) that slack simply accumulates.
         spans.shrink_to_fit();
-        BoxContent::Inline(spans)
+        text_content(spans)
     };
 
     Some(LayoutBox::for_node(node, content))
@@ -707,7 +740,7 @@ fn build_children_boxes(
     while let Some((&child, after)) = rest.split_first() {
         let kind = child_kind(dom, styles, child);
         if kind == ChildKind::TablePart {
-            flush_pending_spans(&mut pending_spans, &mut result);
+            flush_pending_spans(styles, &mut pending_spans, &mut result);
             let (run, after_run) = rest.split_at(table_run_len(dom, styles, rest));
             result.extend(build_box_for_table_run(dom, styles, run));
             rest = after_run;
@@ -717,10 +750,18 @@ fn build_children_boxes(
         match kind {
             ChildKind::None | ChildKind::TablePart => {}
             ChildKind::Block => {
-                flush_pending_spans(&mut pending_spans, &mut result);
+                let in_text = has_content(styles, &pending_spans)
+                    && is_float_in_text(styles, child, first_text(&pending_spans, child));
+                if !in_text {
+                    flush_pending_spans(styles, &mut pending_spans, &mut result);
+                }
                 if let Some(mut b) = build_box_for_element(dom, styles, child) {
                     apply_list_item_marker(styles, child, &mut b, &mut list_item_counter);
-                    result.push(b);
+                    if in_text {
+                        pending_spans.push(InlineSpan::float(child, b));
+                    } else {
+                        result.push(b);
+                    }
                 }
             }
             ChildKind::Inline => collect_spans(dom, styles, child, &mut pending_spans),
@@ -729,7 +770,7 @@ fn build_children_boxes(
             }
         }
     }
-    flush_pending_spans(&mut pending_spans, &mut result);
+    flush_pending_spans(styles, &mut pending_spans, &mut result);
 
     result
 }
@@ -860,6 +901,7 @@ fn apply_first_letter(node: NodeId, style: &ComputedStyle, spans: &mut Vec<Inlin
             is_first_letter: true,
             is_forced_break: false,
             atomic: None,
+            is_float: false,
             link: spans[span_index].link.clone(),
             background_color: spans[span_index].background_color,
             relative_insets: spans[span_index].relative_insets.clone(),
@@ -1154,7 +1196,7 @@ fn build_inline_block_box(
         // A `Vec` reserves room for at least 4 elements on its first push. In a document with
         // many boxes holding a single text (table cells, say) that slack simply accumulates.
         spans.shrink_to_fit();
-        BoxContent::Inline(spans)
+        text_content(spans)
     };
 
     let mut b = LayoutBox::for_node(node, content);
@@ -1238,7 +1280,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
             }
             // An element always becomes its own item, so the text accumulated so far is
             // settled as an anonymous item first.
-            flush_pending_spans(&mut pending_spans, &mut items);
+            flush_pending_item(&mut pending_spans, &mut items);
             if let Some(item) = build_box_for_element(dom, styles, child) {
                 items.push(item);
             }
@@ -1246,7 +1288,7 @@ fn build_flex_box(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: 
             collect_spans(dom, styles, child, &mut pending_spans);
         }
     }
-    flush_pending_spans(&mut pending_spans, &mut items);
+    flush_pending_item(&mut pending_spans, &mut items);
 
     FlexBox { items }
 }
@@ -1558,19 +1600,83 @@ fn read_rowspan(dom: &Dom, node: NodeId) -> usize {
         .unwrap_or(1)
 }
 
-fn flush_pending_spans(pending: &mut Vec<InlineSpan>, result: &mut Vec<LayoutBox>) {
-    // Whitespace-only text creates no anonymous block (CSS2.1 9.2.2.1).
-    // An atomic box (an inline `<img>` or `display: inline-block`) is meaningful content even
-    // with an empty `text`, though, so one alone is enough to create an anonymous block
-    let has_meaningful_content = pending
-        .iter()
-        .any(|span| span.atomic.is_some() || !white_space::is_collapsible_only(&span.text));
-    if has_meaningful_content {
-        let mut spans = std::mem::take(pending);
-        spans.shrink_to_fit();
-        result.push(LayoutBox::anonymous(BoxContent::Inline(spans)));
+/// Turn a run of inline content between blocks into an anonymous block, or drop it if it makes
+/// no line: whitespace that collapses away creates no box (CSS2.1 9.2.2.1). A `<br>` does make
+/// a line, and so does whitespace that `white-space: pre` preserves.
+fn flush_pending_spans(
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    pending: &mut Vec<InlineSpan>,
+    result: &mut Vec<LayoutBox>,
+) {
+    if has_content(styles, pending) {
+        push_anonymous_block(pending, result);
     }
     pending.clear();
+}
+
+/// Turn the text between two elements of a flex or grid container into an anonymous item. Text
+/// of nothing but whitespace makes no item, preserved or not (CSS Flexbox 4).
+fn flush_pending_item(pending: &mut Vec<InlineSpan>, items: &mut Vec<LayoutBox>) {
+    if pending.iter().any(|span| !is_white_space(span)) {
+        push_anonymous_block(pending, items);
+    }
+    pending.clear();
+}
+
+/// Whether a span is nothing but whitespace. An atomic box (an inline `<img>` or
+/// `display: inline-block`) is content, though its `text` is empty.
+fn is_white_space(span: &InlineSpan) -> bool {
+    span.atomic.is_none() && white_space::is_collapsible_only(&span.text)
+}
+
+fn push_anonymous_block(pending: &mut Vec<InlineSpan>, result: &mut Vec<LayoutBox>) {
+    let mut spans = std::mem::take(pending);
+    spans.shrink_to_fit();
+    result.push(LayoutBox::anonymous(text_content(spans)));
+}
+
+/// Whether `spans` hold anything to lay out: see [`flush_pending_spans`].
+fn has_content(styles: &HashMap<NodeId, Rc<ComputedStyle>>, spans: &[InlineSpan]) -> bool {
+    let is_preserved = |span: &InlineSpan| {
+        !span.text.is_empty()
+            && styles.get(&span.node).map(|s| s.white_space) == Some(WhiteSpace::Pre)
+    };
+    spans
+        .iter()
+        .any(|span| span.is_forced_break || is_preserved(span) || !is_white_space(span))
+}
+
+/// The content of a box that holds the text `spans`. Text with floats in it goes in an anonymous
+/// block, because the block layout around it places the floats.
+fn text_content(spans: Vec<InlineSpan>) -> BoxContent {
+    if spans.iter().any(|span| span.is_float) {
+        BoxContent::Blocks(vec![LayoutBox::anonymous(BoxContent::Inline(spans))])
+    } else {
+        BoxContent::Inline(spans)
+    }
+}
+
+/// Whether `node` is a float to place level with the line of text it is in. `text` is the first
+/// text of that block, whose `white-space` holds for all of it (`layout::inline`): the path for
+/// `pre` cannot handle boxes in the text.
+fn is_float_in_text(
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    node: NodeId,
+    text: NodeId,
+) -> bool {
+    let is_float = |s: &Rc<ComputedStyle>| {
+        s.float != Float::None && s.display != Display::None && !s.position.is_out_of_flow()
+    };
+    let is_pre = |s: &Rc<ComputedStyle>| s.white_space == WhiteSpace::Pre;
+    styles.get(&node).is_some_and(is_float) && !styles.get(&text).is_some_and(is_pre)
+}
+
+/// The node of the first text in `spans`, or `node` if there is none.
+fn first_text(spans: &[InlineSpan], node: NodeId) -> NodeId {
+    spans
+        .iter()
+        .find(|span| span.atomic.is_none())
+        .map_or(node, |span| span.node)
 }
 
 fn child_kind(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: NodeId) -> ChildKind {
@@ -1590,6 +1696,7 @@ fn child_kind(dom: &Dom, styles: &HashMap<NodeId, Rc<ComputedStyle>>, node: Node
                 // out as a block).
                 Some(Display::InlineBlock) | Some(Display::InlineFlex) => ChildKind::Inline,
                 Some(Display::Block)
+                | Some(Display::FlowRoot)
                 | Some(Display::Table)
                 | Some(Display::ListItem)
                 | Some(Display::Flex)
@@ -1648,6 +1755,17 @@ fn collect_spans_in_context(
     context: &InlineContext,
     out: &mut Vec<InlineSpan>,
 ) {
+    // The computed style of a text node repeats even the `float` of its parent.
+    let is_text =
+        node.pseudo_element_of().is_none() && matches!(dom.node(node).data, NodeData::Text { .. });
+    if !is_text && is_float_in_text(styles, node, first_text(out, node)) {
+        if let Some(mut float) = build_box_for_element(dom, styles, node) {
+            // A link around the float does not reach its text, so the whole box is one.
+            float.link = float.link.or_else(|| context.link.clone());
+            out.push(InlineSpan::float(node, float));
+        }
+        return;
+    }
     if node.pseudo_element_of().is_some() {
         collect_pseudo_element_spans(styles, node, context, out);
         return;

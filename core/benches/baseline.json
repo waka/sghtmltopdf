@@ -31,7 +31,7 @@
       "alloc_bytes": 51623679,
       "peak_live_bytes": 25079442,
       "pages": 12,
-      "pdf_bytes": 95013
+      "pdf_bytes": 94760
     },
     {
       "name": "engine/batch/flexbox",
@@ -191,7 +191,7 @@
       "alloc_bytes": 49913062,
       "peak_live_bytes": 24450798,
       "pages": 12,
-      "pdf_bytes": 95008
+      "pdf_bytes": 94755
     },
     {
       "name": "engine/streaming/flexbox",
@@ -490,8 +490,8 @@
       "alloc_count": 0,
       "alloc_bytes": 0,
       "peak_live_bytes": 0,
-      "pages": 23,
-      "pdf_bytes": 176254
+      "pages": 22,
+      "pdf_bytes": 175105
     },
     {
       "name": "cli/report_header_footer_html",
