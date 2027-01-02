@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crate::html::NodeId;
 use crate::layout::{
-    resolve_border, EdgeSizes, LaidOutBox, LaidOutTable, LaidOutTableRow, PageSettings,
+    resolve_border, EdgeSizes, LaidOutBox, LaidOutTable, LaidOutTableRow, PageSettings, Rect,
 };
 use crate::style::{BorderStyle, ComputedStyle, Length, RgbaColor};
 
@@ -58,31 +58,40 @@ pub(super) fn resolve_collapsed_cells(
             resolve_collapsed_cell(cell, &own.unwrap_or_default(), all_cells, rows, styles)
         })
         .collect();
+    // A page can hold thousands of cells, so the neighbours are looked up by the edge they share
+    // with a cell instead of comparing every pair.
+    let by_right = CellsByEdge::new(all_cells, |b| b.x + b.width);
+    let by_bottom = CellsByEdge::new(all_cells, |b| b.y + b.height);
     for (i, cell) in all_cells.iter().enumerate() {
         let rect = cell.layout.border_box();
+        let row_above = rows.row_starting_at(rect.y).and_then(|r| r.checked_sub(1));
         // Where the borders drawn along the left and the top edge end. Of several with
         // different widths the widest counts, for the cell not to cover it.
-        let mut left: Option<f32> = None;
-        let mut top: Option<f32> = None;
-        let row_above = rows.row_starting_at(rect.y).and_then(|r| r.checked_sub(1));
-        for (other, other_resolved) in all_cells.iter().zip(&resolved) {
-            let o = other.layout.border_box();
-            let (content, padding) = (other.layout.content, other.layout.padding);
-            let (right, bottom) = (o.x + o.width, o.y + o.height);
-            if (right - rect.x).abs() < COLLAPSE_EPSILON
-                && collapse_ranges_overlap(rect.y, rect.y + rect.height, o.y, bottom)
-            {
-                let end = content.x + content.width + padding.right + other_resolved.right.0;
-                left = Some(left.map_or(end, |x| x.max(end)));
-            }
-            // The space for the row borders may lie between the cell and the ones above.
-            let above = (bottom - rect.y).abs() < COLLAPSE_EPSILON
-                || row_above.is_some_and(|r| rows.row_ending_at(bottom) == Some(r));
-            if above && collapse_ranges_overlap(rect.x, rect.x + rect.width, o.x, right) {
-                let end = content.y + content.height + padding.bottom + other_resolved.bottom.0;
-                top = Some(top.map_or(end, |y| y.max(end)));
-            }
-        }
+        let left = by_right
+            .at(rect.x)
+            .filter(|&n| {
+                let o = all_cells[n].layout.border_box();
+                collapse_ranges_overlap(rect.y, rect.y + rect.height, o.y, o.y + o.height)
+            })
+            .map(|n| {
+                let (content, padding) = (all_cells[n].layout.content, all_cells[n].layout.padding);
+                content.x + content.width + padding.right + resolved[n].right.0
+            })
+            .reduce(f32::max);
+        // The space for the row borders may lie between the cell and the ones above.
+        let end_of_row_above = row_above.map(|r| rows.rows[r].cells_bottom);
+        let mut top = by_bottom
+            .at(rect.y)
+            .chain(end_of_row_above.into_iter().flat_map(|y| by_bottom.at(y)))
+            .filter(|&n| {
+                let o = all_cells[n].layout.border_box();
+                collapse_ranges_overlap(rect.x, rect.x + rect.width, o.x, o.x + o.width)
+            })
+            .map(|n| {
+                let (content, padding) = (all_cells[n].layout.content, all_cells[n].layout.padding);
+                content.y + content.height + padding.bottom + resolved[n].bottom.0
+            })
+            .reduce(f32::max);
         if let (None, Some(r)) = (top, row_above) {
             // No cell above: the row draws the border there (see [`render_collapsed_row_gaps`]).
             let style = cell.node.and_then(|n| styles.get(&n)).map(Rc::as_ref);
@@ -100,6 +109,33 @@ pub(super) fn resolve_collapsed_cells(
         }
     }
     resolved
+}
+
+/// The cells of a table sorted by where one of their edges is, to find those that end at a given
+/// place.
+struct CellsByEdge(Vec<(f32, usize)>);
+
+impl CellsByEdge {
+    fn new(all_cells: &[&LaidOutBox], edge: impl Fn(&Rect) -> f32) -> Self {
+        let mut cells: Vec<(f32, usize)> = all_cells
+            .iter()
+            .enumerate()
+            .map(|(i, cell)| (edge(&cell.layout.border_box()), i))
+            .collect();
+        cells.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        Self(cells)
+    }
+
+    /// The indices of the cells whose edge is at `position`.
+    fn at(&self, position: f32) -> impl Iterator<Item = usize> + '_ {
+        let start = self
+            .0
+            .partition_point(|&(edge, _)| edge <= position - COLLAPSE_EPSILON);
+        self.0[start..]
+            .iter()
+            .take_while(move |&&(edge, _)| edge < position + COLLAPSE_EPSILON)
+            .map(|&(_, i)| i)
+    }
 }
 
 /// Under `border-collapse: collapse`, merge `cell`'s borders with its neighbours'. The padding is
