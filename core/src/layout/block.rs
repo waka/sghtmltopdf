@@ -333,6 +333,12 @@ pub enum PositionedKind {
 /// The absolute positioning context carried around during layout.
 /// Passed to descendants by `&mut`, like `float_ctx`.
 pub(super) struct PosCtx<'a> {
+    /// The style of the element an anonymous box sits in, while that box is laid out.
+    /// An anonymous box inherits from it (CSS 2.1 9.2.1.1) but has no node of its own to
+    /// look the style up by, so the parent hands it down here. It lives on the one context
+    /// rather than on every `LayoutBox`, where it would cost 16 bytes on each of the
+    /// millions of boxes a large table builds.
+    anonymous_parent_style: Option<Rc<ComputedStyle>>,
     /// The current containing block for `absolute` (the nearest positioned ancestor's
     /// padding box, or the first page's content area if there is none).
     abs_cb: AbsCB,
@@ -371,6 +377,7 @@ impl<'a> PosCtx<'a> {
 
     pub(super) fn new(out: &'a mut Vec<PositionedBox>, page_size: (f32, f32)) -> Self {
         Self {
+            anonymous_parent_style: None,
             abs_cb: AbsCB::InitialPage,
             page_size,
             // The root's percentage heights stay `auto`. The initial containing block (the
@@ -1044,6 +1051,13 @@ fn layout_box_impl(
                     cursor_y -= prev_margin_bottom + child_margin_top - collapsed;
                 }
 
+                // An anonymous child has no style of its own: it inherits from this box
+                // (CSS 2.1 9.2.1.1). Hand the style down for the duration of its layout.
+                let saved_parent_style = if child.node.is_none() {
+                    pos.anonymous_parent_style.replace(Rc::new(style.clone()))
+                } else {
+                    pos.anonymous_parent_style.take()
+                };
                 let child_laid = layout_box(
                     child,
                     styles,
@@ -1054,6 +1068,7 @@ fn layout_box_impl(
                     cursor_y,
                     pos,
                 );
+                pos.anonymous_parent_style = saved_parent_style;
                 cursor_y += child_laid.layout.margin_box_height();
                 laid_children.push(child_laid);
             }
@@ -1065,6 +1080,18 @@ fn layout_box_impl(
             (LaidOutContent::Blocks(laid_children), height)
         }
         BoxContent::Inline(spans) => {
+            // An anonymous box has no style of its own (`style` holds the initial values):
+            // it inherits from the element it sits in (CSS 2.1 9.2.1.1), which is what puts
+            // a lone inline-block on the right in a `text-align: right` parent. Taken before
+            // `pos` is borrowed for the call below.
+            let inherited_style = match b.node {
+                Some(_) => None,
+                None => pos.anonymous_parent_style.clone(),
+            };
+            let own_or_inherited = match b.node {
+                Some(_) => Some(&style),
+                None => inherited_style.as_deref(),
+            };
             let mut lines = layout_inline_content(
                 spans,
                 styles,
@@ -1073,8 +1100,7 @@ fn layout_box_impl(
                 content_x,
                 content_y,
                 Some(&*float_ctx),
-                // An anonymous box has no style of its own (`style` holds the initial values).
-                b.node.is_some().then_some(&style),
+                own_or_inherited,
                 pos,
             );
             // An inline-level `display: inline-block` box is moved to its final coordinates at
