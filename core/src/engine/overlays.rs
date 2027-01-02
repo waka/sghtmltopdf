@@ -7,8 +7,7 @@ use std::path::PathBuf;
 use crate::fonts::{load_new_font_faces, FontCollection, FontView, SystemFonts};
 use crate::img::{DocumentImageCache, ImageFetcher};
 use crate::layout::{
-    paginate_document, paginate_document_with_absolutes, resolve_background_images, EdgeSizes,
-    PageSettings, Rect,
+    paginate_document_on_one_page, resolve_background_images, EdgeSizes, PageSettings, Rect,
 };
 use crate::pdf::{DocumentSetup, DocumentValues, ImageAssetCache, PageOverlay, SvgFontDb};
 use crate::style::{
@@ -267,10 +266,7 @@ fn layout_overlay<E>(
         zoom,
         smart_shrinking,
         deadline,
-        |dom, settings| match image_cache {
-            Some(images) => paginate_document_with_absolutes(dom, &styles, fonts, settings, images),
-            None => paginate_document(dom, &styles, fonts, settings),
-        },
+        |dom, settings| paginate_document_on_one_page(dom, &styles, fonts, settings, image_cache),
     )?;
     let background_images = if let Some(images) = image_cache {
         resolve_background_images(&styles, images)
