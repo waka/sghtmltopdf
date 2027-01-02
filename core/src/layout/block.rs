@@ -1044,16 +1044,29 @@ fn layout_box_impl(
                     cursor_y -= prev_margin_bottom + child_margin_top - collapsed;
                 }
 
-                let child_laid = layout_box(
-                    child,
-                    styles,
-                    fonts,
-                    content_width,
-                    float_ctx,
-                    content_x,
-                    cursor_y,
-                    pos,
-                );
+                let child_laid = if avoids_floats(child, &child_style) {
+                    layout_box_avoiding_floats(
+                        child,
+                        styles,
+                        fonts,
+                        content_width,
+                        float_ctx,
+                        content_x,
+                        &mut cursor_y,
+                        pos,
+                    )
+                } else {
+                    layout_box(
+                        child,
+                        styles,
+                        fonts,
+                        content_width,
+                        float_ctx,
+                        content_x,
+                        cursor_y,
+                        pos,
+                    )
+                };
                 cursor_y += child_laid.layout.margin_box_height();
                 laid_children.push(child_laid);
             }
@@ -1265,6 +1278,87 @@ fn layout_list_marker(
         height,
         fonts,
     ))
+}
+
+/// Whether a normal-flow block-level box must keep its border box clear of floats
+/// (CSS2.1 9.5): a table, a block-level replaced element, or a box that establishes a new
+/// block formatting context (`overflow` other than `visible`, flex and grid containers).
+fn avoids_floats(b: &LayoutBox, style: &ComputedStyle) -> bool {
+    matches!(
+        b.content,
+        BoxContent::Table(_) | BoxContent::Image(_) | BoxContent::Flex(_) | BoxContent::Grid(_)
+    ) || (b.node.is_some() && style.overflow.clips())
+}
+
+/// Lay out a box that must not overlap floats (see [`avoids_floats`]).
+///
+/// It is laid out where the flow puts it first. If its border box then overlaps a float,
+/// it moves beside the floats when it fits in the free band, and below the floats in its
+/// way otherwise (the "should clear" option of CSS2.1 9.5); `cursor_y` follows it down.
+/// Each retry starts from the state before the first attempt, so floats and
+/// absolutely positioned boxes inside it are not registered twice.
+#[allow(clippy::too_many_arguments)]
+fn layout_box_avoiding_floats(
+    child: &LayoutBox,
+    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
+    fonts: &FontCollection,
+    content_width: f32,
+    float_ctx: &mut FloatContext,
+    content_x: f32,
+    cursor_y: &mut f32,
+    pos: &mut PosCtx,
+) -> LaidOutBox {
+    const EPSILON: f32 = 0.01;
+    let saved_floats = float_ctx.clone();
+    let saved_out = pos.out.len();
+    let right = content_x + content_width;
+    let mut x = content_x;
+    let mut laid = layout_box(
+        child,
+        styles,
+        fonts,
+        content_width,
+        float_ctx,
+        x,
+        *cursor_y,
+        pos,
+    );
+    // Bounded: each round either settles or moves below at least one more float.
+    for _ in 0..64 {
+        let border_box = laid.layout.border_box();
+        let height = laid.layout.margin_box_height().max(EPSILON);
+        let (band_left, band_width) =
+            saved_floats.available_band(*cursor_y, height, content_x, right);
+        let band_right = band_left + band_width;
+        if border_box.x >= band_left - EPSILON
+            && border_box.x + border_box.width <= band_right + EPSILON
+        {
+            break;
+        }
+        if border_box.width <= band_width + EPSILON {
+            // Fits beside the floats: move it the least distance into the free band.
+            let target = border_box.x.clamp(band_left, band_right - border_box.width);
+            x += target - border_box.x;
+        } else {
+            match saved_floats.next_float_bottom(*cursor_y, height, content_x, right) {
+                Some(bottom) => *cursor_y = bottom,
+                None => break,
+            }
+        }
+        *float_ctx = saved_floats.clone();
+        pos.out.truncate(saved_out);
+        laid = layout_box(
+            child,
+            styles,
+            fonts,
+            content_width,
+            float_ctx,
+            x,
+            *cursor_y,
+            pos,
+        );
+    }
+    laid
 }
 
 /// Place a float child. The width resolution happens twice, here in `resolve_box_geometry`
