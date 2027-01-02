@@ -8,6 +8,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- New entries go in changelog.d/ as one file per change, not here (see changelog.d/README.md).
      `cargo xtask changelog release <version>` moves them into this file when releasing. -->
 
+## 0.8.2 - 2027-01-02
+
+### Added
+
+- `@font-face` declared in header or footer HTML is now loaded (#196).
+  The footer's own fonts, including `data:` URIs and web fonts from a `<link>` stylesheet, used
+  to be ignored, so it fell back to a document font. The faces are registered once, before the
+  first page, and one the body already declares is not loaded again. A face of the body's family
+  still loses to the body's own.
+- An opt-in strict mode for the Ruby `sghtmltopdf_stylesheet_link_tag` helper (#203). With `config.raise_on_missing_stylesheet = true`, or `strict: true` on one call, a stylesheet that cannot be found raises `Sghtmltopdf::MissingStylesheetError` instead of being skipped. `strict: false` turns it off for one call.
+- `--enable-smart-shrinking` (`enable_smart_shrinking: true` in the Ruby gem, `?enable-smart-shrinking` on the server, `EngineOptions::smart_shrinking`) lays the page out wider and draws it smaller, as wkhtmltopdf's smart shrinking does (#209): always at least 1.25 times wider, and as wide as the content when that is wider, at most twice as wide. Content wider than the page area is then no longer cut, up to that limit. As in wkhtmltopdf, the cover, the table of contents and the header and footer HTML are each shrunk on their own, and text headers and footers are not shrunk. Nor are `@page` margin boxes and the header and footer lines. Off by default, and not available with `--streaming`.
+- `sghtmltopdf_asset_src` returns what to write in a `url()` or a `src` for an asset, for a `style`
+  attribute or a `<style>` in a template: a path the engine may read (or a `data:` URI) for a PDF,
+  and a URL the browser can request under `show_as_html`.
+
+### Changed
+
+- Header and footer HTML now follows `--allow-remote-assets` (#196).
+  A remote `<img>` or `<link rel="stylesheet">` in a header or footer used to be refused even with
+  the option on. With it on, those are now fetched like the ones in the body; without it they are
+  still refused, and local files are still never read there.
+- `--disable-smart-shrinking` is accepted (#209). It turns off an earlier `--enable-smart-shrinking`, as in wkhtmltopdf, and otherwise changes nothing, since nothing is shrunk by default. It was refused as an unsupported WebKit option.
+- `--dpi` (`dpi:` in the Ruby gem, `?dpi` on the server) changes neither the layout nor the paper, as in wkhtmltopdf (#215). It is still accepted, so wkhtmltopdf command lines and wicked_pdf configs keep working. It read a CSS px at the given dpi, so a config with `dpi: 300` for image quality drew its content and its paper at about 0.32 times the size.
+- `--zoom` (`zoom:` in the Ruby gem, `?zoom` on the server, `PdfOutputOptions::zoom`) keeps the paper size and the margins, as in wkhtmltopdf (#215). Only the content is zoomed: the page is laid out `1 / zoom` times larger and drawn at `zoom` times the scale, so more fits on a line when zoomed out. The cover, the table of contents and the header and footer HTML are zoomed too; text headers and footers, `@page` margin boxes and the header and footer lines keep their size. The paper and the margins were scaled with the content.
+
+### Deprecated
+
+- `PdfOutputOptions::scale_from_dpi_and_zoom` (#215). Its `zoom` scales the paper and the margins too: set `PdfOutputOptions::zoom` to zoom the content and keep the paper. To read a CSS px at another dpi, set `scale` to `72.0 / dpi`.
+
+### Removed
+
+- The criterion benchmarks (`phases`, `end_to_end`, `scale`) and the `heap_profile` example are gone, together with the `criterion` and `dhat` dev-dependencies, which pulled in about fifty crates that no release build uses. The `metrics` bench, which CI gates on, covers the same engine, scale and CLI cases, and `phase_bench` still gives the per-stage breakdown. This changes nothing in the published crate, the gem or the Docker image.
+
+### Fixed
+
+- `--header-html` and `--footer-html` are now drawn on the pages of the table of contents (`--toc`)
+  too, with those pages' numbers (#173). Before, only margin boxes such as `--footer-center` were.
+- A box's bottom margin no longer decides whether it fits on the page (#187). A 150px block with `margin-bottom: 20px` and `break-inside: avoid` below a 900px block on Letter moved to the next page because 1050px plus the margin passed the page; the margin is truncated at the break, so the block now stays, as in Chrome. The same holds when the box is the last of a `break-after: avoid` or `break-before: avoid` pair: the pair stays together on the page when the box's border box fits. A box whose border box does not fit still moves.
+- The entries of the table of contents (`--toc`) link to their headings again (#202). Each link named a destination with a doubled prefix (`a_a_<id>` instead of `a_<id>`), so clicking an entry did nothing. In the library API, `TocHeading::anchor` is now the heading's `id` (or `__sgtoc_N`) instead of the destination name, so a custom `TocSettings::build_html` links with `href="#<anchor>"` and must escape the value for HTML. A link whose `href` has a non-ASCII character across its 11th byte, such as `href="#はじめに"`, no longer crashes the conversion.
+- The Ruby `sghtmltopdf_stylesheet_link_tag` helper logs a warning to `Rails.logger` for each stylesheet it cannot find (#203). It skipped them without a word, so a broken asset lookup shipped unstyled PDFs with nothing in the log. A missing stylesheet is still skipped and the PDF still renders.
+- Links to ids that differ only in characters outside `A-Z`, `a-z`, `0-9`, `-` and `_` now each
+  reach their own element (#207). Such characters were all replaced with `_` in the named destination,
+  so for example two Japanese ids of the same length, or `sec 3` and `sec_3`, shared one, and links
+  and table of contents entries for the second jumped to the first. The destination name now keeps
+  the id as it is, so the names in the PDF change for ids with such characters.
+- `--load-media-error-handling abort` now also stops on a stylesheet that fails to load in header or
+  footer HTML (#211). Only a failed image did; a failed `<link>` logged a warning and the PDF was
+  written without its styles.
+- Content that overflows a box with a fixed `height` now goes on to the next pages, as in browsers and wkhtmltopdf (#216).
+  A box that fit on the page was placed there with all its content, so what reached past the bottom of the page was lost: `<body style="height: 50px">` rendered only the first page of a document.
+  The background and borders still end at the declared height, `overflow: hidden` still clips, and what follows the box comes after the overflow.
+- A table's `<thead>` is no longer left alone on a page when the first body row has a `rowspan` cell taller than a page (#223). The table moved to the next page, and the page broke again between the head and that row; the head now stays with the row.
+- `opacity` in the header or footer HTML no longer panics (#227). A block, an inline block, an image or
+  a table cell there with an `opacity` below 1 stopped the conversion and no PDF was written; it is
+  now drawn.
+- `--load-media-error-handling abort` now also stops on a body stylesheet that fails to load under
+  `--streaming`, and in both modes on an `@font-face` with no usable `src`, in the body or in header
+  or footer HTML (#230). They only logged a warning and the PDF was written without them. An
+  `@font-face` whose first `src` fails but a later one loads still does not stop the conversion.
+- Content that overflows a fixed-height box inside a table cell, a grid item or a flex item beside others now goes on to the next pages, as it already did for such a box outside them (#231).
+  The row or flex line stays whole on its page, the rows below it come after the overflow, and `overflow: hidden` still clips.
+- When a `rowspan` cell is taller than the rows it covers, the rows now share the missing height as in Chrome instead of equally (#235). Rows without a `height` (on the row or its cells) grow first, in proportion to their content, and rows that all have one grow in proportion to how tall they are. A row holding nothing but the `rowspan` cell no longer takes a share when another row has content. Existing tables with such cells can come out with different row heights.
+- `height` on a table row, in CSS or as the `<tr height>` attribute, is no longer ignored (#235). It is the least the row can be, as CSS 2.1 section 17.5.3 says and browsers do: cells that need more room still make the row taller. A row without cells, such as a `<tr height="50"></tr>` spacer, takes its height too. A percentage is still treated as `auto`.
+  An empty `<tr>` at the start of a table that spans pages no longer makes the whole table disappear, and one at the end no longer loses the content after the table.
+- `border-radius` accepts percentages, and radii too large for the box are scaled down together, as in browsers (CSS Backgrounds 3, section 5.5). `border-radius: 50%` was ignored and drew a square. A pill, `border-radius: 9999px` (Tailwind's `rounded-full`), drew an ellipse unless the box was square, because each radius was clamped to half its side on its own. Now one factor scales every radius, so the ends of a wide, short box are semicircles. A percentage resolves against the border box (horizontal radii against its width, vertical against its height) when the box is drawn.
+- A caption with `caption-side: bottom` that does not fit below the last row of its table moves to the
+  next page, instead of being lost past the foot of the page.
+- A `--cover` page now draws its backgrounds and borders, in batch and streaming mode. Its pages were written without their own style map, so only their text was drawn: the borders of a table, and the background and border of a box, were missing from the cover while the same HTML as the document had them.
+- A float right after a forced page break, such as `break-after: page` on the block before it, now starts at the top of the new page. It kept the offset it had on the page before the break, so it was painted that far down the new page, over the text below it, while the lines beside it wrapped around the empty space at the top.
+- A grid no longer runs past the bottom of the page, where its content was lost without a warning, in three cases.
+  The row below a row of empty items did not move to the next page when it did not fit.
+  Nor did rows joined by a `grid-row: span` item when the first of them fit but all of them did not, and nor did a grid of several rows in a table row taller than a page.
+- An internal link whose fragment is percent-encoded, such as `href="#%E3%81%AF"` for `id="は"`,
+  now reaches its element. Markdown converters write links to non-ASCII headings this way, and the
+  link did nothing. As in the HTML Standard, an element whose `id` is the fragment as written still
+  wins over the decoded one.
+- The Ruby extension builds on Ruby 4.1. magnus 0.8 did not compile against the 4.1 headers, so it is updated to 0.9. The gemspec also declares `rb_sys`, so the gem can be installed from git with Bundler. The precompiled gems do not bundle an extension for 4.1 yet.
+- The HTTP server keeps its workers when a conversion panics. Each panic ended a worker thread for good, so after as many of them as there are workers the server accepted requests but never answered. Such a request now gets a `500` with the message, and the worker goes on with the next one.
+- `show_as_html` now shows the images and fonts that `sghtmltopdf_image_tag` and
+  `sghtmltopdf_stylesheet_link_tag` reference. They pointed at file paths, which only the engine
+  can read, so the browser showed none of them. Under `show_as_html` they now point at the URLs the
+  application serves the files from, and embed the files it serves from none.
+- `opacity` and `transform` now apply to the whole of an element that is split across pages. An element without a background or borders lost them once it crossed a page, and one with them faded or moved only its background and borders while its text stayed as it was. Each page's part is transformed around its own origin, as in Chrome.
+  A table row taller than a page that starts where the page before it is full no longer leaves a blank page at the end, and a cell with `opacity` in such a row is no longer drawn twice.
+- With `--streaming`, an element right under `<body>` that has no background and no border is now
+  drawn with its own `opacity`, `transform`, `overflow`, `box-shadow`, `outline`, `visibility` and
+  `object-fit`, and the borders of a table there with `border-collapse: collapse` are collapsed. They
+  were ignored there without a warning.
+- A table cell's `height` is now a minimum, as CSS 2.1 section 17.5.3 says and browsers do. A cell whose content needed more room was cut to its `height`, so the next row started over it: a cell with 8px of padding, a 16px line and `height: 0`, or `box-sizing: border-box` and `height: 16px`, made a 16px row instead of a 32px one. A shorter cell with `vertical-align: middle` or `bottom` in a taller row is now aligned by the height of its content, so its last line no longer runs past the bottom of the row.
+- A cell's `width` now sizes its column under `table-layout: auto`, as in browsers (CSS Tables 3
+  section 3.9.3). It used to be ignored there, so a `width: 30%` header or a `width: 100px` cell
+  got a share of the table in proportion to its text instead. A length becomes the column's
+  natural width, and the column's other cells without a `width` do not widen it. A percentage
+  asks for that share of the table, and extra width goes first to the columns without a `width`.
+- `sghtmltopdf_image_tag`, `sghtmltopdf_stylesheet_link_tag` and `sghtmltopdf_asset_path` find
+  the files in `public/` of an application mounted under `relative_url_root`. They looked for
+  `public/<relative_url_root>/logo.png`, so the image tag fell back to a URL the engine cannot read
+  and the stylesheet was left out.
+- `sghtmltopdf_image_tag` and `sghtmltopdf_stylesheet_link_tag` embed a file the engine may not
+  read under the options given to `render pdf:` (`allow_path`, `disable_local_file_access`,
+  `base_url`), not only under the global configuration. A per-action
+  `disable_local_file_access: true` left the image out of the PDF.
+
+### Security
+
+- The HTTP server uses `tiny_http` 0.12.2, which fixes RUSTSEC-2026-0730: a request whose `Transfer-Encoding` was not `chunked` was still read as chunked, so a request could be smuggled past a proxy in front of the server. The update also covers RUSTSEC-2026-0729 (header injection through CR and LF), which did not affect the server: the values of its response headers are fixed.
+
 ## 0.8.1 - 2026-12-06
 
 ### Added

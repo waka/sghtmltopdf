@@ -1,1 +1,0 @@
-The HTTP server uses `tiny_http` 0.12.2, which fixes RUSTSEC-2026-0730: a request whose `Transfer-Encoding` was not `chunked` was still read as chunked, so a request could be smuggled past a proxy in front of the server. The update also covers RUSTSEC-2026-0729 (header injection through CR and LF), which did not affect the server: the values of its response headers are fixed.
