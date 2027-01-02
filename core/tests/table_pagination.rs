@@ -395,7 +395,8 @@ fn rows_on_page(page: &sghtmltopdf::layout::Page) -> usize {
 }
 
 /// Paginate `html_src` with `css`, returning for each page the table fragments' rows as
-/// `(cells top, cells bottom)` and the top of the `<p>` on that page, if any.
+/// `(top, bottom)` of what the cells hold, inside their borders, and the top of the `<p>` on that
+/// page, if any.
 #[allow(clippy::type_complexity)]
 fn row_extents_per_page(html_src: &str, css: &str) -> Vec<(Vec<(f32, f32)>, Option<f32>)> {
     let dom = html::parse(html_src.as_bytes());
@@ -410,7 +411,7 @@ fn row_extents_per_page(html_src: &str, css: &str) -> Vec<(Vec<(f32, f32)>, Opti
         match &b.content {
             LaidOutContent::Table(table) => {
                 for row in &table.rows {
-                    let boxes = row.cells.iter().map(|c| c.layout.border_box());
+                    let boxes = row.cells.iter().map(|c| c.layout.content);
                     let top = boxes.clone().map(|r| r.y).fold(f32::MAX, f32::min);
                     let bottom = boxes.map(|r| r.y + r.height).fold(f32::MIN, f32::max);
                     rows.push((top, bottom));
@@ -522,22 +523,21 @@ fn a_row_border_at_a_page_break_is_split_between_the_pages() {
 }
 
 #[test]
-fn a_row_whose_half_border_does_not_fit_stays_and_the_whole_border_moves_down() {
-    // The first row ends 1px above the bottom of the page, too little for half of its 6px
-    // border. Chrome keeps the row there and draws the whole border on the next page.
+fn a_row_needs_room_for_half_of_its_border_at_a_page_break() {
+    // Half of the 6px border below a row is a part of the row, so a row 20px high stays on a page
+    // with 23px left and moves to the next page when there are 22px left, as in Chrome.
     let content_height = PageSettings::default().content_height();
-    let filler = content_height - 21.0;
-    let html_src = format!("<div class=\"filler\"></div>{}", collapsed_table(3));
-    let css = format!(
-        "{COLLAPSED_CSS} div.filler {{ height: {filler}px }} tr {{ border-bottom: 6px solid red }}"
-    );
-    let pages = row_extents_per_page(&html_src, &css);
-    assert_eq!(pages[0].0.len(), 1, "{pages:?}");
-    assert!(
-        (pages[0].0[0].1 - (content_height - 1.0)).abs() < 0.01,
-        "{pages:?}"
-    );
-    assert!((pages[1].0[0].0 - 6.0).abs() < 0.01, "{pages:?}");
+    let rows_on_first_page = |left: f32| {
+        let filler = content_height - left;
+        let html_src = format!("<div class=\"filler\"></div>{}", collapsed_table(3));
+        let css = format!(
+            "{COLLAPSED_CSS} div.filler {{ height: {filler}px }} \
+             tr {{ border-bottom: 6px solid red }}"
+        );
+        row_extents_per_page(&html_src, &css)[0].0.len()
+    };
+    assert_eq!(rows_on_first_page(23.0), 1);
+    assert_eq!(rows_on_first_page(22.0), 0);
 }
 
 #[test]

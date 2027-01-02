@@ -25,10 +25,11 @@ use crate::style::{
 
 use super::block::{
     box_style, clamp_used_width, layout_box_with_forced_size, measure_box_with_forced_width,
-    replaced_auto_content_size, resolve_border, resolve_padding, LaidOutBox, PosCtx,
+    replaced_auto_content_size, resolve_padding, used_border, LaidOutBox, PosCtx,
 };
 use super::box_tree::{BoxContent, FlexBox, LayoutBox};
 use super::float_ctx::FloatContext;
+use super::geometry::EdgeSizes;
 use super::table::measure_natural_content_width;
 
 /// Lay the flex items out inside the flex container's content box (starting at
@@ -138,10 +139,12 @@ pub(super) fn layout_taffy_subtree(
         .iter()
         .enumerate()
         .map(|(index, item_style)| {
+            let border = used_border(&flex_items[index], item_style);
             let leaf_style = match mode {
-                TaffyMode::Flex => item_taffy_style(item_style),
+                TaffyMode::Flex => item_taffy_style(item_style, border),
                 TaffyMode::Grid => super::grid::item_taffy_style(
                     item_style,
+                    border,
                     matches!(flex_items[index].content, BoxContent::Image(_)),
                 ),
             };
@@ -182,7 +185,7 @@ pub(super) fn layout_taffy_subtree(
             // Padding and border always resolve against "the containing block's width"
             // (that is, the flex container's content_width), per the CSS spec, horizontally and vertically alike.
             let padding = resolve_padding(item_style, content_width);
-            let border = resolve_border(item_style);
+            let border = used_border(item, item_style);
             let pb_x = padding.left + padding.right + border.left + border.right;
             let pb_y = padding.top + padding.bottom + border.top + border.bottom;
 
@@ -379,8 +382,7 @@ fn container_taffy_style(style: &ComputedStyle, content_width: f32) -> tf::Style
     }
 }
 
-pub(super) fn item_taffy_style(style: &ComputedStyle) -> tf::Style {
-    let border = resolve_border(style);
+pub(super) fn item_taffy_style(style: &ComputedStyle, border: EdgeSizes) -> tf::Style {
     tf::Style {
         size: tf::Size {
             width: map_dimension(style.width),

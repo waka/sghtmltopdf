@@ -2,6 +2,7 @@
 
 mod block;
 mod box_tree;
+mod collapsed_borders;
 mod flex;
 mod float_ctx;
 mod geometry;
@@ -18,8 +19,8 @@ pub(crate) use block::{
     resolve_width_and_horizontal_margins, shift_box_y_in_place, PositionedBox, PositionedKind,
 };
 pub use block::{
-    layout_document, layout_document_from, CollapsedBoundary, LaidOutBox, LaidOutContent,
-    LaidOutTable, LaidOutTableRow, TableBreak, UnitFragment,
+    layout_document, layout_document_from, LaidOutBox, LaidOutContent, LaidOutTable,
+    LaidOutTableRow, UnitFragment,
 };
 pub(crate) use box_tree::{
     build_box_for_element, build_box_for_inline_run, build_box_for_table_run, top_level_kind,
@@ -29,6 +30,7 @@ pub use box_tree::{
     build_box_tree, resolve_background_images, resolve_images, BoxContent, ImageBoxContent,
     LayoutBox, TableBox, TableCell, TableRow, TableSection,
 };
+pub use collapsed_borders::{CollapsedBorder, CollapsedBorders, CollapsedRow};
 pub use geometry::{EdgeSizes, FragmentPosition, Layout, Rect};
 pub use inline::{shape_standalone_line, EmphasisMark, LineBox, TextRun};
 pub use page::{PageSettings, PageSize};

@@ -20,6 +20,7 @@ use crate::style::{
 use super::block::{LaidOutBox, PosCtx};
 use super::box_tree::GridBox;
 use super::flex::{layout_taffy_subtree, TaffyMode};
+use super::geometry::EdgeSizes;
 
 /// A laid-out grid. It holds the list of row bands, which are the unit of pagination.
 #[derive(Debug, Clone)]
@@ -209,8 +210,12 @@ pub(super) fn container_taffy_style(style: &ComputedStyle, content_width: f32) -
 }
 
 /// The taffy `Style` for a grid item.
-pub(super) fn item_taffy_style(style: &ComputedStyle, replaced: bool) -> tf::Style {
-    let mut base = super::flex::item_taffy_style(style);
+pub(super) fn item_taffy_style(
+    style: &ComputedStyle,
+    border: EdgeSizes,
+    replaced: bool,
+) -> tf::Style {
+    let mut base = super::flex::item_taffy_style(style, border);
     base.grid_row = tf::Line {
         start: map_grid_line(&style.grid_row_start),
         end: map_grid_line(&style.grid_row_end),

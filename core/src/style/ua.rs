@@ -34,6 +34,7 @@ form, fieldset, legend, details, summary, dialog, center {
 
 table {
   display: table;
+  box-sizing: border-box;
 }
 
 tr {

@@ -12,8 +12,9 @@
 //! the containing block.
 //!
 //! - `rowspan="0"` (HTML5's "extend to the end of the section" special value) is not supported and is treated as 1
-//! - `border-collapse: collapse` only unifies how the borders are drawn; the layout
-//!   calculation is identical to the separate model
+//! - Under `border-collapse: collapse` the box tree already holds the share of the collapsed
+//!   borders each cell has (see `collapsed_borders.rs`), so the layout calculation is the same
+//!   as in the separate model with no `border-spacing`
 //! - The natural width of a table, flex or grid nested inside a cell is approximated
 //!   according to the meaning of its own axes (broken down in [`measure_natural_content_width`])
 //! - Cell content that cannot provide a baseline for `vertical-align: baseline`
@@ -34,11 +35,12 @@ use super::block::resolve_lpa_or_zero;
 use super::block::{
     apply_replaced_element_auto_size, box_style, clamp_used_width, layout_box,
     layout_box_with_forced_width, resolve_border, resolve_lp, resolve_padding, shift_box_y,
-    shift_box_y_in_place, shift_content_vertical, to_content_box_width, CollapsedBoundary,
+    shift_box_y_in_place, shift_content_vertical, to_content_box_width, used_border,
     FragmentationHints, LaidOutBox, LaidOutContent, LaidOutTable, LaidOutTableRow, PosCtx,
 };
 use super::box_tree::{BoxContent, ImageBoxContent, LayoutBox, TableBox, TableCell, TableRow};
 use super::float_ctx::FloatContext;
+use super::geometry::EdgeSizes;
 use super::inline::{clear_word_width_cache, layout_inline_content, plain_text_min_content_width};
 
 /// A width that can be treated as effectively infinite, used to disable wrapping.
@@ -48,9 +50,7 @@ const UNCONSTRAINED_WIDTH: f32 = f32::MAX / 4.0;
 /// overall height. `table_layout` is the computed `table-layout` of the `display: table`
 /// element itself (a non-inherited property, read from that element's own style by the
 /// caller). `h_spacing`/`v_spacing` are the resolved `border-spacing` values (the caller
-/// collapses them to 0 under `border-collapse: collapse`). `collapse` is whether the table
-/// uses `border-collapse: collapse`, under which row and row-group borders take space between
-/// the rows (see [`collapsed_boundaries`]).
+/// collapses them to 0 under `border-collapse: collapse`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout_table(
     table: &TableBox,
@@ -60,7 +60,6 @@ pub(super) fn layout_table(
     table_layout: TableLayout,
     h_spacing: f32,
     v_spacing: f32,
-    collapse: bool,
     x: f32,
     y: f32,
     pos: &mut PosCtx,
@@ -87,12 +86,18 @@ pub(super) fn layout_table(
         .map(|c| c.layout.margin_box_height())
         .unwrap_or(0.0);
     let caption_is_top = table.caption_side == CaptionSide::Top;
+    // The half of the collapsed outer border that lies outside the rows is part of the table's
+    // own border, except on the side of the caption, where it goes between the two.
+    let outer = match &table.collapsed_borders {
+        Some(borders) if table.caption.is_some() => borders.outer(),
+        _ => EdgeSizes::default(),
+    };
     // With `caption-side: top`, the rows start lower by the height of the caption.
     // With `bottom`, the rows start at `y` as usual and the caption is shifted below them
     // after the rows are laid out (see below). `rows_block_start` is the start of the whole
     // row group (including the `v_spacing` before and after) and `rows_start_y` is where the first row actually goes.
     let rows_block_start = if caption_is_top {
-        y + caption_height
+        y + caption_height + outer.top
     } else {
         y
     };
@@ -127,7 +132,6 @@ pub(super) fn layout_table(
                 caption,
                 caption_side: table.caption_side,
                 rows: Vec::new(),
-                trailing_gap: 0.0,
             },
             total_height,
             containing_width,
@@ -198,7 +202,7 @@ pub(super) fn layout_table(
 
                     let cell_style = box_style(&gc.cell.content, styles);
                     let cell_padding = resolve_padding(&cell_style, outer_width);
-                    let cell_border = resolve_border(&cell_style);
+                    let cell_border = used_border(&gc.cell.content, &cell_style);
                     let content_width = (outer_width
                         - cell_padding.left
                         - cell_padding.right
@@ -264,27 +268,20 @@ pub(super) fn layout_table(
     }
 
     // Pass 4: find each row's absolute Y position (cumulative from the start of the row group, `v_spacing` before and after included).
-    // `row_y[r]` is where row `r - 1` ends (after its `v_spacing`) and `row_top[r]` where row
-    // `r` starts; they differ by the space a collapsed row or row-group border takes there.
-    let boundaries = if collapse {
-        collapsed_boundaries(table, &grid, styles)
-    } else {
-        vec![CollapsedBoundary::default(); row_count + 1]
-    };
-    let row_gaps: Vec<f32> = boundaries.iter().map(CollapsedBoundary::gap).collect();
     let mut row_y = vec![0.0f32; row_count + 1];
-    let mut row_top = vec![0.0f32; row_count + 1];
     row_y[0] = rows_start_y;
-    row_top[0] = rows_start_y + row_gaps[0];
     for r in 0..row_count {
-        row_y[r + 1] = row_top[r] + row_natural[r] + v_spacing;
-        row_top[r + 1] = row_y[r + 1] + row_gaps[r + 1];
+        row_y[r + 1] = row_y[r] + row_natural[r] + v_spacing;
     }
 
     // Pass 5: translate each cell from its provisional position (y=0) to its real row
     // position and stretch it to the final height settled by rowspan. How the extra space is
     // distributed is decided by the computed `vertical-align` (four cases,
     // top/middle/bottom/baseline, CSS2.1 17.5.3).
+    let collapsed = table
+        .collapsed_borders
+        .as_ref()
+        .map(|borders| borders.around_rows(&col_x));
     let mut laid_rows = Vec::with_capacity(table.rows.len());
     for (r, (row, (row_cells, laid_row))) in table
         .rows
@@ -296,7 +293,7 @@ pub(super) fn layout_table(
             .iter()
             .zip(laid_row)
             .map(|(gc, mut laid_cell)| {
-                shift_box_y_in_place(&mut laid_cell, -row_top[gc.row_index]);
+                shift_box_y_in_place(&mut laid_cell, -row_y[gc.row_index]);
                 laid_cell
             })
             .collect();
@@ -314,7 +311,7 @@ pub(super) fn layout_table(
         for (cell, gc) in laid_cells.iter_mut().zip(row_cells.iter()) {
             let span_end = (gc.row_index + gc.cell.rowspan).min(row_count);
             let final_height = if span_end > gc.row_index {
-                row_y[span_end] - row_top[gc.row_index] - v_spacing
+                row_y[span_end] - row_y[gc.row_index] - v_spacing
             } else {
                 0.0
             };
@@ -351,8 +348,8 @@ pub(super) fn layout_table(
         laid_rows.push(LaidOutTableRow {
             node: row.node,
             cells: laid_cells,
-            top: row_top[r],
-            bottom: row_top[r] + row_natural[r],
+            top: row_y[r],
+            bottom: row_y[r] + row_natural[r],
             section: row.section,
             group: row.group,
             fragmentation: row
@@ -361,26 +358,25 @@ pub(super) fn layout_table(
                 .map_or_else(FragmentationHints::default, |style| {
                     FragmentationHints::from(style.as_ref())
                 }),
-            first_in_group: r == 0 || table.rows[r - 1].group != row.group,
-            last_in_group: table
-                .rows
-                .get(r + 1)
-                .is_none_or(|next| next.group != row.group),
-            boundary_above: boundaries[r],
-            break_above: None,
-            break_below: None,
+            collapsed: collapsed.as_ref().map(|rows| Rc::clone(&rows[r])),
         });
     }
 
-    let rows_height = row_top[row_count] - rows_block_start;
-    let total_height = caption_height + rows_height;
+    let rows_height = row_y[row_count] - rows_block_start;
+    let total_height = caption_height
+        + rows_height
+        + if caption_is_top {
+            outer.top
+        } else {
+            outer.bottom
+        };
 
     let final_caption = match (laid_caption, caption_is_top) {
         (Some(c), true) => Some(Box::new(c)),
         (Some(c), false) => {
             // The caption is already laid out at `y`, so it is shifted below the rows (down
             // by `rows_height`). `shift_box_y`'s delta subtracts, so a negative value is passed.
-            Some(Box::new(shift_box_y(&c, -rows_height)))
+            Some(Box::new(shift_box_y(&c, -rows_height - outer.bottom)))
         }
         (None, _) => None,
     };
@@ -390,7 +386,6 @@ pub(super) fn layout_table(
             caption: final_caption,
             caption_side: table.caption_side,
             rows: laid_rows,
-            trailing_gap: boundaries[row_count].gap(),
         },
         total_height,
         // The columns can add up to more than the width offered (min-content floors), in which
@@ -472,48 +467,6 @@ fn specified_row_height(
     definite_lpa_px(style.height).map(|h| h.max(0.0))
 }
 
-/// Under `border-collapse: collapse`, the borders meeting at each row boundary: `[b]` is the
-/// boundary above row `b` (`[row_count]` the one below the last row).
-fn collapsed_boundaries(
-    table: &TableBox,
-    grid: &[Vec<GridCell<'_>>],
-    styles: &HashMap<NodeId, Rc<ComputedStyle>>,
-) -> Vec<CollapsedBoundary> {
-    let rows = &table.rows;
-    let row_count = rows.len();
-    let style_of = |node: Option<NodeId>| node.and_then(|n| styles.get(&n));
-    let mut boundaries = vec![CollapsedBoundary::default(); row_count + 1];
-    for (b, boundary) in boundaries.iter_mut().enumerate() {
-        if let Some(upper) = b.checked_sub(1).map(|r| &rows[r]) {
-            let last_in_group = rows.get(b).is_none_or(|next| next.group != upper.group);
-            let groups = style_of(upper.group).filter(|_| last_in_group);
-            for s in style_of(upper.node).into_iter().chain(groups) {
-                boundary.upper = boundary.upper.max(resolve_border(s).bottom);
-            }
-        }
-        if let Some(lower) = rows.get(b) {
-            let first_in_group = b == 0 || rows[b - 1].group != lower.group;
-            let groups = style_of(lower.group).filter(|_| first_in_group);
-            for s in style_of(lower.node).into_iter().chain(groups) {
-                boundary.lower = boundary.lower.max(resolve_border(s).top);
-            }
-        }
-    }
-    if boundaries.iter().all(|b| b.upper <= 0.0 && b.lower <= 0.0) {
-        return boundaries;
-    }
-    // Collected in one pass over the cells rather than per boundary, which on a long table
-    // with a border on every row was quadratic.
-    for gc in grid.iter().flatten() {
-        let border = resolve_border(&box_style(&gc.cell.content, styles));
-        let end = (gc.row_index + gc.cell.rowspan).min(row_count);
-        boundaries[end].upper_cells = boundaries[end].upper_cells.max(border.bottom);
-        let start = &mut boundaries[gc.row_index];
-        start.lower_cells = start.lower_cells.max(border.top);
-    }
-    boundaries
-}
-
 /// The computed `vertical-align` of the cell (`display: table-cell`) itself.
 fn cell_vertical_align(
     cell: &LaidOutBox,
@@ -558,11 +511,11 @@ fn first_baseline_absolute_y(b: &LaidOutBox, fonts: &FontCollection) -> Option<f
 
 /// A reference to one cell in the grid, carrying its row number plus its real start and end
 /// (exclusive) columns. A simplified version of "table grid construction", CSS2.1 section 17.2.
-struct GridCell<'a> {
-    cell: &'a TableCell,
-    row_index: usize,
-    col_start: usize,
-    col_end: usize,
+pub(super) struct GridCell<'a> {
+    pub(super) cell: &'a TableCell,
+    pub(super) row_index: usize,
+    pub(super) col_start: usize,
+    pub(super) col_end: usize,
 }
 
 /// From `rows`, work out the grid placement accounting for rowspan/colspan occupancy (later
@@ -575,7 +528,7 @@ struct GridCell<'a> {
 /// The column count is worked out here rather than taken from the caller because a mismatch
 /// between the placement that skips rowspan-filled columns and the way the count is derived
 /// silently loses cells with nowhere to go ("row 1 is a single rowspan cell, row 2 fills the rest").
-fn build_table_grid(rows: &[TableRow]) -> (Vec<Vec<GridCell<'_>>>, usize) {
+pub(super) fn build_table_grid(rows: &[TableRow]) -> (Vec<Vec<GridCell<'_>>>, usize) {
     // occupied[col]: how many more rows a rowspan occupies that column for (0 means free).
     // It grows whenever a placement goes past the known column count, and its final length is the column count.
     let mut occupied: Vec<usize> = Vec::new();
@@ -825,7 +778,7 @@ fn cell_length_width(cell: &TableCell, styles: &HashMap<NodeId, Rc<ComputedStyle
     };
     let width = definite_px(lp)?;
     let padding = resolve_padding(&style, 0.0);
-    let border = resolve_border(&style);
+    let border = used_border(&cell.content, &style);
     let pb_x = padding.left + padding.right + border.left + border.right;
     Some(to_content_box_width(&style, pb_x, width) + pb_x)
 }
@@ -1105,7 +1058,7 @@ fn cell_content_width(
     // A percentage padding cannot resolve here, before layout is settled, because the basis
     // width is unknown, so it resolves against 0 (a simplification).
     let padding = resolve_padding(&style, 0.0);
-    let border = resolve_border(&style);
+    let border = used_border(&cell.content, &style);
     // The clamp is applied to the content width (min/max are content-box based) and
     // padding/border are added afterwards. The percentage basis for min/max is also unknown
     // at this point, so it too resolves against 0 (the same simplification as padding).
@@ -1135,7 +1088,7 @@ fn outer_content_width(
 ) -> f32 {
     let style = box_style(child, styles);
     let padding = resolve_padding(&style, 0.0);
-    let border = resolve_border(&style);
+    let border = used_border(child, &style);
     let pb_x = padding.left + padding.right + border.left + border.right;
     let content = match definite_lpa_px(style.width) {
         Some(px) => to_content_box_width(&style, pb_x, px),
@@ -2102,13 +2055,19 @@ mod tests {
             <tbody class="g"><tr><td>c</td></tr></tbody>
         </table>"#;
         let base = "body { margin: 0; } table { border-collapse: collapse; } td { height: 20px; }";
-        let plain = row_tops(&layout_table_html(html_src, base, 700.0));
-        let bordered = row_tops(&layout_table_html(
-            html_src,
-            &format!(
-                "{base} tr.b {{ border-bottom: 4px solid }} tbody.g {{ border-top: 3px solid }}"
-            ),
-            700.0,
+        // The top of what each row holds. The rows themselves touch, with half of the border in
+        // each of them.
+        let content_tops = |css: &str| -> Vec<f32> {
+            let table = layout_table_html(html_src, css, 700.0);
+            let LaidOutContent::Table(table) = &table.content else {
+                panic!("expected a table");
+            };
+            let first_cells = table.rows.iter().map(|row| &row.cells[0]);
+            first_cells.map(|cell| cell.layout.content.y).collect()
+        };
+        let plain = content_tops(base);
+        let bordered = content_tops(&format!(
+            "{base} tr.b {{ border-bottom: 4px solid }} tbody.g {{ border-top: 3px solid }}"
         ));
         assert!(
             (bordered[0] - plain[0]).abs() < 0.01,

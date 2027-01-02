@@ -1,10 +1,11 @@
 //! Splitting a table across pages row by row, and a row taller than a page through its
 //! cells.
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 use super::super::block::{
-    shift_box_y, shift_box_y_in_place, CollapsedBoundary, FragmentationHints, LaidOutBox,
-    LaidOutContent, LaidOutTable, LaidOutTableRow, TableBreak,
+    shift_box_y, shift_box_y_in_place, FragmentationHints, LaidOutBox, LaidOutContent,
+    LaidOutTable, LaidOutTableRow,
 };
 use super::super::box_tree::TableSection;
 use super::super::geometry::Layout;
@@ -52,9 +53,10 @@ pub(super) fn place_table(
         .filter(|row| row.section == TableSection::Head)
         .cloned()
         .collect();
+    // The head brings the outer half of its collapsed top border along.
     let head_top = head_rows
         .iter()
-        .map(|row| table_row_top(row) - row.boundary_above.gap())
+        .map(|row| table_row_top(row) - outer_border_above(row))
         .fold(f32::MAX, f32::min);
     let head_bottom = head_rows
         .iter()
@@ -65,17 +67,6 @@ pub(super) fn place_table(
     } else {
         head_bottom - head_top
     };
-    // The boundary below the head's last row, whose upper side a repeated head brings along.
-    let head_boundary_below = table
-        .rows
-        .iter()
-        .position(|row| row.section != TableSection::Head)
-        .map_or(CollapsedBoundary::default(), |i| {
-            table.rows[i].boundary_above
-        });
-    let row_count = table.rows.len();
-    // The row placed last (its cells left out), to hand to the fragment that follows a break.
-    let mut previous_row: Option<LaidOutTableRow> = None;
 
     // Content that overflows the head is repeated with it, so it has to fit as well.
     let head_visible_bottom = head_rows
@@ -98,10 +89,11 @@ pub(super) fn place_table(
     // (handled the same way as in `place_split`).
     *cursor += top_extra;
 
-    // The caption's height counts towards the first fragment too.
+    // The caption's height counts towards the first fragment too, with the part of the
+    // collapsed border between the caption and the rows.
     let caption_height = pending_caption
         .as_ref()
-        .map(|c| c.layout.margin_box_height())
+        .map(|c| c.layout.margin_box_height() + table.rows.first().map_or(0.0, outer_border_above))
         .unwrap_or(0.0);
 
     let start_new_fragment = |cursor: &f32, first_row_top: f32, extra_above: f32| {
@@ -128,20 +120,14 @@ pub(super) fn place_table(
         let mut cells_bottom = table_row_bottom(&row);
         // The rows below content that went on to the next pages follow it there.
         let follows_overflow = !overflow.is_empty() && row_top > overflow_row_bottom - 0.5;
-        // The last row needs room for the table's closing collapsed border too. Other rows
-        // need none: at a break after them the border can move to the next page whole. A row
-        // split across pages needs it on its last piece only.
-        let closes_table = index + 1 == row_count && !matches!(kind, RowKind::Piece);
-        let closing_gap = if closes_table {
-            table.trailing_gap
-        } else {
-            0.0
-        };
-        let row_bottom = cells_bottom + closing_gap;
+        // The last row needs room for the outer half of the table's collapsed bottom border
+        // too. The half of the border that other rows have is inside them.
+        let closing_border = outer_border_below(&row);
+        let row_bottom = cells_bottom + closing_border;
         // The same with the content that overflows the row and has to share its page. The
         // pieces of a split row are made to fit theirs.
         let fit_bottom = if kind == RowKind::Whole {
-            row_fit_bottom(row.cells.iter(), row_top, cells_bottom, body_height) + closing_gap
+            row_fit_bottom(row.cells.iter(), row_top, cells_bottom, body_height) + closing_border
         } else {
             row_bottom
         };
@@ -155,8 +141,7 @@ pub(super) fn place_table(
         let may_split = kind == RowKind::Whole && row_splits_through_cells(&row, page_height);
 
         if pending.is_empty() {
-            let gap_above = row.boundary_above.gap();
-            let (top, s) = start_new_fragment(cursor, row_top - gap_above, extra_above);
+            let (top, s) = start_new_fragment(cursor, row_top, extra_above);
             fragment_top = top;
             shift = s;
 
@@ -172,7 +157,7 @@ pub(super) fn place_table(
             // ...unless the row would not fit an empty page either: a row cannot be kept
             // whole anywhere then, so it starts here and splits, provided some room is left
             // for its content.
-            let on_empty_page = row_bottom - (row_top - gap_above - extra_above)
+            let on_empty_page = row_bottom - (row_top - extra_above)
                 + if is_first_fragment { top_extra } else { 0.0 };
             let too_tall_for_a_page = may_split
                 && on_empty_page > page_height
@@ -189,7 +174,7 @@ pub(super) fn place_table(
                     *cursor += top_extra
                         - truncated_top_margin(state, *cursor, container.layout.margin.top);
                 }
-                let (top, s) = start_new_fragment(cursor, row_top - gap_above, extra_above);
+                let (top, s) = start_new_fragment(cursor, row_top, extra_above);
                 fragment_top = top;
                 shift = s;
             }
@@ -210,11 +195,11 @@ pub(super) fn place_table(
         let only_repeated_head = !is_first_fragment && only_head;
         // Whether some cell that overflows here would fit below the head on the next page.
         let break_helps = || {
-            let next_shift = row_top - row.boundary_above.gap() - head_height;
+            let next_shift = row_top - head_height;
             row.cells.iter().any(|cell| {
                 let (top, bottom) = (margin_box_top(cell), cell_bottom(cell));
                 let bottom =
-                    row_fit_bottom([cell].into_iter(), top, bottom, body_height) + closing_gap;
+                    row_fit_bottom([cell].into_iter(), top, bottom, body_height) + closing_border;
                 bottom - shift > page_height && bottom - next_shift <= page_height
             })
         };
@@ -263,24 +248,6 @@ pub(super) fn place_table(
                 cells_bottom = table_row_bottom(&row);
             }
 
-            let boundary = &row.boundary_above;
-            let share_above = if *cursor + boundary.split_gaps(0.5).0 <= page_height {
-                0.5
-            } else {
-                0.0
-            };
-            let (end_gap, start_gap) = boundary.split_gaps(share_above);
-            *cursor += end_gap;
-            if let Some(last) = pending.last_mut() {
-                last.break_below = Some(TableBreak {
-                    row: Box::new(without_cells(&row)),
-                    share: share_above,
-                });
-            }
-            // The row the page breaks after, for the fragment below to know.
-            if let Some(last) = pending.last() {
-                previous_row = Some(without_cells(last));
-            }
             flush_table_fragment(
                 container,
                 &mut pending,
@@ -312,22 +279,18 @@ pub(super) fn place_table(
             fragment_top = *cursor;
             // Copy the heading rows to the top of the new page (the original rows are placed
             // on the first page as-is, so copies only appear from the second page on).
-            // Below a repeated head the row meets the head rather than the break, as in Chrome.
-            let gap_above = if repeat_head {
+            if repeat_head {
                 let head_shift = head_top - *cursor;
                 for head_row in &head_rows {
                     pending.push(shift_table_row_y(head_row, head_shift));
                 }
                 *cursor += head_height;
-                head_boundary_below.joined_with(&row.boundary_above).gap()
-            } else {
-                row.break_above = previous_row.take().map(|previous| TableBreak {
-                    row: Box::new(previous),
-                    share: 1.0 - share_above,
-                });
-                start_gap
-            };
-            shift = row_top - gap_above - *cursor;
+                let head = head_rows.last().and_then(|head| head.collapsed.as_ref());
+                if let Some((head, row)) = head.zip(row.collapsed.as_ref()) {
+                    *cursor += head.gap_before(row);
+                }
+            }
+            shift = row_top - *cursor;
         }
 
         // A row that does not fit on a page by itself (below the head repeated on it, if any)
@@ -357,7 +320,6 @@ pub(super) fn place_table(
             continue;
         }
 
-        previous_row = Some(without_cells(&row));
         shift_table_row_y_in_place(&mut row, shift);
         *cursor = if row.cells.is_empty() {
             row.bottom = row.bottom.min(page_height);
@@ -381,11 +343,12 @@ pub(super) fn place_table(
             shift = resume_at - *cursor;
         }
     }
-    *cursor += table.trailing_gap;
 
     // A `caption-side: bottom` caption goes on the last fragment.
     if !caption_is_top {
         if let Some(caption) = table.caption.as_deref() {
+            // The part of the collapsed border between the rows and the caption.
+            *cursor += pending.last().map_or(0.0, outer_border_below);
             let caption_height = caption.layout.margin_box_height();
             let caption_bottom = margin_box_top(caption) - shift + caption_height;
             // Like a row, it follows content that went on to the next pages, and moves to the
@@ -708,26 +671,27 @@ fn split_tall_row(
             section: row.section,
             group: row.group,
             fragmentation: row.fragmentation,
-            first_in_group: row.first_in_group,
-            last_in_group: row.last_in_group,
-            boundary_above: row.boundary_above,
-            break_above: None,
-            break_below: None,
+            collapsed: row.collapsed.clone(),
         });
     }
 
     // What belongs to the row as a whole belongs to its ends: where a break is wanted around
-    // it, and the borders of the row and of its group.
+    // it, and the collapsed borders above and below it.
     let last = pieces.len() - 1;
     for (i, piece) in pieces.iter_mut().enumerate() {
         if i > 0 {
             piece.fragmentation.break_before = BreakBetween::Auto;
-            piece.first_in_group = false;
-            piece.boundary_above = CollapsedBoundary::default();
+            if let Some(borders) = piece.collapsed.as_mut().map(Rc::make_mut) {
+                borders.above = Rc::default();
+                borders.first = false;
+            }
         }
         if i < last {
             piece.fragmentation.break_after = BreakBetween::Auto;
-            piece.last_in_group = false;
+            if let Some(borders) = piece.collapsed.as_mut().map(Rc::make_mut) {
+                borders.below = Rc::default();
+                borders.last = false;
+            }
         }
     }
     pieces
@@ -752,24 +716,6 @@ fn take_decoration(
         return (boxes, Some(bottom));
     }
     (boxes, None)
-}
-
-/// A copy of `row` without its cells, for a fragment to know the row across a break.
-fn without_cells(row: &LaidOutTableRow) -> LaidOutTableRow {
-    LaidOutTableRow {
-        node: row.node,
-        cells: Vec::new(),
-        top: row.top,
-        bottom: row.bottom,
-        section: row.section,
-        group: row.group,
-        fragmentation: row.fragmentation,
-        first_in_group: row.first_in_group,
-        last_in_group: row.last_in_group,
-        boundary_above: row.boundary_above,
-        break_above: None,
-        break_below: None,
-    }
 }
 
 /// Push the rows `place_table` assembled onto the page as one fragment.
@@ -809,12 +755,21 @@ fn flush_table_fragment(
             caption: caption.take().map(Box::new),
             caption_side: CaptionSide::Top,
             rows: std::mem::take(rows),
-            trailing_gap: 0.0,
         }),
         marker: None,
         link: container.link.clone(),
     };
     state.active_mut().boxes.push(fragment);
+}
+
+/// The part of the collapsed border above `row` that lies outside the rows of the table.
+fn outer_border_above(row: &LaidOutTableRow) -> f32 {
+    row.collapsed.as_ref().map_or(0.0, |row| row.outer_top())
+}
+
+/// The part of the collapsed border below `row` that lies outside the rows of the table.
+fn outer_border_below(row: &LaidOutTableRow) -> f32 {
+    row.collapsed.as_ref().map_or(0.0, |row| row.outer_bottom())
 }
 
 /// The absolute Y of the top of a table row's margin box (the topmost among its cells, or the
@@ -862,10 +817,6 @@ fn shift_table_row_y(row: &LaidOutTableRow, shift: f32) -> LaidOutTableRow {
         section: row.section,
         group: row.group,
         fragmentation: row.fragmentation,
-        first_in_group: row.first_in_group,
-        last_in_group: row.last_in_group,
-        boundary_above: row.boundary_above,
-        break_above: None,
-        break_below: None,
+        collapsed: row.collapsed.clone(),
     }
 }

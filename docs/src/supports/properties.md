@@ -24,7 +24,7 @@
 | `overflow` | ⚠️ | `visible`以外(`hidden`/`scroll`/`auto`)は区別せず一律クリップ。クリップ領域はpadding boxで、`border-radius`があればborderの太さだけ半径を小さくした角丸(padding edge)に沿う。スクロールバーの概念は無い。`overflow-x`/`overflow-y`は非対応 |
 | `opacity` | ⚠️ | `<number>`/`<percentage>`を0〜1にクランプ。PDFの透明グループ+ExtGStateで実装。要素単位の合成で、`mix-blend-mode`等のブレンドは非対応 |
 | `z-index` | ⚠️ | `auto`/`<integer>`。`position: relative`の要素にのみ効く(仕様では他のpositioned要素にも効く)。同じ親を持つ兄弟間の描画順のみを制御し、スタッキングコンテキストの分離は非対応。絶対配置要素は常に通常フローの上に描かれる |
-| `box-sizing` | ⚠️ | `content-box`/`border-box`。標準外の`padding-box`は非対応 |
+| `box-sizing` | ⚠️ | `content-box`/`border-box`。標準外の`padding-box`は非対応。`<table>`の初期スタイルはブラウザと同じく`border-box` |
 
 ## ボックスモデル
 
@@ -128,7 +128,7 @@
 | プロパティ | 対応 | 備考 |
 | - | - | - |
 | `table-layout` | ✅ | `auto`/`fixed`。`auto`ではセル内容の自然幅を測って列幅を決める(ネストしたテーブル・flexの自然幅測定のみ非対応で0扱い) |
-| `border-collapse` | ⚠️ | `separate`/`collapse`。`collapse`は見た目の枠線統合のみを行う(CSS2.1 §17.6.2の競合解決を「太い方が勝ち、同幅ならスタイル優先順」で簡略化)。`collapse`では`<tr>`と`<thead>`/`<tbody>`/`<tfoot>`の枠線も統合して描き、セルの足りない行でも表の幅いっぱいに引く。行の間には、セル自身の枠線で足りない分だけ枠線の幅をとる。継承プロパティ |
+| `border-collapse` | ⚠️ | `separate`/`collapse`。`collapse`ではCSS2.1 §17.6.2のとおり、枠線をセルの境界の中央に置き、両側のセルに幅の半分ずつを割り当てる。競合は太い方が勝ち、同幅ならスタイルの優先順、それも同じならセル、`<tr>`、`<thead>`/`<tbody>`/`<tfoot>`、表の順で決める。セルの足りない行でも枠線を表の幅いっぱいに引く。表の外側の枠線は、辺ごとに最も太い枠線の幅の半分をとる(Chromeと同じ)。枠線の`hidden`は非対応。継承プロパティ |
 | `border-spacing` | ✅ | `<length>{1,2}`。`border-collapse: collapse`時は0として扱う。継承プロパティ |
 | `caption-side` | ⚠️ | `top`/`bottom`。縦書き向けの`left`/`right`は非対応 |
 | `empty-cells` | ✅ | `show`/`hide`。`border-collapse: separate`でのみ意味を持つ。継承プロパティ |
