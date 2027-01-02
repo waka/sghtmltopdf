@@ -666,3 +666,64 @@ fn a_float_after_a_forced_break_starts_at_the_top_of_the_next_page() {
         "the flow beside it should start there too"
     );
 }
+
+// Terraros: CSS2.1 9.5. A table (and any box that establishes a new block formatting
+// context) must not overlap a float in the same BFC. Found on an Odoo invoice, where a
+// `width: 100%` signature table after the floated totals was drawn over them.
+
+#[test]
+fn a_full_width_table_after_a_right_float_moves_below_it() {
+    let html_src = r#"<div><div class="f"></div><p class="short">x</p>
+        <table class="t"><tr><td>sig</td></tr></table></div>"#;
+    let css = "body { margin: 0; } p { margin: 0; } \
+               .f { float: right; width: 100px; height: 80px; } \
+               .t { width: 100%; border-collapse: collapse; }";
+    let (dom, laid) = layout(html_src, css);
+    let table = find_tag(&dom, dom.document(), "table").expect("table not found");
+    let t = find_laid_out(&laid, table).expect("table box not found");
+    assert!(
+        t.layout.border_box().y >= 80.0 - 0.01,
+        "the table should start below the 80px float, got y = {}",
+        t.layout.border_box().y
+    );
+    let (page_count, _) = build_pdf(html_src, css);
+    assert_eq!(page_count, 1);
+}
+
+#[test]
+fn a_narrow_table_fits_beside_a_left_float() {
+    let html_src = r#"<div><div class="f"></div>
+        <table class="t"><tr><td>sig</td></tr></table></div>"#;
+    let css = "body { margin: 0; } \
+               .f { float: left; width: 100px; height: 80px; } \
+               .t { width: 200px; border-collapse: collapse; }";
+    let (dom, laid) = layout(html_src, css);
+    let table = find_tag(&dom, dom.document(), "table").expect("table not found");
+    let t = find_laid_out(&laid, table).expect("table box not found");
+    let bb = t.layout.border_box();
+    assert!(
+        bb.y < 80.0,
+        "it fits beside the float, so it should not move down (y = {})",
+        bb.y
+    );
+    assert!(
+        bb.x >= 100.0 - 0.01,
+        "it should sit right of the 100px float (x = {})",
+        bb.x
+    );
+}
+
+#[test]
+fn a_plain_block_still_ignores_floats() {
+    // Only boxes that establish a BFC avoid floats; an ordinary block keeps its place
+    // (its line boxes flow around the float instead).
+    let html_src = r#"<div><div class="f"></div><div class="b">text</div></div>"#;
+    let css = "body { margin: 0; } \
+               .f { float: right; width: 100px; height: 80px; } \
+               .b { width: 100%; }";
+    let (dom, laid) = layout(html_src, css);
+    let mut divs = Vec::new();
+    find_all_tags(&dom, dom.document(), "div", &mut divs);
+    let b = find_laid_out(&laid, divs[2]).expect("block not found");
+    assert_eq!(b.layout.border_box().y, 0.0);
+}

@@ -159,6 +159,33 @@ impl FloatContext {
         (left_edge, (right_edge - left_edge).max(0.0))
     }
 
+    /// The bottom of the float that ends first among those overlapping the band from `y` to
+    /// `y+height` and intruding into `containing_left..containing_right` (`None` if no float
+    /// is in the way). A box that does not fit beside floats moves down to it and tries again.
+    pub fn next_float_bottom(
+        &self,
+        y: f32,
+        height: f32,
+        containing_left: f32,
+        containing_right: f32,
+    ) -> Option<f32> {
+        let overlaps = |e: &&FloatEntry| e.top < y + height && y < e.bottom;
+        let left = self
+            .left
+            .iter()
+            .filter(overlaps)
+            .filter(|e| e.inner_edge_x > containing_left);
+        let right = self
+            .right
+            .iter()
+            .filter(overlaps)
+            .filter(|e| e.inner_edge_x < containing_right);
+        left.chain(right)
+            .map(|e| e.bottom)
+            .filter(|&b| b > y)
+            .reduce(f32::min)
+    }
+
     /// The Y after pushing down past the lowest float on the `clear` side (or `current_y` if there is none).
     pub fn clearance(&self, clear: Clear, current_y: f32) -> f32 {
         let max_bottom =
