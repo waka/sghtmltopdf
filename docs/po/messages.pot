@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: sghtmltopdf\n"
-"POT-Creation-Date: 2026-12-27T01:12:55+09:00\n"
+"POT-Creation-Date: 2027-01-02T16:01:44+09:00\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -1350,7 +1350,9 @@ msgid "1.0"
 msgstr ""
 
 #: src/usage/cli/reference.md:92
-msgid "内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
+msgid ""
+"内容の拡大率。用紙と余白の大きさは変わらない(wkhtmltopdfと同じ)。表紙・目次・`--header-html`・`--footer-html`も拡大する。`@page`のmargin "
+"box(`--header-center`などを含む)と、`--header-line`・`--footer-line`の罫線は拡大しない"
 msgstr ""
 
 #: src/usage/cli/reference.md:93
