@@ -1097,3 +1097,27 @@ fn an_inside_list_marker_is_not_shifted_by_the_list_items_vertical_align() {
         );
     }
 }
+
+/// Terraros: an inline-block that follows a block sibling with no text between them sits in
+/// an anonymous block of its own. That box inherits `text-align` from its parent (CSS2.1
+/// 9.2.1.1), so the badge under the invoice number in a `text-align: right` column goes right.
+/// It used to land on the left: the anonymous box had no style, and its only content is an
+/// atomic box, which is not used as the IFC representative.
+#[test]
+fn text_align_right_moves_a_lone_inline_block_after_a_block_sibling() {
+    let html_src = r#"<div class="box"><div>No 1234</div><span class="badge">PAID</span></div>"#;
+    let css = "body { margin: 0; } .box { text-align: right; width: 400px; } \
+               .badge { display: inline-block; width: 60px; text-align: center; }";
+    let (_, laid) = layout(html_src, css);
+    let lines = all_lines(&laid);
+    let badge = lines
+        .iter()
+        .find_map(|line| line.atomics.first())
+        .expect("the badge is laid out as an atomic inline");
+    let b = badge.content.layout.border_box();
+    assert!(
+        (b.x + b.width - 400.0).abs() < 0.01,
+        "expected the badge's right edge at 400, got {}",
+        b.x + b.width
+    );
+}
