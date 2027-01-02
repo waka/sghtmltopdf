@@ -89,8 +89,10 @@ CLIの`--header-center`などのオプションは、内部的にこの`@page`�
 * `caption`は`caption-side`に従って、最初(`top`)または最後(`bottom`)の断片に付きます
 * 各断片はテーブル自身の背景・枠線を引き継ぎ、`border-collapse: collapse`の枠線統合もページ内でそのまま効きます
 
-既知の限界として、`rowspan`が分割点をまたぐセルは開始行の断片に属し、下部がページからはみ出します(クリップされません)。
-行単位の`break-inside: avoid`とorphans/widows相当も未対応です。
+`rowspan`が分割点をまたぐセルは、背景・枠線・内容ともに各ページへ分割されます。
+最初のページの部分に収まる内容は、その部分の中で`vertical-align`に従って配置されます。収まらない内容はセルの上端から始まり、後続ページへ流れます。
+
+既知の限界として、行単位の`break-inside: avoid`とorphans/widows相当も未対応です。
 
 ## FlexboxとGridの扱い
 

@@ -52,9 +52,7 @@ use super::links::{
 use super::options::{producer_string, DocumentMetadata, PdfOutputOptions};
 use super::outline::{collect_bookmark_positions, write_outline, OutlineEntry};
 use super::replaced::render_replaced_image;
-use super::table_borders::{
-    render_collapsed_row_gaps, resolve_collapsed_cell_style, CollapsedRows,
-};
+use super::table_borders::{render_collapsed_row_gaps, resolve_collapsed_cells, CollapsedRows};
 use super::tagging::{strip_empty_artifacts, Bounds, RowTag, Tagger, CONTENT_TAG};
 use super::text::{cluster_text, render_line, TextFonts};
 use super::xmp::xmp_packet;
@@ -1432,6 +1430,8 @@ fn render_box_with_style_inner(
             } else {
                 CollapsedRows::default()
             };
+            let mut collapsed_cells =
+                resolve_collapsed_cells(&all_cells, &collapse_rows, styles).into_iter();
             // Row groups are the layer below rows and cells (CSS2.1 17.5.1), so every group is
             // painted before the first row.
             let backgrounds = content.mark_artifact_begin();
@@ -1462,20 +1462,10 @@ fn render_box_with_style_inner(
                     if hide_this_cell {
                         continue;
                     }
-                    if collapse {
-                        let (resolved_style, resolved_border) = resolve_collapsed_cell_style(
-                            cell,
-                            &cell_style,
-                            &all_cells,
-                            &collapse_rows,
-                            styles,
-                        );
-                        // The drawn border thickness comes from `layout.border` (computed
-                        // when layout settled) rather than `ComputedStyle`
-                        // (see [`render_border`]), so a clone reflecting the merged
-                        // thickness is made and drawn.
+                    if let Some(collapsed) = collapsed_cells.next() {
                         let mut resolved_cell = cell.clone();
-                        resolved_cell.layout.border = resolved_border;
+                        let mut resolved_style = (*cell_style).clone();
+                        collapsed.apply_to(&mut resolved_cell, &mut resolved_style);
                         render_box_with_style(
                             content,
                             &resolved_cell,
@@ -3096,6 +3086,151 @@ mod tests {
             collapse, 7,
             "collapse should merge the shared edge into a single draw (8-1=7): {collapse}"
         );
+    }
+
+    type Polygon = Vec<(f32, f32)>;
+
+    /// Every filled shape of a content stream as its colour operator and its polygons, in
+    /// painting order.
+    fn painted_shapes(text: &str) -> Vec<(String, Vec<Polygon>)> {
+        let mut out = Vec::new();
+        let mut color = String::new();
+        let mut polygons: Vec<Polygon> = Vec::new();
+        for line in text.lines() {
+            let numbers = |args: &str| -> Vec<f32> {
+                args.split(' ').filter_map(|n| n.parse().ok()).collect()
+            };
+            if line.ends_with(" rg") {
+                color = line.to_owned();
+            } else if let Some(args) = line.strip_suffix(" re") {
+                let v = numbers(args);
+                let (x0, y0, x1, y1) = (v[0], v[1], v[0] + v[2], v[1] + v[3]);
+                polygons.push(vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+            } else if let Some(args) = line.strip_suffix(" m") {
+                let v = numbers(args);
+                polygons.push(vec![(v[0], v[1])]);
+            } else if let Some(args) = line.strip_suffix(" l") {
+                let v = numbers(args);
+                polygons.last_mut().unwrap().push((v[0], v[1]));
+            } else if line == "f" {
+                out.push((color.clone(), std::mem::take(&mut polygons)));
+            } else if line == "n" {
+                polygons.clear();
+            }
+        }
+        out
+    }
+
+    /// Whether a convex polygon holds a point, its edges included.
+    fn holds(polygon: &[(f32, f32)], (x, y): (f32, f32)) -> bool {
+        let sides = (0..polygon.len()).map(|i| {
+            let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+            (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0)
+        });
+        let (mut left, mut right) = (true, true);
+        for side in sides {
+            left &= side >= -0.01;
+            right &= side <= 0.01;
+        }
+        left || right
+    }
+
+    const COLLAPSED_CSS: &str = "body { margin: 0 } table { border-collapse: collapse } \
+         td { padding: 5px; background: rgb(0, 0, 255); border: 2px solid rgb(255, 0, 0) }";
+
+    /// Assert that cells (blue) and borders (red) leave no point of the table bare, and that no
+    /// cell is painted over a border.
+    fn assert_collapsed_table_has_no_gaps(html_src: &str, css: &str) {
+        let css = format!("{COLLAPSED_CSS} {css}");
+        let stream = &page_streams(html_src, &css)[0];
+        let shapes: Vec<(bool, Polygon)> = painted_shapes(stream)
+            .into_iter()
+            .filter(|(color, _)| color == "1 0 0 rg" || color == "0 0 1 rg")
+            .flat_map(|(color, polygons)| {
+                let is_border = color == "1 0 0 rg";
+                polygons.into_iter().map(move |p| (is_border, p))
+            })
+            .collect();
+        let points = || shapes.iter().flat_map(|(_, p)| p);
+        let extent = |of: fn(&(f32, f32)) -> f32| {
+            let low = points().map(of).fold(f32::MAX, f32::min);
+            (low, points().map(of).fold(f32::MIN, f32::max))
+        };
+        let ((x0, x1), (y0, y1)) = (extent(|p| p.0), extent(|p| p.1));
+        // Off the edges of the shapes, which lie on round fractions.
+        let steps = |low: f32, high: f32| {
+            (0..((high - low) / 0.5) as usize).map(move |i| low + 0.217 + i as f32 * 0.5)
+        };
+        for y in steps(y0, y1) {
+            for x in steps(x0, x1) {
+                let mut covering = shapes.iter().filter(|(_, p)| holds(p, (x, y)));
+                let on_border = covering.clone().any(|(is_border, _)| *is_border);
+                let topmost = covering.next_back();
+                let at = (x - x0, y1 - y);
+                assert!(topmost.is_some(), "nothing is painted at {at:?}: {css}");
+                assert!(
+                    !on_border || topmost.unwrap().0,
+                    "a cell covers a border at {at:?}: {css}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn collapsed_borders_meet_without_gaps() {
+        // CSS2.1 17.6.2: adjacent cells share the border between them, so there is no space
+        // between the cells and it.
+        let grid = "<table><tr><td>a</td><td>bb</td><td>c</td></tr>\
+                    <tr><td>d</td><td class=\"w\">e</td><td>f</td></tr>\
+                    <tr><td>g</td><td>h</td><td>i</td></tr></table>";
+        for css in [
+            "",
+            // One cell with wider borders, which win on all its sides.
+            ".w { border-width: 9px }",
+            // Borders on some sides only.
+            "td { border-width: 0 3px 1px 0 }",
+            "td { border-width: 1px 0 0 3px }",
+            // The borders of the rows, narrower or wider than those of the cells or alone.
+            "tr { border-bottom: 1px solid rgb(255, 0, 0) }",
+            "tr { border-bottom: 7px solid rgb(255, 0, 0) }",
+            "td { border: 0 } tr { border-bottom: 7px solid rgb(255, 0, 0) }",
+            "td { border-width: 0 2px } tr { border-top: 7px solid rgb(255, 0, 0) }",
+        ] {
+            assert_collapsed_table_has_no_gaps(grid, css);
+        }
+    }
+
+    #[test]
+    fn collapsed_borders_of_spanning_cells_meet_without_gaps() {
+        for html_src in [
+            r#"<table><tr><td rowspan="2">a</td><td>b</td><td>c</td></tr>
+               <tr><td colspan="2">d</td></tr><tr><td>g</td><td>h</td><td>i</td></tr></table>"#,
+            r#"<table><tr><td>b</td><td rowspan="2">a</td></tr><tr><td>d</td></tr>
+               <tr><td colspan="2">g</td></tr></table>"#,
+        ] {
+            assert_collapsed_table_has_no_gaps(html_src, "");
+            assert_collapsed_table_has_no_gaps(
+                html_src,
+                "tr { border-bottom: 5px solid rgb(255, 0, 0) }",
+            );
+        }
+    }
+
+    #[test]
+    fn a_collapsed_row_border_is_level_beside_and_past_the_last_cell() {
+        // The second row has one cell, and its border runs on past it in one line.
+        let html_src = "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>";
+        let css = format!("{COLLAPSED_CSS} tr {{ border-bottom: 6px solid rgb(0, 255, 0) }}");
+        let stream = &page_streams(html_src, &css)[0];
+        let mut bands: Vec<(i32, i32)> = polygon_fills_of(stream, "0 1 0 rg")
+            .iter()
+            .map(|points| {
+                let ys = points.iter().map(|p| (p.1 * 10.0).round() as i32);
+                (ys.clone().min().unwrap(), ys.max().unwrap())
+            })
+            .collect();
+        bands.dedup();
+        assert_eq!(bands.len(), 2, "one band below each row: {bands:?}");
     }
 
     #[test]

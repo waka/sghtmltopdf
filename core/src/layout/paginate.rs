@@ -57,6 +57,7 @@ use super::page::PageSettings;
 mod flex;
 mod grid;
 mod overflow;
+mod rowspan;
 mod streaming;
 mod table;
 
@@ -118,6 +119,35 @@ struct PaginationBuffer {
     /// Whether the first page holds content that is not in `buffer`: that above a table row
     /// whose cells are paginated on their own (see [`current_page_is_occupied`]).
     starts_below_content: bool,
+    /// Where the flow starts on each page after the first.
+    page_tops: PageTops,
+}
+
+/// Where the flow starts on the pages after the first: at 0 on real pages. The content of a
+/// `rowspan` cell split across pages is paginated on pages that stand for the parts of the cell,
+/// which differ in height. The feet of those pages are lined up, so they start at different Ys
+/// (see [`rowspan`]).
+#[derive(Default)]
+struct PageTops {
+    /// The tops of the second page, the third and so on.
+    listed: Vec<f32>,
+    /// The top of every page after those.
+    rest: f32,
+}
+
+impl PageTops {
+    fn get(&self, page: usize) -> f32 {
+        match page.checked_sub(1) {
+            Some(i) => self.listed.get(i).copied().unwrap_or(self.rest),
+            None => 0.0,
+        }
+    }
+
+    /// The highest of the tops of the pages after `page`.
+    fn highest_after(&self, page: usize) -> f32 {
+        let listed = self.listed.get(page..).unwrap_or_default();
+        listed.iter().copied().fold(self.rest, f32::min)
+    }
 }
 
 impl PaginationBuffer {
@@ -130,6 +160,7 @@ impl PaginationBuffer {
             flow_entry: vec![0],
             unforced_page_start: false,
             starts_below_content: false,
+            page_tops: PageTops::default(),
         }
     }
 }
@@ -169,6 +200,26 @@ impl<'a> PaginationState<'a> {
     /// The absolute index of the page the normal flow is placing on.
     fn current_index(&self) -> usize {
         self.inner.active
+    }
+
+    /// Where the flow starts on the page at absolute index `absolute`.
+    fn page_top(&self, absolute: usize) -> f32 {
+        self.inner.page_tops.get(absolute)
+    }
+
+    /// Where the flow starts on the current page.
+    fn current_page_top(&self) -> f32 {
+        self.page_top(self.current_index())
+    }
+
+    /// The highest place the flow starts at on the pages after the current one.
+    fn highest_later_top(&self) -> f32 {
+        self.inner.page_tops.highest_after(self.current_index())
+    }
+
+    /// Whether a page after the current one has more room than what is left below `cursor`.
+    fn later_page_has_more_room(&self, cursor: f32) -> bool {
+        cursor > self.highest_later_top()
     }
 
     fn active_mut(&mut self) -> &mut Page {
@@ -595,10 +646,12 @@ fn place_box(
     // the current page.
     if break_inside_avoid
         && current_page_has_content(state)
-        && height <= page_height
+        && state.highest_later_top() + height <= page_height
         && !has_forced_break_inside
     {
-        new_page(state, cursor);
+        while *cursor + height > page_height {
+            new_page(state, cursor);
+        }
         place_leaf(b, state, cursor);
         return;
     }
@@ -655,8 +708,16 @@ fn place_box(
             // the real placement.
             let initial_cursor = *cursor + container.top_extra()
                 - truncated_top_margin(state, *cursor, container.layout.margin.top);
-            let forced_breaks =
-                compute_orphans_widows_breaks(lines, orphans, widows, page_height, initial_cursor);
+            let first_page = state.current_index();
+            let forced_breaks = compute_orphans_widows_breaks(
+                lines,
+                orphans,
+                widows,
+                page_height,
+                initial_cursor,
+                &state.inner.page_tops,
+                first_page,
+            );
             place_split(
                 &mut container,
                 lines,
@@ -714,8 +775,12 @@ fn place_box(
     b.marker = container.marker.take();
     // An indivisible unit. If any of the page has been used, move it to the top of the next
     // page (on a blank page it is placed where it is).
-    if *cursor > 0.0 {
+    let height = b.layout.margin_box_height();
+    while state.later_page_has_more_room(*cursor) {
         new_page(state, cursor);
+        if *cursor + height <= page_height {
+            break;
+        }
     }
     place_leaf(b, state, cursor);
 }
@@ -924,27 +989,35 @@ fn subtree_requires_child_walk(b: &LaidOutBox) -> bool {
 ///
 /// A paragraph too short to have `orphans + widows` lines cannot satisfy both at any break
 /// point, so it ends up moved whole to the next page (if the current page has real content).
+///
+/// `page_tops` says where the flow starts on each page, and `first_page` is the current one.
 fn compute_orphans_widows_breaks(
     lines: &[LineBox],
     orphans: usize,
     widows: usize,
     page_height: f32,
     initial_cursor: f32,
+    page_tops: &PageTops,
+    first_page: usize,
 ) -> Vec<bool> {
     let n = lines.len();
     let mut force_break_before = vec![false; n];
 
     let mut cursor = initial_cursor;
+    let mut page = first_page;
     let mut page_start = 0usize;
     let mut i = 0usize;
 
     while i < n {
         let height = lines[i].rect.height;
-        if !(cursor > 0.0 && cursor + height > page_height) {
+        if !(cursor > page_tops.highest_after(page) && cursor + height > page_height) {
             cursor += height;
             i += 1;
             continue;
         }
+        // Every case below breaks the page once, here or further up.
+        page += 1;
+        cursor = page_tops.get(page);
 
         let fit_count = i - page_start;
         let remaining = n - i;
@@ -954,20 +1027,17 @@ fn compute_orphans_widows_breaks(
         if orphans_ok && widows_ok {
             // Take the natural break point as-is (no marker needed).
             page_start = i;
-            cursor = 0.0;
             continue;
         }
 
         if force_break_before[page_start] {
             // To avoid an infinite loop, natural break points are accepted best-effort from here on.
             page_start = i;
-            cursor = 0.0;
             continue;
         }
 
         if !orphans_ok {
             force_break_before[page_start] = true;
-            cursor = 0.0;
             i = page_start;
             continue;
         }
@@ -979,11 +1049,9 @@ fn compute_orphans_widows_breaks(
         if candidate >= page_start + orphans && candidate < i {
             force_break_before[candidate] = true;
             page_start = candidate;
-            cursor = 0.0;
             i = candidate;
         } else {
             force_break_before[page_start] = true;
-            cursor = 0.0;
             i = page_start;
         }
     }
@@ -1283,8 +1351,8 @@ fn place_split<T>(
                     shift_reference = top - *cursor;
                 }
             }
-            // Nothing above the top of the page is painted, so stop at 0.
-            *cursor = (item_extent(item).0 - shift_reference).max(0.0);
+            // Nothing above the top of the page is painted, so stop there.
+            *cursor = (item_extent(item).0 - shift_reference).max(state.current_page_top());
             let start_y = *cursor;
             // Only read when the pages are held back for the fragments (`enter_split`).
             let boxes_before = state.active().boxes.len();
@@ -1299,7 +1367,11 @@ fn place_split<T>(
                     && state.get(current_page).boxes.len() == boxes_before;
                 box_end = BoxEnd {
                     page_index: current_page + usize::from(moved),
-                    y: if moved { 0.0 } else { start_y },
+                    y: if moved {
+                        state.page_top(current_page + 1)
+                    } else {
+                        start_y
+                    },
                     height: (content_bottom - item_top).max(0.0),
                 };
             }
@@ -1376,8 +1448,8 @@ fn place_split<T>(
             && box_end.y + box_end.height > page_height + OVERFLOW_EPSILON
         {
             box_end.height -= (page_height - box_end.y).max(0.0);
-            box_end.y = 0.0;
             box_end.page_index += 1;
+            box_end.y = state.page_top(box_end.page_index);
         }
         let inside = valid
             .iter()
@@ -1564,7 +1636,7 @@ fn fragment_layout(
 }
 
 fn place_line(line: &LineBox, page_height: f32, state: &mut PaginationState<'_>, cursor: &mut f32) {
-    if *cursor > 0.0 && *cursor + line.rect.height > page_height {
+    while state.later_page_has_more_room(*cursor) && *cursor + line.rect.height > page_height {
         new_page(state, cursor);
     }
 
@@ -1655,7 +1727,7 @@ fn new_page(state: &mut PaginationState<'_>, cursor: &mut f32) {
     // in a structure with no decoration, a page is flushed the moment it is settled.
 
     state.try_flush();
-    *cursor = 0.0;
+    *cursor = state.current_page_top();
 }
 
 /// Start a new page at a forced break (`break-before`/`break-after: always`). The margin after
@@ -1672,7 +1744,7 @@ fn force_page(state: &mut PaginationState<'_>, cursor: &mut f32) {
 /// or after a forced break, is kept.
 fn truncated_top_margin(state: &PaginationState<'_>, cursor: f32, margin_top: f32) -> f32 {
     if state.inner.unforced_page_start
-        && cursor <= 0.0
+        && cursor <= state.current_page_top()
         && margin_top > 0.0
         && !current_page_has_content(state)
     {
@@ -1691,10 +1763,12 @@ fn current_page_has_content(state: &PaginationState<'_>) -> bool {
 }
 
 /// [`current_page_has_content`], also counting what is above a table cell paginated on its own:
-/// a break there leaves no page empty, though nothing has been placed in the cell yet.
+/// a break there leaves no page empty, though nothing has been placed in the cell yet. So does
+/// one in a part of a `rowspan` cell that is shorter than a later part.
 fn current_page_is_occupied(state: &PaginationState<'_>) -> bool {
     current_page_has_content(state)
         || (state.inner.starts_below_content && state.current_index() == 0)
+        || state.later_page_has_more_room(state.current_page_top())
 }
 
 #[cfg(test)]

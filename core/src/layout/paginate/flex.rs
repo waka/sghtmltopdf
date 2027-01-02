@@ -78,7 +78,7 @@ pub(super) fn place_flex_band(
     // Overflow alone does not move the band off a page that holds nothing yet: the break would
     // only leave that page empty.
     let overflow_fits = *cursor + (fit_bottom - band.top) <= page_height;
-    if (*cursor > 0.0 && *cursor + height > page_height)
+    if (state.later_page_has_more_room(*cursor) && *cursor + height > page_height)
         || (!overflow_fits && current_page_has_content(state))
     {
         new_page(state, cursor);

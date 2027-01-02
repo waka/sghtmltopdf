@@ -224,6 +224,114 @@ fn every_cell_fills_the_height_and_vertical_align_uses_it() {
     assert!((t.line_top("b") - t.line_top("t") - 30.0).abs() < 0.01);
 }
 
+/// Where the line `x` starts below the top of a table holding one row, with no spacing.
+fn x_offset(row: &str) -> f32 {
+    table(
+        &format!("<table><tr>{row}</tr></table>"),
+        "table { border-spacing: 0 }",
+    )
+    .line_top("x")
+        - table(
+            "<table><tr><td>x</td></tr></table>",
+            "table { border-spacing: 0 }",
+        )
+        .line_top("x")
+}
+
+#[test]
+fn vertical_align_uses_the_height_of_the_cell_itself() {
+    // CSS2.1 17.5.3 aligns the content in the cell box, however that got its height. The offsets
+    // of the 20px line are Chrome's.
+    for (cell, chrome) in [
+        (r#"<td style="height:60px">x</td>"#, 20.0),
+        (r#"<td height="60">x</td>"#, 20.0),
+        (r#"<th style="height:60px">x</th>"#, 20.0),
+        (r#"<td style="height:60px;vertical-align:top">x</td>"#, 0.0),
+        (
+            r#"<td style="height:60px;vertical-align:bottom">x</td>"#,
+            40.0,
+        ),
+        (
+            r#"<td style="height:60px;vertical-align:baseline">x</td>"#,
+            0.0,
+        ),
+        // Within the padding and borders, whichever box the height is that of.
+        (
+            r#"<td style="height:60px;padding:5px 0;border:2px solid">x</td>"#,
+            27.0,
+        ),
+        (
+            r#"<td style="box-sizing:border-box;height:60px;padding:5px 0;border:2px solid">x</td>"#,
+            20.0,
+        ),
+        // Whatever the cell holds.
+        (r#"<td style="height:60px"><p>x</p><p>z</p></td>"#, 10.0),
+        (
+            r#"<td style="height:80px"><p style="margin:10px 0 0">x</p></td>"#,
+            35.0,
+        ),
+        (
+            r#"<td style="height:60px"><div style="float:left">x</div></td>"#,
+            20.0,
+        ),
+        (
+            r#"<td style="height:60px"><div style="display:flex"><div>x</div></div></td>"#,
+            20.0,
+        ),
+        (
+            r#"<td style="height:60px"><table><tr><td>x</td></tr></table></td>"#,
+            20.0,
+        ),
+        (
+            r#"<td style="height:60px;vertical-align:baseline"><table><tr><td>x</td></tr></table></td>"#,
+            0.0,
+        ),
+        // Half of the cell's height, centred in it.
+        (
+            r#"<td style="height:60px"><div style="height:50%">x</div></td>"#,
+            15.0,
+        ),
+        // Content that fills or overflows the height has no room to move in.
+        (
+            r#"<td style="height:60px"><div style="height:100%">x</div></td>"#,
+            0.0,
+        ),
+        (r#"<td style="height:10px">x<br>y</td>"#, 0.0),
+    ] {
+        let offset = x_offset(cell);
+        assert!(
+            (offset - chrome).abs() < 0.01,
+            "{cell}: {offset}, {chrome} in Chrome"
+        );
+    }
+}
+
+#[test]
+fn vertical_align_uses_the_height_of_the_cell_and_what_the_row_adds_to_it() {
+    // A row taller than the 60px cell centres the line in all of the row: 100px in each case.
+    for row in [
+        r#"<td style="height:60px">x</td><td style="height:100px"></td>"#,
+        r#"<td style="height:60px">x</td><td>1<br>2<br>3<br>4<br>5</td>"#,
+        r#"<td rowspan="2" style="height:60px">x</td><td style="height:50px"></td></tr>
+           <tr><td style="height:50px"></td>"#,
+        r#"<td rowspan="2" style="height:100px">x</td><td>a</td></tr><tr><td>b</td>"#,
+    ] {
+        let offset = x_offset(row);
+        assert!((offset - 40.0).abs() < 0.01, "{row}: {offset}");
+    }
+}
+
+#[test]
+fn baselines_line_up_in_a_cell_with_a_height() {
+    // The first line of the other cell is 30px down, and so is this one in Chrome, although its
+    // cell is the taller one.
+    let offset = x_offset(
+        r#"<td style="height:60px;vertical-align:baseline">x</td>
+           <td style="vertical-align:baseline"><div style="height:30px"></div>y</td>"#,
+    );
+    assert!((offset - 30.0).abs() < 0.01, "{offset}");
+}
+
 #[test]
 fn author_css_overrides_the_attribute() {
     let t = table(
